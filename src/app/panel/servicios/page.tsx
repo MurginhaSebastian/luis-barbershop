@@ -34,7 +34,7 @@ async function Services() {
       filters={areaOptions}
       fields={[
         { name: "name", label: "Nombre" },
-        { name: "durationMinutes", label: "Duración (minutos)", inputMode: "numeric", hint: "De 5 en 5, hasta 240." },
+        { name: "durationMinutes", label: "Duración (minutos)", inputMode: "numeric", hint: "De 5 en 5, hasta 300." },
         { name: "price", label: "Precio (S/)", inputMode: "decimal" },
         { name: "area", label: "Área", options: areaOptions },
       ]}

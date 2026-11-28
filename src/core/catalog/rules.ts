@@ -5,7 +5,7 @@ import type { BusinessHours } from "../scheduling/availability";
 const DAY_MINUTES = 1440;
 const MIN_NAME = 2;
 const MAX_NAME = 60;
-const MAX_DURATION_MINUTES = 240;
+const MAX_DURATION_MINUTES = 300;
 const DURATION_STEP_MINUTES = 5;
 const MAX_PRICE_CENTS = 10_000_00;
 

@@ -15,7 +15,7 @@ describe("servicios", () => {
     ["nombre de una letra", { name: "A" }],
     ["nombre demasiado largo", { name: "x".repeat(61) }],
     ["duración cero", { durationMinutes: 0 }],
-    ["duración enorme", { durationMinutes: 241 }],
+    ["duración enorme", { durationMinutes: 305 }],
     ["duración que no va de 5 en 5", { durationMinutes: 32 }],
     ["duración con decimales", { durationMinutes: 30.5 }],
     ["precio negativo", { priceCents: -1 }],
