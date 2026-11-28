@@ -154,4 +154,4 @@ tarifa de Perú en su tabla de precios.
 
 Fotos de ejemplo de Unsplash ([`public/images/CREDITS.md`](public/images/CREDITS.md)) y videos de Mixkit
 ([`public/videos/CREDITS.md`](public/videos/CREDITS.md)), con licencias que permiten el uso comercial. Son
-provisionales hasta tener los de la barbería.
+provisionales hasta tener los de la barbería. Gracias
