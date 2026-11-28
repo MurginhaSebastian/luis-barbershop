@@ -147,7 +147,6 @@ async function run(s: Scenario): Promise<Run> {
     schedule: { findBusinessHours: async (d: number) => (d === 0 ? [] : [{ openMinute: 540, closeMinute: 780 }, { openMinute: 840, closeMinute: 1200 }]) },
     fallback: { handleMessage: async (): Promise<MessageOutcome> => ((fallbackUsed = true), { kind: "no-code" }) },
     now: () => now,
-    siteUrl: "https://luis.example",
     fetchImpl: groqFetch,
   });
   const errors: string[] = [];

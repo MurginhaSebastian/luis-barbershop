@@ -19,7 +19,6 @@ export interface AssistantDeps {
   barbers: IBarberRepository;
   schedule: Pick<IScheduleRepository, "findBusinessHours">;
   now: () => Date;
-  siteUrl?: string;
   /** Número del bot, para saber si comparte chat con Luis. */
   botNumber?: string | null;
 }

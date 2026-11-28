@@ -54,6 +54,7 @@ export function getUseCases() {
     confirmations: new DrizzleConfirmationRepository(db),
     processedMessages: new DrizzleProcessedMessageRepository(db),
     siteUrl: process.env.SITE_URL?.replace(/\/$/, ""),
+    rebookByChat: aiAssistantEnabled(process.env) && whatsapp !== null,
     messaging: whatsapp ? devReplies(new WhatsAppCloudSender(whatsapp)) : null,
     confirmationNumber: whatsapp?.displayNumber ?? null,
     now: () => new Date(),

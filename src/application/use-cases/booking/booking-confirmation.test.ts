@@ -220,6 +220,21 @@ describe("confirmar por WhatsApp", () => {
     });
   });
 
+  test("con la IA activa (rebookByChat) las respuestas invitan a escribir por el chat, sin /reservar", async () => {
+    const chat = new BookingConfirmationUseCase({ ...t.deps, rebookByChat: true });
+    const early = new BookingConfirmationUseCase({ ...t.deps, rebookByChat: true, now: () => new Date(lima("2026-11-12", "16:00").getTime() - 60 * 60_000) });
+    await pending("a1", PEDRO);
+    t.appointments.set("a1", book("a1", PEDRO).changeStatus(AppointmentStatus.AT_RISK).changeStatus(AppointmentStatus.EXPIRED));
+    expect((await chat.handleMessage(message("Confirmo mi cita KRT482"))).kind).toBe("slot-taken");
+    await pending("a2", ANA);
+    expect((await early.handleMessage(message("Cancelar KRT482", ANA.phone, "wamid.2"))).kind).toBe("cancelled");
+    expect(replied()).toHaveLength(2);
+    for (const { text } of replied()) {
+      expect(text).toContain("escríbeme por aquí");
+      expect(text).not.toContain("/reservar");
+    }
+  });
+
   test("una cancelada tampoco", async () => {
     await pending("a1", PEDRO);
     t.appointments.set("a1", book("a1", PEDRO).changeStatus(AppointmentStatus.CANCELLED));

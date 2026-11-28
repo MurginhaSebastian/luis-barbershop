@@ -318,7 +318,7 @@ Postgres por Supabase, o Groq por Claude en la IA, solo toca `infrastructure/`.
    - Nunca envía el recordatorio dos veces a la misma cita, aunque la tarea se repita o corra dos veces a la
      vez.
 5. **Si otro cliente reserva una hora en riesgo**, el primero recibe la plantilla `cita_vencida`. Si escribe
-   después para confirmar, se le dice que su hora ya no está y se le enlaza a las horas libres de ese día.
+   después para confirmar, se le dice que su hora ya no está y se le enlaza a las horas libres de ese día (con la IA activa, en cambio, se le invita a pedir otra hora en el mismo chat, sin enlace). La plantilla no lleva botón: responde en el mismo chat.
 6. **Si alguien escribe al número automático con una consulta** (sin código), recibe el WhatsApp de Luis
    para escribirle allí.
 7. **Sin WhatsApp configurado**, o en citas sin código (reservadas antes de activarlo), nada queda en riesgo

@@ -84,7 +84,6 @@ function makeAssistant(
     schedule: { findBusinessHours: async (d: number) => (d === 0 ? [] : [{ openMinute: 540, closeMinute: 780 }, { openMinute: 840, closeMinute: 1200 }]) },
     fallback,
     now: () => clock.now,
-    siteUrl: "https://luis.example",
     fetchImpl,
     sleep,
   });
@@ -456,7 +455,7 @@ describe("contexto", () => {
 });
 
 const FRIENDLY =
-  "Perdona, ahora mismo no puedo responderte. Vuelve a escribirme en un minuto, o reserva en https://luis.example/reservar, o escribe a Luis al +51900000000.";
+  "Perdona, ahora mismo no puedo responderte. Vuelve a escribirme en un minuto, o escribe a Luis al +51900000000.";
 
 describe("si Groq falla", () => {
   test.each([

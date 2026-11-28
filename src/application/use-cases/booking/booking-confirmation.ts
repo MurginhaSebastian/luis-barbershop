@@ -35,13 +35,16 @@ export interface BookingConfirmationDeps {
   confirmationNumber: string | null;
   /** Dirección pública de la web, para enlazar a la reserva en los mensajes. */
   siteUrl?: string;
+  /** Con el asistente de IA activo se reserva escribiendo en este mismo chat: /reservar queda para Luis. */
+  rebookByChat?: boolean;
   now: () => Date;
   randomBytes: (length: number) => Uint8Array;
 }
 
 /**
- * Plantilla aprobada en Meta: "Hola {{1}}, tu reserva del {{2}} se liberó porque no se confirmó a tiempo…", con un
- * botón de enlace fijo a /reservar. Meta rechaza plantillas que empiezan o terminan en una variable.
+ * Plantilla aprobada en Meta: "Hola {{1}}, tu reserva del {{2}} se liberó porque no se confirmó a tiempo. Si aún
+ * quieres venir, respóndenos por este chat y te buscamos otra hora.", sin botones (el código ya no manda botones
+ * para ella). Meta rechaza plantillas que empiezan o terminan en una variable.
  */
 export const EXPIRED_TEMPLATE = "cita_vencida";
 
@@ -144,7 +147,7 @@ export class BookingConfirmationUseCase implements AiAssistantPort {
 
   /** La web en el paso de elegir hora, con sus mismos servicios, barbero y día: ahí ve las horas libres. */
   private rebookLink(appointment: Appointment): string | null {
-    if (!this.deps.siteUrl) return null;
+    if (this.deps.rebookByChat || !this.deps.siteUrl) return null;
     const params = new URLSearchParams({ paso: "3" });
     for (const s of appointment.services) params.append("servicios", s.serviceId);
     params.append("barbero", appointment.barberId);
@@ -175,7 +178,11 @@ export class BookingConfirmationUseCase implements AiAssistantPort {
   }
 
   private async reply(outcome: MessageOutcome): Promise<string> {
-    const book = this.deps.siteUrl ? `Reserva otra hora aquí: ${this.deps.siteUrl}/reservar` : "Reserva otra hora en nuestra web.";
+    const book = this.deps.rebookByChat
+      ? "Si quieres otra hora, escríbeme por aquí y te ayudo a reservarla."
+      : this.deps.siteUrl
+        ? `Reserva otra hora aquí: ${this.deps.siteUrl}/reservar`
+        : "Reserva otra hora en nuestra web.";
     switch (outcome.kind) {
       case "confirmed": {
         const { appointment } = outcome;

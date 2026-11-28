@@ -63,7 +63,6 @@ export interface GroqAssistantDeps {
   /** El asistente básico: atiende los códigos y responde cuando Groq no puede. */
   fallback: AiAssistantPort;
   now: () => Date;
-  siteUrl?: string;
   fetchImpl?: typeof fetch;
   /** Espera inyectable (las pruebas no esperan de verdad). */
   sleep?: (ms: number) => Promise<void>;
@@ -228,7 +227,6 @@ export class GroqAssistant implements AiAssistantPort {
       if (!rescue) {
         // Sin historial: este aviso no es parte de la conversación.
         const options = [
-          this.deps.siteUrl && `reserva en ${this.deps.siteUrl}/reservar`,
           whatsapp && `escribe a Luis ${reachLuis(whatsapp, this.deps.botNumber)}`,
         ].filter(Boolean);
         await this.deps.messaging.sendText(phone, `Perdona, ahora mismo no puedo responderte. Vuelve a escribirme en un minuto${options.map((o) => `, o ${o}`).join("")}.`);
