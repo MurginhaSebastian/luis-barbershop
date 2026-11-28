@@ -24,12 +24,12 @@ describe("WhatsAppCloudSender", () => {
     });
   });
 
-  test("plantilla: en español, con sus parámetros en orden", async () => {
+  test("plantilla: en el idioma con que se registró en Meta, con sus parámetros en orden", async () => {
     const { fetchImpl, sender: s } = sender();
     await s.sendTemplate("51900000001", "cita_vencida", ["Pedro", "lun 16 nov, 10:00"]);
     expect(sentBody(fetchImpl).template).toEqual({
       name: "cita_vencida",
-      language: { code: "es" },
+      language: { code: "es_PE" },
       components: [{ type: "body", parameters: [{ type: "text", text: "Pedro" }, { type: "text", text: "lun 16 nov, 10:00" }] }],
     });
   });
@@ -37,6 +37,7 @@ describe("WhatsAppCloudSender", () => {
   test("plantilla con botones de respuesta rápida: cada uno devuelve su texto", async () => {
     const { fetchImpl, sender: s } = sender();
     await s.sendTemplate("51900000001", "recordatorio_cita", ["Pedro"], ["Confirmo mi cita KRT482", "Cancelar KRT482"]);
+    expect(sentBody(fetchImpl).template.language).toEqual({ code: "es" });
     expect(sentBody(fetchImpl).template.components.slice(1)).toEqual([
       { type: "button", sub_type: "quick_reply", index: "0", parameters: [{ type: "payload", payload: "Confirmo mi cita KRT482" }] },
       { type: "button", sub_type: "quick_reply", index: "1", parameters: [{ type: "payload", payload: "Cancelar KRT482" }] },

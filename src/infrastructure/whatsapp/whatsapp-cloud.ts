@@ -17,6 +17,9 @@ export interface WhatsAppConfig {
 
 const GRAPH_API = "https://graph.facebook.com/v27.0";
 
+/** Idioma con que se registró cada plantilla en Meta: tiene que coincidir exacto o Meta no la encuentra. Las demás, "es". */
+const TEMPLATE_LANGUAGE: Record<string, string> = { cita_vencida: "es_PE" };
+
 /** WhatsApp Cloud API por fetch: sin SDK, como el envío de avisos push. */
 export class WhatsAppCloudSender implements IMessagingService {
   constructor(
@@ -40,7 +43,7 @@ export class WhatsAppCloudSender implements IMessagingService {
       type: "template",
       template: {
         name: template,
-        language: { code: "es" },
+        language: { code: TEMPLATE_LANGUAGE[template] ?? "es" },
         components: [{ type: "body", parameters: parameters.map((text) => ({ type: "text", text })) }, ...buttons],
       },
     });

@@ -293,7 +293,7 @@ si `npm run lint` se queja de un import entre capas, se corrige el diseño, no l
   webhook los recibe como `type: "button"`); a -15 min, `AT_RISK` y aviso push; a su hora, `EXPIRED`. Solo citas
   con código; `reminder_sent_at` se marca antes de enviar y se libera si falla.
 - Al cliente desplazado se le envía `cita_vencida` (2 variables, nombre y fecha, sin botón: el cliente responde en el
-  mismo chat y, con la IA ahí, reserva otra hora; Meta rechaza plantillas que empiezan o terminan en variable). `EXPIRED` no ocupa agenda ni se reabre; el panel no
+  mismo chat y, con la IA ahí, reserva otra hora; Meta rechaza plantillas que empiezan o terminan en variable). Está registrada en `es_PE` y `recordatorio_cita` en `es`: el idioma tiene que coincidir exacto (`TEMPLATE_LANGUAGE`, `whatsapp-cloud.ts`). `EXPIRED` no ocupa agenda ni se reabre; el panel no
   puede vencer ni poner en riesgo a mano.
 - **Todo cambio de estado usa `updateStatus(next, expected)`** (compare-and-set): confirmar, vencer y los
   botones del panel no se pisan entre sí.
