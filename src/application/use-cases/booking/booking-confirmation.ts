@@ -42,9 +42,10 @@ export interface BookingConfirmationDeps {
 }
 
 /**
- * Plantilla aprobada en Meta: "Hola {{1}}, tu reserva del {{2}} se liberó porque no se confirmó a tiempo. Si aún
- * quieres venir, respóndenos por este chat y te buscamos otra hora.", sin botones (el código ya no manda botones
- * para ella). Meta rechaza plantillas que empiezan o terminan en una variable.
+ * Plantilla en Meta (categoría Utilidad, idioma "es"): "Hola {{1}}, te informamos que tu reserva del {{2}} fue
+ * liberada porque no se confirmó a tiempo. Si tienes alguna consulta sobre esta reserva, responde a este mensaje.",
+ * sin botones. Invitar a reservar otra hora la vuelve Marketing para Meta; si el cliente responde, la IA le ofrece
+ * otra. Meta rechaza plantillas que empiezan o terminan en una variable.
  */
 export const EXPIRED_TEMPLATE = "cita_vencida";
 
