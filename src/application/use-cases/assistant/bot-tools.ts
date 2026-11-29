@@ -20,7 +20,7 @@ export const BOT_TOOLS = {
       serviceIds,
       date: z.iso.date(),
       barberId,
-      franja: z.enum(["manana", "tarde"]).optional().describe("Solo si pidió horas de la mañana o de la tarde."),
+      franja: z.enum(["manana", "tarde"]).optional().describe("Solo si el cliente pide la franja ('en la mañana', 'en la tarde', 'temprano'). 'Mañana' sola es el día siguiente: entonces no la pongas."),
     }),
   },
   reservar_cita: {

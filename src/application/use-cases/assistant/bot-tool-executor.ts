@@ -41,6 +41,8 @@ export type ToolError =
   | "NO_APPOINTMENTS_TO_CONFIRM"
   /** Tiene varias citas y no dijo cuál: el modelo debe preguntarle (vienen en data.appointments). */
   | "MULTIPLE_APPOINTMENTS_FOUND"
+  /** El nombre es un relleno ("Cliente"): el modelo debe preguntarlo antes de reservar. */
+  | "CUSTOMER_NAME_REQUIRED"
   /** Estaba en riesgo y otro cliente tomó la hora: en data.nextSlots, las siguientes libres de ese día. */
   | "SLOT_ALREADY_TAKEN_BY_ANOTHER_CUSTOMER"
   | "CANCELLATION_TOO_LATE"
@@ -68,6 +70,10 @@ export interface BotToolDeps {
 type Args<T extends BotToolName> = z.infer<(typeof BOT_TOOLS)[T]["schema"]>;
 
 const ACTIVE: readonly AppointmentStatus[] = [AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED, AppointmentStatus.AT_RISK];
+
+const GENERIC_NAMES = new Set(["cliente", "client", "usuario", "user", "sin nombre", "anonimo", "desconocido", "n/a", "na", "x", "xx", "nombre", "test", "prueba"]);
+/** El modelo rellena con esto cuando no preguntó el nombre. */
+export const isGenericName = (name: string): boolean => GENERIC_NAMES.has(name.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().trim());
 
 const fail = (error: ToolError, message: string, data?: unknown): ToolResult => ({ ok: false, error, message, ...(data !== undefined && { data }) });
 const done = (data: unknown, failedNotices: number): ToolResult => ({ ok: true, data, ...(failedNotices > 0 && { failedNotices }) });
@@ -108,6 +114,7 @@ export class BotToolExecutor {
 
   /** Lo mismo que la reserva web (app/reservar/actions.ts): código si nace pendiente, y los mismos avisos. */
   private async book(args: Args<"reservar_cita">, context: ToolContext): Promise<ToolResult> {
+    if (isGenericName(args.customerName)) return fail("CUSTOMER_NAME_REQUIRED", "Pregúntale su nombre antes de reservar.");
     const { appointment, displaced } = await this.deps.booking.execute({
       barberId: args.barberId ?? null,
       serviceIds: args.serviceIds,

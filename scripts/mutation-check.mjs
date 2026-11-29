@@ -84,6 +84,7 @@ const mutants = [
   ["Asistente: el límite por hora deja pasar un mensaje de más", "src/infrastructure/assistant/groq-assistant.ts", ">= MAX_PER_HOUR", "> MAX_PER_HOUR"],
   ["Asistente: el límite por día deja pasar un mensaje de más", "src/infrastructure/assistant/groq-assistant.ts", ">= MAX_PER_DAY", "> MAX_PER_DAY"],
   ["Asistente: la multimedia llega a Groq", "src/infrastructure/assistant/groq-assistant.ts", "if (message.media) {", "if (false) {"],
+  ["Asistente: reserva con un nombre de relleno (\"Cliente\")", "src/application/use-cases/assistant/bot-tool-executor.ts", "if (isGenericName(args.customerName)) return", "if (false) return"],
   ["Asistente: pasado el límite, además se llama a Groq", "src/infrastructure/assistant/groq-assistant.ts", "Para seguir, ${next}.`);\n      return { kind: \"answered\" };", "Para seguir, ${next}.`);"],
 ];
 

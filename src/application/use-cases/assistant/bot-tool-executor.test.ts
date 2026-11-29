@@ -314,6 +314,12 @@ describe("reservar_cita", () => {
     expect(w.push.notifyNewBooking).toHaveBeenCalledWith(booked);
   });
 
+  test("un nombre de relleno se rechaza sin reservar; uno real con tilde reserva", async () => {
+    expect(await reserve("2026-11-12T11:00:00-05:00", { customerName: " Cliente " })).toMatchObject({ ok: false, error: "CUSTOMER_NAME_REQUIRED" });
+    expect(w.appointments.size).toBe(0);
+    expect(await reserve("2026-11-12T11:00:00-05:00", { customerName: "Sebastián" })).toMatchObject({ ok: true });
+  });
+
   test("con menos de 2 h nace confirmada y sin código", async () => {
     at("09:30");
     expect(await reserve("2026-11-12T11:00:00-05:00")).toMatchObject({ ok: true, data: { appointment: { status: "CONFIRMED" } } });

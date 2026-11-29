@@ -356,6 +356,7 @@ si `npm run lint` se queja de un import entre capas, se corrige el diseño, no l
   `confirmar_asistencia` y `cancelar_cita`. `botToolDefinitions()` las da en JSON Schema para el LLM.
 - El prompt marca al dueño (`(dueño)`, al final del catálogo) y no lo sugiere. `consultar_huecos_dinamicos` acepta `franja` (`manana`|`tarde`, la tarde desde las 13:00) y filtra en el servidor; sin horas trae
   `alternatives` (hasta 3 horas por opción, reservables sin otra ronda).
+- `reservar_cita` rechaza con `CUSTOMER_NAME_REQUIRED` un nombre de relleno ("Cliente", "x", "test"…; `isGenericName`): el modelo debe preguntarlo. La regla 8 del prompt nombra al dueño real (`systemPrompt(..., owner)`; el prompt sigue estable): al preguntar preferencia solo los demás profesionales. `franja` solo si el cliente pide mañana/tarde como franja; "mañana" sola es el día siguiente.
 - **Ningún esquema lleva el celular**: lo pone el servidor (`verifiedPhone`, el remitente firmado por Meta). Lo
   que el modelo mande de más se descarta. Una cita de otro número responde igual que una que no existe.
 - `reservar_cita` hace lo mismo que la reserva web: `issue()` si nace pendiente (sin código, el ciclo no la ve),
