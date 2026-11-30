@@ -85,6 +85,8 @@ const mutants = [
   ["Asistente: el límite por día deja pasar un mensaje de más", "src/infrastructure/assistant/groq-assistant.ts", ">= MAX_PER_DAY", "> MAX_PER_DAY"],
   ["Asistente: la multimedia llega a Groq", "src/infrastructure/assistant/groq-assistant.ts", "if (message.media) {", "if (false) {"],
   ["Asistente: reserva con un nombre de relleno (\"Cliente\")", "src/application/use-cases/assistant/bot-tool-executor.ts", "if (isGenericName(args.customerName)) return", "if (false) return"],
+  ["Panel: sin x-real-ip de respaldo, todos los orígenes comparten contador", "src/app/panel/actions.ts", ` || h.get("x-real-ip")?.trim()`, ""],
+  ["Panel: el registro de claves incorrectas guarda la IP tal cual", "src/app/panel/actions.ts", "const ref = origin === \"local\" ? \"local\" : `ip#${createHash(\"sha256\").update(origin).digest(\"hex\").slice(0, 8)}`;", "const ref = origin;"],
   ["Asistente: pasado el límite, además se llama a Groq", "src/infrastructure/assistant/groq-assistant.ts", "Para seguir, ${next}.`);\n      return { kind: \"answered\" };", "Para seguir, ${next}.`);"],
 ];
 

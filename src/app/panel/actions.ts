@@ -1,5 +1,6 @@
 "use server";
 
+import { createHash } from "node:crypto";
 import { refresh } from "next/cache";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
@@ -20,8 +21,10 @@ export async function loginAction(_prev: LoginState, form: FormData): Promise<Lo
   const config = getPanelConfig();
   if (!config) return { error: "El panel aún no está configurado." };
 
-  // shortcut: la IP viene de la cabecera del proxy; revisar cuál es de fiar al elegir el hosting.
-  const origin = (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
+  // Railway pone la IP real en x-forwarded-for: probado el 2026-11-29, ignora una falsa enviada por el cliente.
+  // x-real-ip (también de Railway) es el respaldo: sin ninguna, todos compartirían el mismo contador.
+  const h = await headers();
+  const origin = h.get("x-forwarded-for")?.split(",")[0]?.trim() || h.get("x-real-ip")?.trim() || "local";
   const now = new Date();
   if (throttle.isBlocked(origin, now)) return { error: "Demasiados intentos. Espera 15 minutos." };
 
@@ -32,6 +35,9 @@ export async function loginAction(_prev: LoginState, form: FormData): Promise<Lo
     (await verifyPassword(password, config.passwordHash));
   if (!valid) {
     throttle.recordFailure(origin, now);
+    // Rastro de intentos sin guardar la IP: un resumen corto basta para ver si se repite el mismo origen.
+    const ref = origin === "local" ? "local" : `ip#${createHash("sha256").update(origin).digest("hex").slice(0, 8)}`;
+    console.warn("panel: clave incorrecta", { origen: ref });
     return { error: "La clave no es correcta." };
   }
 

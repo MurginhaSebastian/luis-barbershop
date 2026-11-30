@@ -245,7 +245,8 @@ si `npm run lint` se queja de un import entre capas, se corrige el diseño, no l
 - `next build` vacía `.next/`: no dejes ahí nada que quieras conservar.
 - La agenda (`/panel`) lleva `PushToggle`: activar, probar y desactivar los avisos en ese dispositivo.
 - El freno de intentos (`LoginThrottle`) vive en memoria del proceso: revisar si la web pasa a varias
-  instancias, y qué cabecera de IP es de fiar en el hosting.
+  instancias. Cuenta por `x-forwarded-for` (en Railway trae la IP real: probado el 2026-11-29, ignora una falsa) y, si
+  falta, por `x-real-ip`. Cada clave incorrecta se registra con un resumen de la IP, nunca la IP.
 
 ### Fotos subidas
 - `ManageSiteUseCase` comprueba el tipo por contenido (`core/entities/image.ts`: JPEG, PNG, WebP, 5 MB) y

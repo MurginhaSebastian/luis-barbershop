@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   startPanelSession: vi.fn(),
   endPanelSession: vi.fn(),
   forwardedFor: { value: "203.0.113.1" },
+  realIp: { value: "" },
   redirect: vi.fn((path: string) => {
     throw new Error(`REDIRECT ${path}`);
   }),
@@ -17,7 +18,9 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("next/cache", () => ({ refresh: mocks.refresh }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
-vi.mock("next/headers", () => ({ headers: async () => new Headers({ "x-forwarded-for": mocks.forwardedFor.value }) }));
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ "x-forwarded-for": mocks.forwardedFor.value, "x-real-ip": mocks.realIp.value }),
+}));
 vi.mock("@/infrastructure/container", () => ({
   getUseCases: () => ({ changeAppointmentStatus: { execute: mocks.execute } }),
 }));
@@ -122,6 +125,24 @@ describe("loginAction", () => {
     for (let i = 0; i < 5; i++) await loginAction({}, passwordForm("mala"));
     expect(await loginAction({}, passwordForm("clave-correcta"))).toEqual({ error: "Demasiados intentos. Espera 15 minutos." });
     expect(mocks.startPanelSession).not.toHaveBeenCalled();
+  });
+
+  test("sin x-forwarded-for cuenta por x-real-ip: un origen bloqueado no bloquea a los demás", async () => {
+    mocks.forwardedFor.value = "";
+    mocks.realIp.value = "198.51.100.20";
+    for (let i = 0; i < 5; i++) await loginAction({}, passwordForm("mala"));
+    expect(await loginAction({}, passwordForm("mala"))).toEqual({ error: "Demasiados intentos. Espera 15 minutos." });
+    mocks.realIp.value = "198.51.100.21";
+    expect(await loginAction({}, passwordForm("mala"))).toEqual({ error: "La clave no es correcta." });
+    mocks.realIp.value = "";
+  });
+
+  test("cada clave incorrecta queda en el registro sin la IP", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await loginAction({}, passwordForm("mala"));
+    expect(warn).toHaveBeenCalledWith("panel: clave incorrecta", { origen: expect.stringMatching(/^ip#[0-9a-f]{8}$/) });
+    expect(JSON.stringify(warn.mock.calls)).not.toContain(mocks.forwardedFor.value);
+    warn.mockRestore();
   });
 
   test("entrar bien borra los fallos de ese origen", async () => {
