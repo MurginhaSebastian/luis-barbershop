@@ -16,7 +16,7 @@ async function expectSoundLayout(page: Page) {
   }));
   expect(layout.overflow, "desplazamiento horizontal").toBeLessThanOrEqual(0);
   // Una sola línea: el nombre no salta a dos renglones ni empuja los botones.
-  expect(layout.header, "alto de la cabecera").toBeLessThanOrEqual(80);
+  expect(layout.header, "alto de la cabecera").toBeLessThanOrEqual(81); // md:h-20 (80) + 1 px del borde inferior
   expect(layout.brokenFonts, "fuentes que no cargaron").toEqual([]);
 }
 
