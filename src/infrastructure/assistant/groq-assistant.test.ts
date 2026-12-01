@@ -15,6 +15,8 @@ test("el CONTEXTO lleva la hora y los próximos días con su fecha", () => {
   expect(context).toContain("sáb 21/11 (2026-11-21)");
   expect(context).toContain("16 de noviembre de 2026");
   expect(context).toContain("15:30");
+  expect(context).not.toContain("CLIENTE");
+  expect(contextBlock(NOW, "Pedro")).toContain("CLIENTE: Pedro.");
 });
 test("el prompt habla de tú tras reservar y limita las sugerencias de un estilo fuera de la lista al área", () => {
   const prompt = systemPrompt("51900000000");
@@ -32,7 +34,7 @@ const RESULTS: Record<string, ToolResult> = {
   consultar_huecos_dinamicos: { ok: true, data: { totalDurationMinutes: 30, slots: [{ startTime: "2026-11-17T17:00:00-05:00" }] } },
   reservar_cita: {
     ok: true,
-    data: { appointment: { when: "mar, 17 nov, 17:00", barberName: "Luis", services: ["Fade"] }, next: "Quedó pendiente: 35 minutos antes le escribiremos." },
+    data: { appointment: { when: "mar, 17 nov, 17:00", barberName: "Luis", services: ["Fade"] }, next: "Te escribiré 35 minutos antes.", customerName: "Sebastián", durationMinutes: 45, price: "S/ 35" },
     failedNotices: 1,
   },
 };
@@ -122,7 +124,8 @@ describe("varias rondas de herramientas", () => {
     for (const [, context] of t.executeTool.mock.calls) expect(context).toEqual({ verifiedPhone: ME, now: NOW });
     // Tras reservar no hay otra llamada al modelo: el mensaje sale de los datos de la herramienta.
     const reply = t.sendText.mock.calls[0][1];
-    expect(reply).toMatch(/^Listo: tu cita de Fade con Luis del mar, 17 nov, 17:00 quedó registrada\. Quedó pendiente: 35 minutos antes le escribiremos\. .*\+51900000000\.$/);
+    expect(reply).toBe("¡Listo, Sebastián! Tu cita de Fade con Luis para el mar, 17 nov, 17:00 quedó separada (45 min, S/ 35). Te escribiré 35 minutos antes. ¿Te ayudo con algo más?");
+    expect(reply).not.toContain("escribe a Luis");
 
     const bodies = t.bodies();
     expect(bodies).toHaveLength(3);
@@ -183,12 +186,12 @@ describe("varias rondas de herramientas", () => {
 });
 
 describe("barreras de tokens", () => {
-  test("temperature 0.1, tope de 220 tokens y entrada recortada a 250 caracteres (también en el historial)", async () => {
+  test("temperature 0.1, tope de 300 tokens y entrada recortada a 250 caracteres (también en el historial)", async () => {
     const t = makeAssistant([groq({ content: "ok" })]);
     await t.assistant.handleMessage(message("a".repeat(400)));
     const body = t.bodies()[0];
-    expect(body).toMatchObject({ temperature: 0.1, max_completion_tokens: 220 });
-    expect(body.messages.at(-1).content).toBe(`${"a".repeat(250)}\n\n${contextBlock(NOW)}`);
+    expect(body).toMatchObject({ temperature: 0.1, max_completion_tokens: 300 });
+    expect(body.messages.at(-1).content).toBe(`${"a".repeat(250)}\n\n${contextBlock(NOW, "Pedro")}`);
     expect(t.history[0]).toEqual({ role: "user", content: "a".repeat(250) });
   });
 
@@ -307,7 +310,7 @@ describe("agrupador de mensajes seguidos", () => {
       await vi.advanceTimersByTimeAsync(3500);
       await Promise.all(done);
       expect(t.fetchImpl).toHaveBeenCalledTimes(1);
-      expect(t.bodies()[0].messages.at(-1).content).toBe(`quiero un corte\ncon barba\nmañana 5 pm\n\n${contextBlock(NOW)}`);
+      expect(t.bodies()[0].messages.at(-1).content).toBe(`quiero un corte\ncon barba\nmañana 5 pm\n\n${contextBlock(NOW, "Pedro")}`);
       expect(t.sendText).toHaveBeenCalledTimes(1);
     } finally {
       vi.useRealTimers();
@@ -430,7 +433,7 @@ describe("contexto", () => {
     await t.assistant.handleMessage(message("mañana"));
     expect(t.conversations.recent).toHaveBeenCalledWith(ME, new Date(NOW.getTime() - 2 * 3600_000), 6);
     const second = t.bodies()[1].messages;
-    expect(second.slice(1).map((m: { content: string }) => m.content)).toEqual(["Quiero corte y barba", "¿Para qué día?", `mañana\n\n${contextBlock(NOW)}`]);
+    expect(second.slice(1).map((m: { content: string }) => m.content)).toEqual(["Quiero corte y barba", "¿Para qué día?", `mañana\n\n${contextBlock(NOW, "Pedro")}`]);
   });
 
   test("el prompt lleva el catálogo resumido con ids", async () => {
@@ -745,12 +748,12 @@ describe("si Groq falla", () => {
     ]);
     expect(await t.assistant.handleMessage(message("reserva mañana 5 pm"))).toEqual({ kind: "answered" });
     expect(t.fallback.handleMessage).not.toHaveBeenCalled();
-    expect(t.sendText.mock.calls[0][1]).toMatch(/^Listo: tu cita de Fade con Luis del mar, 17 nov, 17:00 quedó registrada\..*\+51900000000/);
+    expect(t.sendText.mock.calls[0][1]).toMatch(/^¡Listo, Sebastián! Tu cita de Fade con Luis para el mar, 17 nov, 17:00 quedó separada/);
   });
 
   test.each([
-    ["cancelar_cita", {}, /^Listo: tu cita de Fade con Luis del mar, 17 nov, 17:00 quedó cancelada\./],
-    ["confirmar_asistencia", {}, /^Listo: tu cita de Fade con Luis del mar, 17 nov, 17:00 quedó confirmada\./],
+    ["cancelar_cita", {}, /^Listo, tu cita de Fade con Luis para el mar, 17 nov, 17:00 quedó cancelada\./],
+    ["confirmar_asistencia", {}, /^¡Perfecto! Tu cita de Fade con Luis para el mar, 17 nov, 17:00 quedó confirmada\./],
     ["confirmar_asistencia", { note: "Ya estaba confirmada." }, /ya estaba confirmada\./],
   ])("tras %s con éxito responde sin otra llamada al modelo", async (tool, extra, expected) => {
     const t = makeAssistant([groq({ tool_calls: [call("c1", tool)] })]);
@@ -758,6 +761,12 @@ describe("si Groq falla", () => {
     await t.assistant.handleMessage(message("hazlo"));
     expect(t.bodies()).toHaveLength(1);
     expect(t.sendText.mock.calls[0][1]).toMatch(expected);
+  });
+
+  test("el aviso de error no manda a escribir a Luis si el chat es compartido", async () => {
+    const t = makeAssistant([new Response("caído", { status: 500 })], undefined, undefined, undefined, "51900000000");
+    await t.assistant.handleMessage(message("¿tienen hora el sábado?"));
+    expect(t.sendText).toHaveBeenCalledWith(ME, "Perdona, ahora mismo no puedo responderte. Vuelve a escribirme en un minuto.");
   });
 
   test("si la herramienta de cambio falla, el modelo sigue y explica", async () => {

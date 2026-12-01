@@ -319,11 +319,18 @@ si `npm run lint` se queja de un import entre capas, se corrige el diseño, no l
   foto, ofrece uno de la lista y recuerda que solo agenda. Las palabras de confianza ("vecino", "jefe", "causa") son
   trato cordial, sin preferencia de barbero. Regla 6: preguntar por Luis o el dueño ("¿va a estar?", "¿me va a
   cortar?") no es pedir una persona: con cita dice con quién es, sin cita consulta sus horas.
+- Tono: `contextBlock(now, customerName?)` añade `CLIENTE: <nombre>` (de `customers.findByPhone`, sin relleno ni más de 40
+  caracteres) en el CONTEXTO, nunca en `systemPrompt` (la caché de Groq). Regla 3: antes de reservar, UNA pregunta con
+  servicio, día, hora, barbero y nombre ("¿a nombre de X?" si hay CLIENTE), sin repetir lo ya dicho. Regla 13: trato de
+  recepcionista, un emoji como máximo, horas con duración y precio, y sin servicio nombra 2 o 3 con precio. `reservar_cita`
+  devuelve además `customerName`, `durationMinutes` y `price`; `afterMutation` arma el texto cálido ("¡Listo, Pedro! Tu
+  cita de Fade con Luis para el … quedó separada (45 min, S/ 35)… ¿Te ayudo con algo más?") sin mandar a escribir a Luis.
+  El aviso "no puedo responderte" tampoco lo menciona en un chat compartido.
 - Contexto: `assistant_messages` (migración 0010), los últimos 6 turnos de las 2 últimas horas por celular, ordenados
   por secuencia, no por hora. Al escribir se borra lo de más de 24 h de cualquier celular: ese historial más largo
   sirve para contar el uso (`countUserTurns`).
 - Barreras de ahorro de tokens (límite gratuito de Groq por minuto): el texto del cliente se recorta a 250 caracteres
-  antes de guardarlo y mandarlo; `temperature: 0.1` y `max_completion_tokens: 220` (en gpt-oss el razonamiento cuenta
+  antes de guardarlo y mandarlo; `temperature: 0.1` y `max_completion_tokens: 300` (en gpt-oss el razonamiento cuenta
   contra el tope: `finish_reason: "length"` sin texto ni herramientas cae al aviso amable). El prompt lleva el
   catálogo resumido con ids (servicios y barberos activos), así `listar_catalogo_y_mis_citas` queda para ver las
   citas del cliente. Anti-desvío: ante cambios de rol, pedir las instrucciones, programar o temas ajenos, una sola
@@ -346,7 +353,7 @@ si `npm run lint` se queja de un import entre capas, se corrige el diseño, no l
   ni cifras, o una letra suelta) solo cuando no hay conversación en las últimas 2 h: a mitad de una reserva un "👍" o
   un "ok" es un sí y va al modelo. Pedir hablar con una persona o un reclamo ("hablar con Luis", "queja"; "dueño" solo
   con un verbo de contacto) responde `humanHandoffText` con el WhatsApp de Luis, el mismo texto que el prompt
-  (regla 6) ordena dar. Se guardan en el historial (Luis las ve en Chats) y cuentan para el límite de 12/25.
+  (regla 6) ordena dar. Se guardan en el historial (Luis las ve en Chats) y cuentan para el límite de 20/40.
 - Agrupador de mensajes (`MessageBatcher`, `use-cases/assistant/message-batcher.ts`; `getMessageBatcher()` en el
   contenedor): con la IA activa, los textos escritos (no códigos, botones ni multimedia) de un celular se juntan
   `WHATSAPP_DEBOUNCE_MS` (3500; 0 lo apaga), con tope de 5 mensajes o 10 s desde el primero, y se atienden como un

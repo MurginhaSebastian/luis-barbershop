@@ -131,8 +131,12 @@ export class BotToolExecutor {
     const next =
       appointment.status === AppointmentStatus.CONFIRMED
         ? "Quedó confirmada: faltan menos de 2 horas."
-        : "Quedó pendiente: 35 minutos antes te escribiremos por WhatsApp para que confirmes.";
-    return done({ appointment: view, next }, failed);
+        : "Te escribiré 35 minutos antes por WhatsApp para que la confirmes.";
+    const price = appointment.services.reduce((sum, s) => sum + s.priceCents, 0);
+    return done(
+      { appointment: view, next, customerName: appointment.customerName, durationMinutes: totalDuration(appointment.services), price: `S/ ${(price / 100).toFixed(price % 100 ? 2 : 0)}` },
+      failed,
+    );
   }
 
   private async confirm(args: Args<"confirmar_asistencia">, context: ToolContext): Promise<ToolResult> {

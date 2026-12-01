@@ -305,7 +305,7 @@ describe("reservar_cita", () => {
     const result = await reserve(startTime);
     expect(result).toMatchObject({
       ok: true,
-      data: { appointment: { startTime: "2026-11-12T11:00:00-05:00", status: "PENDING", barberName: "Luis" }, next: expect.stringContaining("35 minutos") },
+      data: { appointment: { startTime: "2026-11-12T11:00:00-05:00", status: "PENDING", barberName: "Luis" }, next: expect.stringContaining("35 minutos"), customerName: "Pedro", durationMinutes: expect.any(Number), price: expect.stringMatching(/^S\/ \d/) },
     });
     const [booked] = [...w.appointments.values()];
     expect(booked.customerId).toBe(id(21)); // Pedro: el dueño de ME
