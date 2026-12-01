@@ -5,6 +5,7 @@ import { aiAssistantEnabled } from "@/infrastructure/assistant/select-assistant"
 import { getUseCases } from "@/infrastructure/container";
 import { ChatsView } from "@/presentation/components/panel/chats-view";
 import { getSiteSettings } from "../../site-settings";
+import { setAssistantPauseAction } from "../actions";
 import { requirePanelSession } from "../session";
 
 export const metadata: Metadata = { title: "Chats" };
@@ -29,6 +30,7 @@ async function Chats({ searchParams }: Pick<PageProps<"/panel/chats">, "searchPa
       threads={threads}
       selected={threads.find((t) => t.phone === phone) ?? null}
       aiEnabled={aiAssistantEnabled(process.env)}
+      setPause={setAssistantPauseAction}
       address={contact.address}
       mapsUrl={contact.mapsUrl}
     />

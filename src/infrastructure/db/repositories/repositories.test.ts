@@ -16,6 +16,7 @@ import { DrizzleSiteSettingsRepository } from "./site-settings-repository";
 import { DrizzlePushSubscriptionRepository } from "./push-subscription-repository";
 import { DrizzleConfirmationRepository } from "./confirmation-repository";
 import { DrizzleProcessedMessageRepository } from "./processed-message-repository";
+import { DrizzleAssistantPauseRepository } from "./assistant-pause-repository";
 import { DrizzleConversationRepository } from "./conversation-repository";
 import { DrizzleServiceRepository as ServiceRepo } from "./catalog-repositories";
 import { ChangeAppointmentStatusUseCase } from "@/application/use-cases/agenda/change-appointment-status";
@@ -79,7 +80,7 @@ describe.skipIf(!baseUrl)("repositorios Drizzle (Postgres)", () => {
   });
 
   beforeEach(async () => {
-    await db.execute(sql`TRUNCATE barbers, services, products, customers, business_hours, schedule_blocks, appointments, site_settings, push_subscriptions, booking_confirmations, processed_messages, assistant_messages CASCADE`);
+    await db.execute(sql`TRUNCATE barbers, services, products, customers, business_hours, schedule_blocks, appointments, site_settings, push_subscriptions, booking_confirmations, processed_messages, assistant_messages, assistant_pauses CASCADE`);
     await db.insert(schema.barbers).values({ id: BARBER, name: "Barbero A" });
     await db.insert(schema.services).values({ id: CORTE, name: "Corte", durationMinutes: 30, priceCents: 3000 });
     await db.insert(schema.products).values({ id: CERA, name: "Cera", priceCents: 2500 });
@@ -351,6 +352,17 @@ describe.skipIf(!baseUrl)("repositorios Drizzle (Postgres)", () => {
       { phone: "51900000001", role: "assistant", content: "buenas", at: utc("09:00") },
       { phone: "51900000002", role: "user", content: "otro", at: utc("09:30") },
     ]);
+  });
+
+  test("pausas del asistente: guardar, leer, sobrescribir y borrar", async () => {
+    const repo = new DrizzleAssistantPauseRepository(db);
+    expect(await repo.find("51900000001")).toBeNull();
+    await repo.save("51900000001", { until: utc("10:00"), reason: "handoff" });
+    expect(await repo.find("51900000001")).toEqual({ until: utc("10:00"), reason: "handoff" });
+    await repo.save("51900000001", { until: utc("11:00"), reason: "luis" });
+    expect(await repo.find("51900000001")).toEqual({ until: utc("11:00"), reason: "luis" });
+    await repo.remove("51900000001");
+    expect(await repo.find("51900000001")).toBeNull();
   });
 
   test("mensajes atendidos: de dos reclamos simultáneos del mismo aviso, solo uno lo consigue", async () => {

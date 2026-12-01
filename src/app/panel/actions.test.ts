@@ -1,10 +1,12 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { InvalidStatusChangeError } from "@/core/errors/domain-errors";
 import { hashPassword } from "@/infrastructure/auth/password";
-import { changeStatusAction, loginAction, logoutAction } from "./actions";
+import { changeStatusAction, loginAction, logoutAction, setAssistantPauseAction } from "./actions";
 
 const mocks = vi.hoisted(() => ({
   execute: vi.fn(),
+  luisAttends: vi.fn(),
+  resume: vi.fn(),
   refresh: vi.fn(),
   requirePanelSession: vi.fn(),
   startPanelSession: vi.fn(),
@@ -22,7 +24,10 @@ vi.mock("next/headers", () => ({
   headers: async () => new Headers({ "x-forwarded-for": mocks.forwardedFor.value, "x-real-ip": mocks.realIp.value }),
 }));
 vi.mock("@/infrastructure/container", () => ({
-  getUseCases: () => ({ changeAppointmentStatus: { execute: mocks.execute } }),
+  getUseCases: () => ({
+    changeAppointmentStatus: { execute: mocks.execute },
+    assistantPause: { luisAttends: mocks.luisAttends, resume: mocks.resume },
+  }),
 }));
 vi.mock("./session", () => ({
   requirePanelSession: mocks.requirePanelSession,
@@ -90,6 +95,37 @@ describe("changeStatusAction", () => {
     mocks.execute.mockRejectedValue(new Error("connect ECONNREFUSED 127.0.0.1:5433"));
     const { error } = await changeStatusAction(ID, "CONFIRMED");
     expect(error).toBe("No se pudo guardar el cambio. Inténtalo de nuevo.");
+  });
+});
+
+describe("setAssistantPauseAction", () => {
+  const PHONE = "51900000001";
+
+  test("sin sesión no toca ninguna pausa", async () => {
+    mocks.requirePanelSession.mockRejectedValue(new Error("REDIRECT /panel/entrar"));
+    await expect(setAssistantPauseAction(PHONE, true)).rejects.toThrow("REDIRECT");
+    expect(mocks.luisAttends).not.toHaveBeenCalled();
+    expect(mocks.resume).not.toHaveBeenCalled();
+  });
+
+  test("un celular válido de 11 cifras pausa (Atender yo) y refresca", async () => {
+    expect(await setAssistantPauseAction(PHONE, true)).toEqual({});
+    expect(mocks.luisAttends).toHaveBeenCalledWith(PHONE);
+    expect(mocks.resume).not.toHaveBeenCalled();
+    expect(mocks.refresh).toHaveBeenCalled();
+  });
+
+  test("reactivar quita la pausa", async () => {
+    expect(await setAssistantPauseAction(PHONE, false)).toEqual({});
+    expect(mocks.resume).toHaveBeenCalledWith(PHONE);
+    expect(mocks.luisAttends).not.toHaveBeenCalled();
+  });
+
+  test("un celular inválido da error y no hace nada", async () => {
+    for (const bad of ["abc", "123", "5190000000a", "1".repeat(16), "1 OR 1=1"]) {
+      expect((await setAssistantPauseAction(bad, true)).error).toBeDefined();
+    }
+    expect(mocks.luisAttends).not.toHaveBeenCalled();
   });
 });
 

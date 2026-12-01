@@ -208,3 +208,14 @@ export const processedMessages = pgTable("processed_messages", {
   messageId: text("message_id").primaryKey(),
   processedAt: instant("processed_at").notNull().defaultNow(),
 });
+
+/** Chats donde el asistente se calla porque Luis atiende: hasta cuándo y por qué ('luis' escribió, 'handoff' lo pidió el cliente). */
+export const assistantPauses = pgTable(
+  "assistant_pauses",
+  {
+    phone: text().primaryKey(),
+    pausedUntil: instant("paused_until").notNull(),
+    reason: text().notNull(),
+  },
+  (t) => [check("assistant_pauses_reason", sql`${t.reason} IN ('luis', 'handoff')`)],
+);

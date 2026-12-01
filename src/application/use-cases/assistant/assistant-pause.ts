@@ -1,0 +1,37 @@
+import type { AssistantPause, IAssistantPauseRepository } from "@/application/ports/repositories/assistant-pause-repository";
+import { normalizePhone } from "@/core/entities/customer";
+
+const LUIS_MINUTES = 60;
+const HANDOFF_MINUTES = 30;
+
+/** El asistente se calla en un chat cuando Luis lo atiende (escribió él) o el cliente pidió hablar con él. */
+export class AssistantPauseUseCase {
+  constructor(private readonly deps: { assistantPauses: IAssistantPauseRepository; now: () => Date }) {}
+
+  /** Luis escribió a mano: 1 h desde ahora; cada mensaje suyo la reinicia. */
+  luisAttends(phone: string): Promise<void> {
+    return this.pause(phone, LUIS_MINUTES, "luis");
+  }
+
+  /** El cliente pidió hablar con Luis: 30 min, sin acortar una pausa de Luis que siga vigente. */
+  async handoff(phone: string): Promise<void> {
+    const current = await this.active(phone);
+    if (current?.reason === "luis") return;
+    await this.pause(phone, HANDOFF_MINUTES, "handoff");
+  }
+
+  resume(phone: string): Promise<void> {
+    return this.deps.assistantPauses.remove(normalizePhone(phone));
+  }
+
+  /** La pausa vigente o null (también si ya venció). */
+  async active(phone: string): Promise<AssistantPause | null> {
+    const pause = await this.deps.assistantPauses.find(normalizePhone(phone));
+    return pause && pause.until > this.deps.now() ? pause : null;
+  }
+
+  private pause(phone: string, minutes: number, reason: AssistantPause["reason"]): Promise<void> {
+    const until = new Date(this.deps.now().getTime() + minutes * 60_000);
+    return this.deps.assistantPauses.save(normalizePhone(phone), { until, reason });
+  }
+}

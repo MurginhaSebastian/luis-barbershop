@@ -10,6 +10,7 @@ import { ManageScheduleUseCase } from "@/application/use-cases/admin/manage-sche
 import { GetAvailableSlotsUseCase } from "@/application/use-cases/booking/get-available-slots";
 import { CreateAppointmentUseCase } from "@/application/use-cases/booking/create-appointment";
 import { BookingConfirmationUseCase } from "@/application/use-cases/booking/booking-confirmation";
+import { AssistantPauseUseCase } from "@/application/use-cases/assistant/assistant-pause";
 import { ConfirmationCycleUseCase } from "@/application/use-cases/booking/confirmation-cycle";
 import { GetChatsUseCase } from "@/application/use-cases/chats/get-chats";
 import { GetCatalogUseCase } from "@/application/use-cases/catalog/get-catalog";
@@ -25,6 +26,7 @@ import { selectImageStorage } from "./images/select-storage";
 import { SharpImageOptimizer } from "./images/sharp-optimizer";
 import { DrizzlePushSubscriptionRepository } from "./db/repositories/push-subscription-repository";
 import { readVapidKeys, WebPushSender } from "./push/web-push-sender";
+import { DrizzleAssistantPauseRepository } from "./db/repositories/assistant-pause-repository";
 import { DrizzleConfirmationRepository } from "./db/repositories/confirmation-repository";
 import { DrizzleConversationRepository } from "./db/repositories/conversation-repository";
 import { DrizzleProcessedMessageRepository } from "./db/repositories/processed-message-repository";
@@ -52,6 +54,7 @@ export function getUseCases() {
     pushSubscriptions: new DrizzlePushSubscriptionRepository(db),
     pushSender: vapid ? new WebPushSender(vapid) : null,
     confirmations: new DrizzleConfirmationRepository(db),
+    assistantPauses: new DrizzleAssistantPauseRepository(db),
     processedMessages: new DrizzleProcessedMessageRepository(db),
     siteUrl: process.env.SITE_URL?.replace(/\/$/, ""),
     rebookByChat: aiAssistantEnabled(process.env) && whatsapp !== null,
@@ -65,6 +68,7 @@ export function getUseCases() {
   const getAvailableSlots = new GetAvailableSlotsUseCase(deps);
   const createAppointment = new CreateAppointmentUseCase(deps);
   const bookingConfirmation = new BookingConfirmationUseCase(deps);
+  const assistantPause = new AssistantPauseUseCase(deps);
   const botTools = new BotToolExecutor({
     ...deps,
     availability: getAvailableSlots,
@@ -85,10 +89,13 @@ export function getUseCases() {
         fallback: bookingConfirmation,
         botNumber: deps.confirmationNumber,
         tools: botTools,
+        pause: assistantPause,
+        push: managePush,
         conversations,
       }),
     }),
     getAgenda: new GetAgendaUseCase(deps),
+    assistantPause,
     getChats: new GetChatsUseCase({ ...deps, conversations }),
     manageCatalog: new ManageCatalogUseCase(deps),
     manageSchedule: new ManageScheduleUseCase(deps),

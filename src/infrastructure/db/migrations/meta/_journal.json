@@ -92,6 +92,13 @@
       "when": 1795468577218,
       "tag": "0012_wandering_crusher_hogan",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796082660992,
+      "tag": "0013_assistant_pauses",
+      "breakpoints": true
     }
   ]
 }

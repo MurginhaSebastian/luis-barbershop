@@ -79,6 +79,11 @@ export class ManagePushUseCase {
     });
   }
 
+  /** Un cliente pidió hablar con Luis por WhatsApp. Ni el celular ni un enlace a su chat: solo `/panel/chats`. */
+  notifyHandoff(name?: string | null): Promise<DeliveryReport> {
+    return this.broadcast({ title: "Te buscan en WhatsApp", body: `${name || "Un cliente"} quiere hablar contigo`, url: "/panel/chats" });
+  }
+
   private async broadcast(message: PushMessage): Promise<DeliveryReport> {
     const report: DeliveryReport = { sent: 0, removed: 0, failed: 0 };
     const sender = this.deps.pushSender;

@@ -88,6 +88,9 @@ const mutants = [
   ["Panel: sin x-real-ip de respaldo, todos los orígenes comparten contador", "src/app/panel/actions.ts", ` || h.get("x-real-ip")?.trim()`, ""],
   ["Panel: el registro de claves incorrectas guarda la IP tal cual", "src/app/panel/actions.ts", "const ref = origin === \"local\" ? \"local\" : `ip#${createHash(\"sha256\").update(origin).digest(\"hex\").slice(0, 8)}`;", "const ref = origin;"],
   ["Asistente: pasado el límite, además se llama a Groq", "src/infrastructure/assistant/groq-assistant.ts", "Para seguir, ${next}.`);\n      return { kind: \"answered\" };", "Para seguir, ${next}.`);"],
+  ["Panel: pausar el asistente sin comprobar sesión", "src/app/panel/actions.ts", "  await requirePanelSession();\n  const parsed = pauseChange", "  const parsed = pauseChange"],
+  ["Webhook: un eco de nuestra propia API pausa el chat", "src/app/api/whatsapp/route.ts", "if (!byApi && phone &&", "if (phone &&"],
+  ["Asistente: habla aunque Luis tenga el chat en pausa", "src/infrastructure/assistant/groq-assistant.ts", 'if (await this.deps.pause.active(phone)) return { kind: "ignored" };', ""],
 ];
 
 const runTests = () => spawnSync("npx vitest run", { shell: true, stdio: "ignore" }).status;

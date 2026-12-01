@@ -21,6 +21,7 @@ test("agrupa por celular, ordena por el más reciente, pone nombre y vista previ
     customers: { findByPhone: async (p: string) => (p === "51900000001" ? { id: "c1", name: "Pedro", phone: p } : null) } as never,
     appointments: { findByCustomerFrom: async () => [] } as never,
     barbers: {} as never,
+    assistantPauses: { find: async () => null } as never,
     now: () => NOW,
   });
   const threads = await useCase.execute();
@@ -34,7 +35,7 @@ test("agrupa por celular, ordena por el más reciente, pone nombre y vista previ
 });
 
 test("sin conversaciones, lista vacía", async () => {
-  const useCase = new GetChatsUseCase({ conversations: { since: async () => [] } as never, customers: {} as never, appointments: {} as never, barbers: {} as never, now: () => NOW });
+  const useCase = new GetChatsUseCase({ conversations: { since: async () => [] } as never, customers: {} as never, appointments: {} as never, barbers: {} as never, assistantPauses: {} as never, now: () => NOW });
   expect(await useCase.execute()).toEqual([]);
 });
 
@@ -51,6 +52,7 @@ describe("nextAppointment", () => {
       customers: { findByPhone: async () => (found ? { id: "c1", name: "Pedro" } : null) } as never,
       appointments: { findByCustomerFrom: async () => appointments } as never,
       barbers: { findById: async () => ({ name: "Mateo" }) } as never,
+      assistantPauses: { find: async () => null } as never,
       now: () => NOW,
     });
 
@@ -67,5 +69,27 @@ describe("nextAppointment", () => {
   test("sin cliente o solo con citas canceladas, null", async () => {
     expect((await build("51900000001", false, []).execute())[0].nextAppointment).toBeNull();
     expect((await build("51900000001", true, [appt("CANCELLED", 60), appt("COMPLETED", 90)]).execute())[0].nextAppointment).toBeNull();
+  });
+});
+
+describe("pausa del asistente", () => {
+  const build = (until: Date | null) =>
+    new GetChatsUseCase({
+      conversations: { since: async () => [{ phone: "51900000001", role: "user", content: "hola", at: at(5) }] } as never,
+      customers: { findByPhone: async () => null } as never,
+      appointments: {} as never,
+      barbers: {} as never,
+      assistantPauses: { find: async () => (until ? { until, reason: "luis" } : null) } as never,
+      now: () => NOW,
+    });
+
+  test("el hilo trae la pausa vigente", async () => {
+    const until = new Date(NOW.getTime() + 20 * 60_000);
+    expect((await build(until).execute())[0].pause).toEqual({ until: until.toISOString(), reason: "luis" });
+  });
+
+  test("sin pausa, o con una vencida, es null", async () => {
+    expect((await build(null).execute())[0].pause).toBeNull();
+    expect((await build(new Date(NOW.getTime() - 1)).execute())[0].pause).toBeNull();
   });
 });

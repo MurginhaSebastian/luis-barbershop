@@ -1,5 +1,6 @@
 import type { IConversationRepository } from "@/application/ports/repositories/conversation-repository";
 import { AppointmentStatus } from "@/core/entities/appointment";
+import type { IAssistantPauseRepository, PauseReason } from "@/application/ports/repositories/assistant-pause-repository";
 import type { IAppointmentRepository } from "@/application/ports/repositories/appointment-repository";
 import type { IBarberRepository } from "@/application/ports/repositories/barber-repository";
 import type { ICustomerRepository } from "@/application/ports/repositories/customer-repository";
@@ -24,6 +25,8 @@ export interface ChatThread {
   preview: string;
   /** La próxima cita sin atender del cliente, o null. */
   nextAppointment: NextAppointment | null;
+  /** El asistente está callado en este chat hasta `until` (ISO); null si responde. */
+  pause: { until: string; reason: PauseReason } | null;
   messages: { role: "user" | "assistant"; content: string; at: string }[];
 }
 
@@ -35,12 +38,13 @@ export class GetChatsUseCase {
       customers: ICustomerRepository;
       appointments: IAppointmentRepository;
       barbers: IBarberRepository;
+      assistantPauses: IAssistantPauseRepository;
       now: () => Date;
     },
   ) {}
 
   async execute(): Promise<ChatThread[]> {
-    const { conversations, customers, appointments, barbers, now } = this.deps;
+    const { conversations, customers, appointments, barbers, assistantPauses, now } = this.deps;
     const turns = await conversations.since(new Date(now().getTime() - WINDOW_MS));
     const byPhone = new Map<string, ChatThread["messages"]>();
     for (const t of turns) {
@@ -66,7 +70,9 @@ export class GetChatsUseCase {
               barberName: (await barbers.findById(next.barberId))?.name ?? "",
             }
           : null;
-        return { phone, name: customer?.name ?? null, lastAt: last.at, preview: last.content, nextAppointment, messages };
+        const found = await assistantPauses.find(phone);
+        const pause = found && found.until > now() ? { until: found.until.toISOString(), reason: found.reason } : null;
+        return { phone, name: customer?.name ?? null, lastAt: last.at, preview: last.content, nextAppointment, pause, messages };
       }),
     );
     return threads.sort((a, b) => b.lastAt.localeCompare(a.lastAt));

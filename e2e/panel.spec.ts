@@ -529,6 +529,7 @@ test.describe("chats", () => {
     withE2eDatabase(async (db) => {
       await db.query("DELETE FROM appointments WHERE id = $1", [ANA_CITA]);
       await db.query("DELETE FROM assistant_messages WHERE phone IN ($1, $2)", [ANA, OTRO]);
+      await db.query("DELETE FROM assistant_pauses WHERE phone IN ($1, $2)", [ANA, OTRO]);
     }),
   );
 
@@ -559,6 +560,20 @@ test.describe("chats", () => {
     await expect(thread.getByRole("link", { name: "Reprogramar cita" })).toHaveAttribute("target", "_blank");
     await expect(list.getByRole("link", { name: /Ana de Prueba/ })).toHaveAttribute("aria-current", "true");
     await accessible(page, "chats escritorio");
+  });
+
+  test("Atender yo pausa el asistente y Reactivar asistente lo quita", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await login(page);
+    await page.goto(`/panel/chats?c=${ANA}`);
+    const thread = page.getByRole("region", { name: "Conversación" });
+    await thread.getByRole("button", { name: "Atender yo" }).click();
+    await expect(thread.getByRole("status")).toContainText(/Luis atendiendo · asistente en pausa hasta \d{2}:\d{2}/);
+    await expect(thread.getByRole("button", { name: "Atender yo" })).toHaveCount(0);
+    await accessible(page, "chat en pausa");
+    await thread.getByRole("button", { name: "Reactivar asistente" }).click();
+    await expect(thread.getByRole("button", { name: "Atender yo" })).toBeVisible();
+    await expect(thread.getByRole("status")).not.toContainText("en pausa");
   });
 
   test("buscador y filtro Por responder", async ({ page }) => {

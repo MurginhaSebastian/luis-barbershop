@@ -7,6 +7,9 @@ import type { AiAssistantPort, IncomingMessage, MessageOutcome } from "@/applica
 import type { IMessagingService } from "@/application/ports/messaging";
 import type { IConversationRepository } from "@/application/ports/repositories/conversation-repository";
 import type { IBarberRepository } from "@/application/ports/repositories/barber-repository";
+import type { ICustomerRepository } from "@/application/ports/repositories/customer-repository";
+import type { AssistantPauseUseCase } from "@/application/use-cases/assistant/assistant-pause";
+import type { ManagePushUseCase } from "@/application/use-cases/push/manage-push";
 import type { IServiceRepository } from "@/application/ports/repositories/service-repository";
 import type { IScheduleRepository } from "@/application/ports/repositories/schedule-repository";
 import type { ISiteSettingsRepository } from "@/application/ports/repositories/site-settings-repository";
@@ -29,8 +32,8 @@ const HISTORY_WINDOW_MS = 2 * 60 * 60_000;
 /** El texto del cliente se recorta antes de guardarlo y de mandarlo: cuida el límite de tokens por minuto. */
 /** Lo que se guarda para poder contar el uso por celular (el modelo solo lee las últimas 2 h). */
 const KEEP_WINDOW_MS = 24 * 60 * 60_000;
-const MAX_PER_HOUR = 12;
-const MAX_PER_DAY = 25;
+const MAX_PER_HOUR = 20;
+const MAX_PER_DAY = 40;
 const MAX_INPUT_CHARS = 250;
 /** En gpt-oss el razonamiento cuenta contra este tope. */
 const MAX_OUTPUT_TOKENS = 220;
@@ -43,6 +46,8 @@ const MEDIA_REPLY = "Por ahora solo leo mensajes de texto. Escríbeme qué servi
 const greetingReply = (hours: string) =>
   "¡Hola! Soy el asistente automático de reservas de " + SHOP_NAME + "." + (hours ? ` Atendemos ${hours}.` : "") +
   " Escríbeme qué servicio y horario buscas (ej: 'Fade mañana a las 5 pm') y te ayudo al instante.";
+export const HANDOFF_REPLY = "¡Claro! Ya le avisé a Luis. Te atenderá en unos momentos por este mismo chat.";
+export const BUSY_HANDOFF_REPLY = "Para atenderte mejor, ya le avisé a Luis. Te responderá en unos momentos por este mismo chat.";
 const NONSENSE_REPLY = "No logré entenderte. Escríbeme en texto qué corte deseas y para qué día y hora quieres tu cita.";
 const MUTATING = new Set(["reservar_cita", "confirmar_asistencia", "cancelar_cita"]);
 
@@ -58,6 +63,11 @@ export interface GroqAssistantDeps {
   services: IServiceRepository;
   barbers: IBarberRepository;
   schedule: Pick<IScheduleRepository, "findBusinessHours">;
+  /** Pausas por chat: mientras Luis atiende, el asistente no responde. */
+  pause: Pick<AssistantPauseUseCase, "active" | "handoff">;
+  /** Aviso al panel cuando un cliente pide hablar con Luis. */
+  push: Pick<ManagePushUseCase, "notifyHandoff">;
+  customers: Pick<ICustomerRepository, "findByPhone">;
   /** Número del bot (WHATSAPP_DISPLAY_NUMBER): si es el de Luis, se le deriva "por este mismo chat". */
   botNumber?: string | null;
   /** El asistente básico: atiende los códigos y responde cuando Groq no puede. */
@@ -194,25 +204,35 @@ export class GroqAssistant implements AiAssistantPort {
   constructor(private readonly deps: GroqAssistantDeps) {}
 
   async handleMessage(message: IncomingMessage): Promise<MessageOutcome> {
-    // Foto, audio…: respuesta fija, sin modelo ni historial.
-    if (message.media) {
-      await this.deps.messaging.sendText(normalizePhone(message.from), MEDIA_REPLY);
-      return { kind: "answered" };
-    }
-    // "Confirmo mi cita KRT482" o el botón del recordatorio: el camino exacto, sin modelo.
+    // "Confirmo mi cita KRT482" o el botón del recordatorio: el camino exacto, sin modelo (también en pausa).
     if (codeInMessage(message.text)) return this.deps.fallback.handleMessage(message);
 
     const phone = normalizePhone(message.from);
+    // Luis atiende este chat: ni respuesta, ni Groq, ni historial.
+    if (await this.deps.pause.active(phone)) return { kind: "ignored" };
+    // Foto, audio…: respuesta fija, sin modelo ni historial.
+    if (message.media) {
+      await this.deps.messaging.sendText(phone, MEDIA_REPLY);
+      return { kind: "answered" };
+    }
     const text = message.text.slice(0, MAX_INPUT_CHARS);
     const now = this.deps.now();
     const { whatsapp } = (await this.deps.siteSettings.get()).contact;
     // Respuestas fijas, sin Groq. Se guardan en el historial (Luis las ve en Chats) y cuentan para el límite.
+    const shared = !!whatsapp && sharesChat(whatsapp, this.deps.botNumber);
     const quick = await this.quickReply(phone, text, now, whatsapp);
     if (quick) {
-      await this.deliver(phone, text, quick, now, false);
+      await this.deliver(phone, text, quick.reply, now, false);
+      // Primero se responde: si fallara el envío no queda pausa ni aviso, y si fallara la pausa el cliente ya tiene su respuesta.
+      if (quick.human && shared) await this.handOff(phone);
       return { kind: "answered" };
     }
     if (await this.overLimit(phone, now)) {
+      if (shared) {
+        await this.deps.messaging.sendText(phone, BUSY_HANDOFF_REPLY);
+        await this.handOff(phone);
+        return { kind: "answered" };
+      }
       const next = whatsapp ? `escribe directamente a Luis ${reachLuis(whatsapp, this.deps.botNumber)}` : "vuelve a escribirme más tarde";
       await this.deps.messaging.sendText(phone, `Has enviado muchos mensajes seguidos. Para seguir, ${next}.`);
       return { kind: "answered" };
@@ -242,15 +262,35 @@ export class GroqAssistant implements AiAssistantPort {
     return { kind: "answered" };
   }
 
-  private async quickReply(phone: string, text: string, now: Date, whatsapp: string | undefined): Promise<string | null> {
+  /** Luis queda en pausa 30 min y recibe el aviso; cada paso falla por separado y solo se registra. */
+  private async handOff(phone: string) {
+    try {
+      await this.deps.pause.handoff(phone);
+    } catch (error) {
+      console.error("asistente de IA: no se pudo pausar el chat", { error: String(error), phone: mask(phone) });
+    }
+    try {
+      const name = (await this.deps.customers.findByPhone(phone))?.name.slice(0, 40);
+      await this.deps.push.notifyHandoff(name);
+    } catch (error) {
+      console.error("asistente de IA: no se pudo avisar a Luis", { error: String(error), phone: mask(phone) });
+    }
+  }
+
+  private async quickReply(phone: string, text: string, now: Date, whatsapp: string | undefined): Promise<{ reply: string; human?: true } | null> {
     const kind = quickReplyKind(text);
-    if (kind === "offtopic") return OFFTOPIC_REPLY;
-    if (kind === "human") return whatsapp ? humanHandoffText(whatsapp, this.deps.botNumber) : null;
+    if (kind === "offtopic") return { reply: OFFTOPIC_REPLY };
+    if (kind === "human") {
+      if (!whatsapp) return null;
+      return sharesChat(whatsapp, this.deps.botNumber)
+        ? { reply: HANDOFF_REPLY, human: true }
+        : { reply: humanHandoffText(whatsapp, this.deps.botNumber) };
+    }
     if (!kind) return null;
     // A mitad de una reserva, un "👍" o un "ok" es un sí: va al modelo.
     const open = await this.deps.conversations.recent(phone, new Date(now.getTime() - HISTORY_WINDOW_MS), 1);
     if (open.length > 0) return null;
-    return kind === "greeting" ? greetingReply(await this.hoursLine()) : NONSENSE_REPLY;
+    return { reply: kind === "greeting" ? greetingReply(await this.hoursLine()) : NONSENSE_REPLY };
   }
 
   private async hoursLine(): Promise<string> {

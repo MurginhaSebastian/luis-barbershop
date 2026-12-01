@@ -2,7 +2,7 @@ import { after } from "next/server";
 import { z } from "zod";
 import { codeInMessage } from "@/core/entities/confirmation";
 import { getMessageBatcher, getUseCases, getWhatsAppConfig } from "@/infrastructure/container";
-import { isSignedByMeta } from "@/infrastructure/whatsapp/whatsapp-cloud";
+import { isSignedByMeta, sentByApi } from "@/infrastructure/whatsapp/whatsapp-cloud";
 
 // Webhook de WhatsApp: Meta lo llama una vez al configurarlo (GET) y luego con cada mensaje o estado (POST).
 
@@ -34,6 +34,10 @@ const notification = z.object({
                     .optional(),
                 }),
               )
+              .optional(),
+            // Coexistencia: lo que Luis escribe desde su app (y lo que envía nuestra API) llega como eco.
+            message_echoes: z
+              .array(z.object({ id: z.string().min(1).max(200), type: z.string().max(50).optional(), to: z.string().max(40).optional() }))
               .optional(),
           }),
         }),
@@ -82,9 +86,11 @@ export async function POST(request: Request) {
   const parsed = notification.safeParse(json);
   if (!parsed.success) return new Response("OK", { status: 200 });
 
-  const messages = parsed.data.entry
+  const changes = parsed.data.entry
     .flatMap((entry) => entry.changes)
-    .filter((change) => change.field === "messages" && change.value.metadata?.phone_number_id === config.phoneNumberId)
+    .filter((change) => change.value.metadata?.phone_number_id === config.phoneNumberId);
+  const messages = changes
+    .filter((change) => change.field === "messages")
     .flatMap((change) => change.value.messages ?? [])
     .flatMap((m) => {
       if (!m.from) return [];
@@ -95,9 +101,16 @@ export async function POST(request: Request) {
       return text ? [{ batchable: m.type === "text" && !codeInMessage(text), message: { id: m.id, from: m.from, text } }] : [];
     });
 
-  const { incomingMessages, managePush } = getUseCases();
+  const { incomingMessages, managePush, assistantPause } = getUseCases();
   const batcher = getMessageBatcher();
   try {
+    // Un eco que no envió nuestra API es Luis escribiendo a mano: el asistente se calla en ese chat.
+    for (const echo of changes.filter((change) => change.field === "smb_message_echoes").flatMap((change) => change.value.message_echoes ?? [])) {
+      const phone = echo.to?.replace(/\D/g, "");
+      const byApi = sentByApi(echo.id);
+      console.info(`eco de WhatsApp: tipo=${echo.type ?? "?"} api=${byApi} cliente=${phone ? `…${phone.slice(-3)}` : "sin número"}`);
+      if (!byApi && phone && /^\d{8,15}$/.test(phone)) await assistantPause.luisAttends(phone);
+    }
     for (const { message, batchable } of messages) {
       if (batcher && batchable) {
         // Se reclama antes del 200 (un repetido de Meta no entra) y se atiende después, junto a los que lleguen

@@ -2,6 +2,9 @@ import type { AiAssistantPort } from "@/application/ports/assistant";
 import type { IMessagingService } from "@/application/ports/messaging";
 import type { IConversationRepository } from "@/application/ports/repositories/conversation-repository";
 import type { IBarberRepository } from "@/application/ports/repositories/barber-repository";
+import type { ICustomerRepository } from "@/application/ports/repositories/customer-repository";
+import type { AssistantPauseUseCase } from "@/application/use-cases/assistant/assistant-pause";
+import type { ManagePushUseCase } from "@/application/use-cases/push/manage-push";
 import type { IServiceRepository } from "@/application/ports/repositories/service-repository";
 import type { IScheduleRepository } from "@/application/ports/repositories/schedule-repository";
 import type { ISiteSettingsRepository } from "@/application/ports/repositories/site-settings-repository";
@@ -18,6 +21,9 @@ export interface AssistantDeps {
   services: IServiceRepository;
   barbers: IBarberRepository;
   schedule: Pick<IScheduleRepository, "findBusinessHours">;
+  pause: Pick<AssistantPauseUseCase, "active" | "handoff">;
+  push: Pick<ManagePushUseCase, "notifyHandoff">;
+  customers: Pick<ICustomerRepository, "findByPhone">;
   now: () => Date;
   /** Número del bot, para saber si comparte chat con Luis. */
   botNumber?: string | null;

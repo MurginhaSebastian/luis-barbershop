@@ -132,6 +132,16 @@ describe("aviso de reserva nueva", () => {
     expect(t.send).not.toHaveBeenCalled();
   });
 
+  test("un cliente que pide hablar con Luis: título fijo, nombre o 'Un cliente', apunta a /panel/chats y sin celular", async () => {
+    await push.subscribe(sub(1));
+    await push.notifyHandoff("Pedro");
+    await push.notifyHandoff(null);
+    const [named, anonymous] = t.sent.map((x) => x.message);
+    expect(named).toEqual({ title: "Te buscan en WhatsApp", body: "Pedro quiere hablar contigo", url: "/panel/chats" });
+    expect(anonymous.body).toBe("Un cliente quiere hablar contigo");
+    expect(JSON.stringify(t.sent)).not.toMatch(/51\d{9}|9\d{8}/);
+  });
+
   test("avisa cuando el cliente confirma por WhatsApp, sin su celular", async () => {
     await push.subscribe(sub(1));
     expect(await push.notifyConfirmed(appointment)).toEqual({ sent: 1, removed: 0, failed: 0 });

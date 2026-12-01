@@ -12,12 +12,19 @@ const mocks = vi.hoisted(() => ({
   afterResponse: [] as (() => unknown)[],
   claim: vi.fn(),
   batcher: null as null | { add: ReturnType<typeof vi.fn> },
+  luisAttends: vi.fn(),
+  apiIds: new Set<string>(),
+}));
+vi.mock("@/infrastructure/whatsapp/whatsapp-cloud", async (original) => ({
+  ...(await original<typeof import("@/infrastructure/whatsapp/whatsapp-cloud")>()),
+  sentByApi: (id: string) => mocks.apiIds.has(id),
 }));
 vi.mock("@/infrastructure/container", () => ({
   getWhatsAppConfig: () => mocks.config,
   getMessageBatcher: () => mocks.batcher,
   getUseCases: () => ({
     incomingMessages: { execute: mocks.handleMessage, claim: mocks.claim },
+    assistantPause: { luisAttends: mocks.luisAttends },
     managePush: { notifyConfirmed: mocks.notifyConfirmed, notifyCancelled: mocks.notifyCancelled },
   }),
 }));
@@ -58,6 +65,7 @@ beforeEach(() => {
   mocks.config = CONFIG;
   mocks.afterResponse.length = 0;
   mocks.batcher = null;
+  mocks.apiIds.clear();
   mocks.claim.mockResolvedValue(true);
   mocks.handleMessage.mockResolvedValue({ kind: "no-code" });
 });
@@ -123,6 +131,43 @@ describe("agrupador de textos", () => {
     expect(mocks.handleMessage).toHaveBeenCalledTimes(3);
     expect(mocks.claim).not.toHaveBeenCalled();
     expect(mocks.afterResponse).toHaveLength(0);
+  });
+});
+
+describe("ecos de Luis (smb_message_echoes)", () => {
+  function echo({ to = "51900000001", id = "wamid.ECO", phoneNumberId = "PHONE1" }: { to?: string; id?: string; phoneNumberId?: string } = {}) {
+    return {
+      object: "whatsapp_business_account",
+      entry: [
+        {
+          id: "WABA",
+          changes: [
+            {
+              field: "smb_message_echoes",
+              value: {
+                messaging_product: "whatsapp",
+                metadata: { display_phone_number: "51900000000", phone_number_id: phoneNumberId },
+                message_echoes: [{ from: "51900000000", ...(to && { to }), id, timestamp: "1762900000", type: "text", text: { body: "Hola" } }],
+              },
+            },
+          ],
+        },
+      ],
+    };
+  }
+
+  test("un eco de Luis con destinatario pausa ese chat", async () => {
+    expect((await post(echo())).status).toBe(200);
+    expect(mocks.luisAttends).toHaveBeenCalledWith("51900000001");
+    expect(mocks.handleMessage).not.toHaveBeenCalled();
+  });
+
+  test("se ignoran el eco de nuestra API, el que no trae destinatario y el de otro phone_number_id", async () => {
+    mocks.apiIds.add("wamid.API");
+    await post(echo({ id: "wamid.API" }));
+    await post(echo({ to: "" }));
+    await post(echo({ phoneNumberId: "OTRO" }));
+    expect(mocks.luisAttends).not.toHaveBeenCalled();
   });
 });
 

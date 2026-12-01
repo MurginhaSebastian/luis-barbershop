@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, test, vi } from "vitest";
-import { isSignedByMeta, readWhatsAppConfig, WhatsAppCloudSender } from "./whatsapp-cloud";
+import { isSignedByMeta, readWhatsAppConfig, sentByApi, WhatsAppCloudSender } from "./whatsapp-cloud";
 
 function sender(status = 200, body = "{}") {
   const fetchImpl = vi.fn<typeof fetch>(async () => new Response(body, { status }));
@@ -48,6 +48,32 @@ describe("WhatsAppCloudSender", () => {
     const fetchImpl = vi.fn<typeof fetch>(async () => new Response("{}"));
     await new WhatsAppCloudSender({ token: "t", phoneNumberId: "9", apiUrl: "http://localhost:3199" }, fetchImpl).sendText("51900000001", "x");
     expect(fetchImpl.mock.calls[0][0]).toBe("http://localhost:3199/9/messages");
+  });
+
+  test("sentByApi reconoce el id que Meta devolvió al enviar; uno ajeno no", async () => {
+    const { sender: s } = sender(200, '{"messages":[{"id":"wamid.API1"}]}');
+    await s.sendText("51900000001", "hola");
+    expect(sentByApi("wamid.API1")).toBe(true);
+    expect(sentByApi("wamid.DE.LUIS")).toBe(false);
+  });
+
+  test("un cuerpo vacío o sin id no rompe el envío", async () => {
+    await expect(sender(200, "").sender.sendText("51900000001", "hola")).resolves.toBeUndefined();
+    await expect(sender(200, '{"messages":[]}').sender.sendText("51900000001", "hola")).resolves.toBeUndefined();
+  });
+
+  test("los ids se olvidan a los 10 minutos", async () => {
+    vi.useFakeTimers();
+    try {
+      const { sender: s } = sender(200, '{"messages":[{"id":"wamid.VIEJO"}]}');
+      await s.sendText("51900000001", "hola");
+      vi.advanceTimersByTime(9 * 60_000);
+      expect(sentByApi("wamid.VIEJO")).toBe(true);
+      vi.advanceTimersByTime(2 * 60_000);
+      expect(sentByApi("wamid.VIEJO")).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test("si Meta rechaza el mensaje, el error dice por qué", async () => {

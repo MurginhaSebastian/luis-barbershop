@@ -5,7 +5,7 @@ import type { ToolCall, ToolContext, ToolResult } from "@/application/use-cases/
 import { DEFAULT_SITE_SETTINGS } from "@/core/entities/site";
 import { humanHandoffText } from "@/application/use-cases/assistant/quick-replies";
 import { MessageBatcher } from "@/application/use-cases/assistant/message-batcher";
-import { contextBlock, FALLBACK_GROQ_MODEL, GroqAssistant, systemPrompt } from "./groq-assistant";
+import { BUSY_HANDOFF_REPLY, contextBlock, FALLBACK_GROQ_MODEL, GroqAssistant, HANDOFF_REPLY, systemPrompt } from "./groq-assistant";
 
 const NOW = new Date("2026-11-16T15:30:00-05:00");
 
@@ -39,7 +39,9 @@ const RESULTS: Record<string, ToolResult> = {
 
 const counts = { hour: 0, day: 0 };
 const clock = { now: NOW };
+const pauseState: { current: { until: Date; reason: "luis" | "handoff" } | null } = { current: null };
 beforeEach(() => {
+  pauseState.current = null;
   Object.assign(counts, { hour: 0, day: 0 });
   clock.now = NOW;
 });
@@ -70,6 +72,11 @@ function makeAssistant(
   const sendText = vi.fn<(phone: string, text: string) => Promise<void>>(async () => {});
   const sleep = vi.fn<(ms: number) => Promise<void>>(async () => {});
   const fallback = { handleMessage: vi.fn<() => Promise<MessageOutcome>>(async () => ({ kind: "no-code" })) };
+  const pause = {
+    active: vi.fn(async () => pauseState.current),
+    handoff: vi.fn<(phone: string) => Promise<void>>(async () => {}),
+  };
+  const push = { notifyHandoff: vi.fn<(name?: string | null) => Promise<unknown>>(async () => ({})) };
   const assistant = new GroqAssistant({
     apiKey: "gsk_prueba",
     model: "openai/gpt-oss-120b",
@@ -82,13 +89,16 @@ function makeAssistant(
     services: { findAllActive: async () => services } as never,
     barbers: { findAllActive: async () => barbers } as never,
     schedule: { findBusinessHours: async (d: number) => (d === 0 ? [] : [{ openMinute: 540, closeMinute: 780 }, { openMinute: 840, closeMinute: 1200 }]) },
+    pause,
+    push: push as never,
+    customers: { findByPhone: async () => ({ id: "c1", name: "Pedro", phone: ME }) },
     fallback,
     now: () => clock.now,
     fetchImpl,
     sleep,
   });
   const bodies = () => fetchImpl.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
-  return { assistant, fetchImpl, executeTool, conversations, history, sendText, fallback, bodies, sleep };
+  return { assistant, fetchImpl, executeTool, conversations, history, sendText, fallback, bodies, sleep, pause, push };
 }
 
 let warn: ReturnType<typeof vi.spyOn>;
@@ -203,10 +213,10 @@ describe("límite de uso por celular", () => {
   const LIMITED = "Has enviado muchos mensajes seguidos. Para seguir, escribe directamente a Luis al +51900000000.";
 
   test.each([
-    ["hora", 11, { hour: 11, day: 11 }, false],
-    ["hora", 12, { hour: 12, day: 12 }, true],
-    ["día", 24, { hour: 0, day: 24 }, false],
-    ["día", 25, { hour: 0, day: 25 }, true],
+    ["hora", 19, { hour: 19, day: 19 }, false],
+    ["hora", 20, { hour: 20, day: 20 }, true],
+    ["día", 39, { hour: 0, day: 39 }, false],
+    ["día", 40, { hour: 0, day: 40 }, true],
   ])("%s con %i previos", async (_, __, c, blocked) => {
     Object.assign(counts, c);
     const t = makeAssistant([groq({ content: "ok" })]);
@@ -216,16 +226,22 @@ describe("límite de uso por celular", () => {
     expect(t.history).toEqual(blocked ? [] : expect.any(Array));
   });
 
-  test("con el número del bot igual al de Luis, la derivación es por este chat", async () => {
-    Object.assign(counts, { hour: 12, day: 12 });
+  test("en un chat compartido, pasar el límite es un traspaso: aviso a Luis y pausa", async () => {
+    Object.assign(counts, { hour: 20, day: 20 });
     const t = makeAssistant([], undefined, undefined, undefined, "+51 900 000 000");
     await t.assistant.handleMessage(message("quiero info"));
-    expect(t.sendText).toHaveBeenCalledWith(ME, "Has enviado muchos mensajes seguidos. Para seguir, escribe directamente a Luis por este mismo chat.");
-    Object.assign(counts, { hour: 0, day: 0 });
-    await t.assistant.handleMessage(message("quiero hablar con Luis"));
-    const handoff = String(t.sendText.mock.calls.at(-1)?.[1]);
-    expect(handoff).toContain("este mismo chat");
-    expect(handoff).not.toContain("900000000");
+    expect(t.sendText).toHaveBeenCalledWith(ME, BUSY_HANDOFF_REPLY);
+    expect(t.pause.handoff).toHaveBeenCalledWith(ME);
+    expect(t.push.notifyHandoff).toHaveBeenCalledWith("Pedro");
+    expect(t.fetchImpl).not.toHaveBeenCalled();
+  });
+
+  test("con un número aparte, pasar el límite no pausa ni avisa", async () => {
+    Object.assign(counts, { hour: 20, day: 20 });
+    const t = makeAssistant([]);
+    await t.assistant.handleMessage(message("quiero info"));
+    expect(t.pause.handoff).not.toHaveBeenCalled();
+    expect(t.push.notifyHandoff).not.toHaveBeenCalled();
   });
 
   test("un código no cuenta ni se limita", async () => {
@@ -296,6 +312,74 @@ describe("agrupador de mensajes seguidos", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("pausa: Luis atiende el chat", () => {
+  const paused = () => (pauseState.current = { until: new Date(NOW.getTime() + 30 * 60_000), reason: "luis" });
+
+  test.each([["un texto", message("quiero un fade")], ["una foto", { ...message(""), media: true as const }], ["un saludo", message("hola")]])(
+    "%s: se ignora sin respuesta, sin Groq y sin historial",
+    async (_, incoming) => {
+      paused();
+      const t = makeAssistant([]);
+      expect(await t.assistant.handleMessage(incoming)).toEqual({ kind: "ignored" });
+      expect(t.sendText).not.toHaveBeenCalled();
+      expect(t.fetchImpl).not.toHaveBeenCalled();
+      expect(t.history).toEqual([]);
+      expect(t.conversations.append).not.toHaveBeenCalled();
+    },
+  );
+
+  test("un código o el botón del recordatorio siguen yendo al asistente básico", async () => {
+    paused();
+    const t = makeAssistant([]);
+    await t.assistant.handleMessage(message("Confirmo mi cita KRT482"));
+    expect(t.fallback.handleMessage).toHaveBeenCalled();
+  });
+});
+
+describe("traspaso a Luis en un chat compartido", () => {
+  const SHARED = "51900000000";
+
+  test("pedir hablar con Luis: responde, pausa 30 min y avisa a Luis (sin celular)", async () => {
+    const t = makeAssistant([], undefined, undefined, undefined, SHARED);
+    expect(await t.assistant.handleMessage(message("quiero hablar con Luis"))).toEqual({ kind: "answered" });
+    expect(t.sendText).toHaveBeenCalledWith(ME, HANDOFF_REPLY);
+    expect(t.pause.handoff).toHaveBeenCalledWith(ME);
+    expect(t.push.notifyHandoff).toHaveBeenCalledWith("Pedro");
+    expect(JSON.stringify(t.push.notifyHandoff.mock.calls)).not.toContain(ME);
+    expect(t.sendText.mock.invocationCallOrder[0]).toBeLessThan(t.pause.handoff.mock.invocationCallOrder[0]);
+  });
+
+  test("si el envío falla no hay pausa ni aviso", async () => {
+    const t = makeAssistant([], undefined, undefined, undefined, SHARED);
+    t.sendText.mockRejectedValueOnce(new Error("Meta caído"));
+    await expect(t.assistant.handleMessage(message("quiero hablar con Luis"))).rejects.toThrow("Meta caído");
+    expect(t.pause.handoff).not.toHaveBeenCalled();
+    expect(t.push.notifyHandoff).not.toHaveBeenCalled();
+  });
+
+  test("si falla la pausa solo se registra, y el aviso sale igual", async () => {
+    const t = makeAssistant([], undefined, undefined, undefined, SHARED);
+    t.pause.handoff.mockRejectedValueOnce(new Error("base caída"));
+    expect(await t.assistant.handleMessage(message("quiero hablar con Luis"))).toEqual({ kind: "answered" });
+    expect(error).toHaveBeenCalled();
+    expect(t.push.notifyHandoff).toHaveBeenCalled();
+  });
+
+  test("si falla el aviso solo se registra", async () => {
+    const t = makeAssistant([], undefined, undefined, undefined, SHARED);
+    t.push.notifyHandoff.mockRejectedValueOnce(new Error("sin push"));
+    expect(await t.assistant.handleMessage(message("quiero hablar con Luis"))).toEqual({ kind: "answered" });
+    expect(error).toHaveBeenCalled();
+  });
+
+  test("con un número aparte sigue dando el WhatsApp de Luis, sin pausa", async () => {
+    const t = makeAssistant([]);
+    await t.assistant.handleMessage(message("quiero hablar con Luis"));
+    expect(t.sendText).toHaveBeenCalledWith(ME, humanHandoffText("51900000000"));
+    expect(t.pause.handoff).not.toHaveBeenCalled();
   });
 });
 

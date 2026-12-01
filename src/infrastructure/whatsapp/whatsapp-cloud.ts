@@ -20,6 +20,18 @@ const GRAPH_API = "https://graph.facebook.com/v27.0";
 /** Idioma con que se registró cada plantilla en Meta: tiene que coincidir exacto o Meta no la encuentra. Las demás, "es". */
 const TEMPLATE_LANGUAGE: Record<string, string> = { cita_vencida: "es_PE" };
 
+const SENT_TTL_MS = 10 * 60_000;
+// shortcut: vive en la memoria del proceso (el contenedor crea un sender por petición); con varias instancias, el eco de otra
+// instancia no se reconocería. Subir a una tabla si la web escala.
+const sentIds = new Map<string, number>();
+
+/** ¿Este id de mensaje lo envió nuestra API? Los ecos de la API no son Luis escribiendo a mano. */
+export function sentByApi(id: string): boolean {
+  const now = Date.now();
+  for (const [key, at] of sentIds) if (now - at > SENT_TTL_MS) sentIds.delete(key);
+  return sentIds.has(id);
+}
+
 /** WhatsApp Cloud API por fetch: sin SDK, como el envío de avisos push. */
 export class WhatsAppCloudSender implements IMessagingService {
   constructor(
@@ -58,6 +70,9 @@ export class WhatsAppCloudSender implements IMessagingService {
     });
     // Meta explica el motivo en el cuerpo (plantilla sin aprobar, ventana de 24 h cerrada…).
     if (!response.ok) throw new Error(`WhatsApp respondió ${response.status}: ${(await response.text()).slice(0, 300)}`);
+    const body = (await response.json().catch(() => null)) as { messages?: { id?: unknown }[] } | null;
+    const id = body?.messages?.[0]?.id;
+    if (typeof id === "string") sentIds.set(id, Date.now());
   }
 }
 

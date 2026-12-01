@@ -2,11 +2,13 @@
 
 import { Search } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import type { ChatThread } from "@/application/use-cases/chats/get-chats";
 import { formatLongDate, formatTime } from "@/presentation/lib/format";
 import { cn } from "@/presentation/lib/utils";
 import { STATUS } from "./appointment-status";
+
+export type SetPauseAction = (phone: string, paused: boolean) => Promise<{ error?: string }>;
 
 const label = (t: ChatThread) => t.name ?? `+${t.phone}`;
 const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold-on-light";
@@ -30,12 +32,14 @@ export function ChatsView({
   threads,
   selected,
   aiEnabled,
+  setPause,
   address,
   mapsUrl,
 }: {
   threads: ChatThread[];
   selected: ChatThread | null;
   aiEnabled: boolean;
+  setPause: SetPauseAction;
   address?: string;
   mapsUrl?: string;
 }) {
@@ -116,7 +120,7 @@ export function ChatsView({
           </nav>
           <section aria-label="Conversación" className={cn("min-w-0", !selected && "hidden lg:block")}>
             {selected ? (
-              <Thread thread={selected} now={now} address={address} mapsUrl={mapsUrl} />
+              <Thread key={selected.phone} thread={selected} now={now} setPause={setPause} address={address} mapsUrl={mapsUrl} />
             ) : (
               <p className="text-light-muted">Elige una conversación.</p>
             )}
@@ -154,7 +158,28 @@ function ThreadLink({ thread: t, active }: { thread: ChatThread; active: boolean
   );
 }
 
-function Thread({ thread, now, address, mapsUrl }: { thread: ChatThread; now: Date; address?: string; mapsUrl?: string }) {
+function PauseBar({ thread, setPause }: { thread: ChatThread; setPause: SetPauseAction }) {
+  const [error, setError] = useState<string>();
+  const [pending, startTransition] = useTransition();
+  const { pause } = thread;
+  const change = (paused: boolean) => startTransition(async () => setError((await setPause(thread.phone, paused)).error));
+  const button = cn("rounded-md border border-light-outline bg-light-canvas px-3 py-1.5 text-sm font-medium hover:bg-status-done-bg disabled:cursor-wait disabled:opacity-50", FOCUS);
+  return (
+    <div className="flex flex-wrap items-center gap-3 border-t border-light-outline px-4 py-3">
+      <p role="status" className="text-sm">
+        {pause
+          ? `${pause.reason === "luis" ? "Luis atendiendo · asistente en pausa" : "Esperando a Luis"} hasta ${formatTime(pause.until)}`
+          : "El asistente responde en este chat."}
+      </p>
+      <button type="button" disabled={pending} onClick={() => change(!pause)} className={cn(button, "ml-auto")}>
+        {pause ? "Reactivar asistente" : "Atender yo"}
+      </button>
+      {error && <p className="w-full text-sm text-destructive-text">{error}</p>}
+    </div>
+  );
+}
+
+function Thread({ thread, now, setPause, address, mapsUrl }: { thread: ChatThread; now: Date; setPause: SetPauseAction; address?: string; mapsUrl?: string }) {
   const next = thread.nextAppointment;
   const wa = (text?: string) => `https://wa.me/${thread.phone}${text ? `?text=${encodeURIComponent(text)}` : ""}`;
   const shortcuts: { name: string; text: string }[] = [
@@ -195,6 +220,7 @@ function Thread({ thread, now, address, mapsUrl }: { thread: ChatThread; now: Da
           </li>
         ))}
       </ol>
+      <PauseBar thread={thread} setPause={setPause} />
       <footer className="flex flex-wrap items-center gap-2 border-t border-light-outline px-4 py-3">
         {shortcuts.map((s) => (
           <a key={s.name} href={wa(s.text)} target="_blank" rel="noopener noreferrer" className={link}>

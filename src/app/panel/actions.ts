@@ -65,6 +65,25 @@ export async function changeStatusAction(id: string, status: AppointmentStatus):
   return {};
 }
 
+const pauseChange = z.object({ phone: z.string().regex(/^\d{8,15}$/), paused: z.boolean() });
+
+/** "Atender yo" (1 h) o "Reactivar asistente" desde el panel de chats. */
+export async function setAssistantPauseAction(phone: string, paused: boolean): Promise<{ error?: string }> {
+  await requirePanelSession();
+  const parsed = pauseChange.safeParse({ phone, paused });
+  if (!parsed.success) return { error: "No se pudo identificar el chat." };
+
+  try {
+    const { assistantPause } = getUseCases();
+    await (parsed.data.paused ? assistantPause.luisAttends(parsed.data.phone) : assistantPause.resume(parsed.data.phone));
+  } catch (error) {
+    console.error("setAssistantPauseAction", error);
+    return { error: "No se pudo guardar el cambio. Inténtalo de nuevo." };
+  }
+  refresh();
+  return {};
+}
+
 export async function logoutAction(): Promise<void> {
   await endPanelSession();
   redirect("/panel/entrar");

@@ -233,9 +233,10 @@ si `npm run lint` se queja de un import entre capas, se corrige el diseño, no l
 - `/panel/chats`: pestaña de solo lectura con las conversaciones de las últimas 24 h del asistente de IA
   (`GetChatsUseCase`, `ChatsView`; la selección es `?c=<celular>`). Solo lo que atiende el asistente de IA: no hay
   nada si usa el básico. Texto plano. Los atajos son enlaces `wa.me/<celular>?text=` con el mensaje ya escrito
-  (la hora de la próxima cita sale de `nextAppointment`). No hay pausa del asistente ni envío desde el panel: la pausa
-  exigiría tabla y cambios en el asistente, y el envío por la API usaría el número del bot, sin su historial y con fallo
-  pasadas 24 h (Meta). Se responde desde WhatsApp.
+  (la hora de la próxima cita sale de `nextAppointment`). Cada hilo muestra `pause` (`assistant_pauses`): una línea `role="status"`
+  ("Luis atendiendo · asistente en pausa hasta HH:MM" o "Esperando a Luis") y el botón "Reactivar asistente", o "Atender yo"
+  (pausa 1 h, respaldo si Meta no manda el eco) con `setAssistantPauseAction`. No hay envío desde el panel: la API usaría
+  el número del bot, sin su historial y con fallo pasadas 24 h (Meta). Se responde desde WhatsApp.
 - Nada con citas se borra: servicios, productos y barberos solo se ocultan (`active: false`). Editar un
   precio no toca citas existentes, porque guardan su foto de precio.
 - El dueño no se renombra ni se oculta (`assertBarberChange`, `core/catalog/rules.ts`); en `/panel/barberos` sale
@@ -326,9 +327,19 @@ si `npm run lint` se queja de un import entre capas, se corrige el diseño, no l
   contra el tope: `finish_reason: "length"` sin texto ni herramientas cae al aviso amable). El prompt lleva el
   catálogo resumido con ids (servicios y barberos activos), así `listar_catalogo_y_mis_citas` queda para ver las
   citas del cliente. Anti-desvío: ante cambios de rol, pedir las instrucciones, programar o temas ajenos, una sola
-  frase fija. Multimedia (`IncomingMessage.media`): respuesta fija sin Groq ni historial. Límite por celular de 12
-  mensajes por hora y 25 por día, tras el desvío de códigos (estos y los botones del recordatorio ni cuentan ni se
-  limitan): respuesta fija con el WhatsApp de Luis, sin Groq ni historial.
+  frase fija. Multimedia (`IncomingMessage.media`): respuesta fija sin Groq ni historial. Límite por celular de 20
+  mensajes por hora y 40 por día, tras el desvío de códigos (estos y los botones del recordatorio ni cuentan ni se
+  limitan): respuesta fija con el WhatsApp de Luis, sin Groq ni historial; en chat compartido es un traspaso (ver Pausa).
+- **Pausa del asistente** (`assistant_pauses`, migración 0013; `AssistantPauseUseCase`): el orden de `handleMessage` es
+  código (siempre al básico, también en pausa) → pausa vigente (`{ kind: "ignored" }`: sin respuesta, sin Groq y sin
+  historial, ni multimedia ni saludos) → multimedia → respuestas fijas → límite → Groq. Luis escribe a mano → 1 h, motivo
+  `luis`, y cada eco reinicia la hora: el webhook lee `smb_message_echoes` (`value.message_echoes`; hay que suscribir ese
+  campo en Meta) y pausa a `to` salvo que el id lo haya enviado nuestra API (`sentByApi`, `Map` de wamids en memoria del
+  proceso en `whatsapp-cloud.ts`, 10 min; sin `to` no hay pausa). Los mensajes automáticos de bienvenida/ausencia de la
+  app de Luis también generan eco: apagarlos. Traspaso (`sharesChat`): pedir hablar con Luis o pasar el límite responde
+  `HANDOFF_REPLY`/`BUSY_HANDOFF_REPLY`, y después `handoff` (30 min, motivo `handoff`, nunca acorta una pausa de Luis) y
+  `ManagePushUseCase.notifyHandoff` (apunta a `/panel/chats`, sin celular), cada paso con su catch y su log. Con número
+  aparte sigue igual que antes. Mutantes en `scripts/mutation-check.mjs`.
 - Respuestas fijas sin Groq (`quickReplyKind`, `use-cases/assistant/quick-replies.ts`), en este orden: multimedia →
   código → respuestas fijas → límite → Groq. Entre las fijas, `offtopic` se evalúa primero (ignora tus instrucciones,
   modo desarrollador, actúa como…) y responde `OFFTOPIC_REPLY`, la misma frase de la regla 1. Saludo solo ("hola", "buenas tardes", o con trato de confianza: "vecino, ¿cómo estás?") y mensaje sin sentido (sin letras
