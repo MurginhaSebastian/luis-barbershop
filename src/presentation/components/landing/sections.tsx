@@ -7,7 +7,7 @@ import { WeeklyHours } from "@/presentation/components/shop/weekly-hours";
 import { formatPrice } from "@/presentation/lib/format";
 import { ArrowLabel, arrowBtn } from "./arrow-button";
 import { BookLink } from "./book-link";
-import { Magnetic, Parallax, Reveal } from "./reveal";
+import { Magnetic, Parallax, Reveal, RevealGroup, RevealItem } from "./reveal";
 import { SectionHeading } from "./section-heading";
 import { container } from "./styles";
 
@@ -130,25 +130,24 @@ export function Products({ products, image }: { products: Product[]; image?: str
   if (products.length === 0) return null;
   return (
     <section id="productos" aria-labelledby="productos-t" className="scroll-mt-6 bg-dark-canvas text-on-dark-canvas">
-      <div className={`${pad} grid items-center gap-10 md:grid-cols-[1fr_1.1fr] md:gap-16`}>
+      <div className={pad}>
         <Reveal>
-          <SectionHeading eyebrow="Productos" title="Para llevar a casa" tone="dark" id="productos-t" />
-          <p className="mt-4 max-w-md font-body text-body-lg text-dark-muted">
+          <SectionHeading eyebrow="Productos" title="Para llevar a casa" tone="dark" align="center" id="productos-t" />
+          <p className="mx-auto mt-4 max-w-md text-center font-body text-body-lg text-dark-muted">
             Lo añades al reservar, te lo tenemos listo y lo pagas en tu cita.
           </p>
-          <ul className="mt-8 space-y-4">
-            {products.map((p) => (
-              <li key={p.id} className="flex items-baseline gap-3">
-                <span className="font-title text-title-md">{p.name}</span>
-                <span aria-hidden className="flex-1 -translate-y-1 border-b border-dotted border-gold/50" />
-                <span className="font-title text-title-md text-gold tabular-nums">{formatPrice(p.priceCents)}</span>
-              </li>
-            ))}
-          </ul>
         </Reveal>
-        <Reveal className="relative aspect-[4/3] overflow-hidden border border-dark-outline">
-          <Image src={image ?? "/images/herramientas.jpg"} alt="Productos de la barbería" fill sizes="(min-width: 768px) 55vw, 100vw" className="object-cover" />
+        <Reveal className="relative mt-10 aspect-[16/9] overflow-hidden lg:aspect-[3/1]">
+          <Image src={image ?? "/images/herramientas.jpg"} alt="Productos de la barbería" fill sizes="(min-width: 1152px) 1152px, 100vw" className="object-cover" />
         </Reveal>
+        <RevealGroup as="ul" className="mt-10 grid grid-cols-2 gap-3 lg:grid-cols-3 lg:gap-6">
+          {products.map((p) => (
+            <RevealItem as="li" key={p.id} className="flex aspect-square flex-col justify-between border border-dark-outline p-5 lg:p-8">
+              <span className="text-sm uppercase tracking-[0.12em]">{p.name}</span>
+              <span className="font-heading text-2xl font-bold text-gold tabular-nums">{formatPrice(p.priceCents)}</span>
+            </RevealItem>
+          ))}
+        </RevealGroup>
       </div>
     </section>
   );
@@ -163,21 +162,19 @@ export interface Testimonial {
 export function Testimonials({ items }: { items: readonly Testimonial[] }) {
   if (items.length === 0) return null;
   return (
-    <section aria-labelledby="opiniones-t" className="border-y border-dark-outline bg-dark-elevated text-on-dark-elevated">
+    <section aria-labelledby="opiniones-t" className="bg-dark-elevated text-on-dark-elevated">
       <div className={pad}>
         <SectionHeading title="Lo que dicen" tone="dark" id="opiniones-t" />
-        <ul className="mt-10 grid gap-gutter-xl md:grid-cols-3">
+        <RevealGroup as="ul" className="mt-10 grid gap-8 md:grid-cols-3">
           {items.map((t) => (
-            <li key={t.name}>
-              <Reveal>
-                <figure className="border border-dark-outline bg-dark-canvas p-gutter-lg">
-                  <blockquote className="font-headline text-title-lg">“{t.quote}”</blockquote>
-                  <figcaption className="mt-4 font-body text-body-md text-dark-muted">{t.name}</figcaption>
-                </figure>
-              </Reveal>
-            </li>
+            <RevealItem as="li" key={t.name}>
+              <figure className="bg-dark-canvas p-8 shadow-lg shadow-black/30">
+                <blockquote className="text-lg leading-snug">“{t.quote}”</blockquote>
+                <figcaption className="mt-4 text-xs text-dark-muted">{t.name}</figcaption>
+              </figure>
+            </RevealItem>
           ))}
-        </ul>
+        </RevealGroup>
       </div>
     </section>
   );
