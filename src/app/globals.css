@@ -161,6 +161,10 @@
 }
 
 :root {
+    /* Medidas (no colores) de la portada: cabecera, barra superior y barra fija "Reservar cita" del móvil. */
+    --header-h: 64px;
+    --topbar-h: 36px;
+    --mobilebar-h: 73px;
     --background: oklch(1 0 0);
     --foreground: oklch(0.145 0 0);
     --card: oklch(1 0 0);
@@ -274,6 +278,13 @@
     --cal-done-bg: #eceae6;
     --cal-done-line: #d1cec7;
     --cal-done-text: #5a5650;
+}
+
+@media (min-width: 768px) {
+  :root {
+    --header-h: 80px;
+    --mobilebar-h: 0px;
+  }
 }
 
 @layer base {

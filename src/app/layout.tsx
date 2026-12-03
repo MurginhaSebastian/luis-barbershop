@@ -4,14 +4,18 @@ import "./globals.css";
 import { Cormorant_Garamond, Great_Vibes, Plus_Jakarta_Sans, Syne } from "next/font/google";
 import Image from "next/image";
 import Link from "next/link";
-import { Suspense } from "react";
+import { connection } from "next/server";
+import { type CSSProperties, Suspense } from "react";
 import { getAssistantWhatsApp, getUseCases } from "@/infrastructure/container";
 import { MotionProvider } from "@/presentation/components/motion-provider";
+import { ArrowLabel, arrowBtn } from "@/presentation/components/landing/arrow-button";
+import { BookLink } from "@/presentation/components/landing/book-link";
 import { HomeLink } from "@/presentation/components/landing/home-link";
 import { HomeOnly } from "@/presentation/components/landing/home-only";
 import { TopBar } from "@/presentation/components/landing/top-bar";
 import { describeOpening } from "@/presentation/lib/hours";
 import { MobileMenu } from "@/presentation/components/landing/mobile-menu";
+import { SiteHeader } from "@/presentation/components/landing/site-header";
 import { SiteFooter } from "@/presentation/components/landing/site-footer";
 import { container } from "@/presentation/components/landing/styles";
 import { WhatsappButton } from "@/presentation/components/landing/whatsapp-button";
@@ -44,23 +48,30 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <MotionProvider>
           {/* Solo la portada: dirección, abierto ahora y redes. El hueco reservado evita el salto al llegar los datos. */}
           <HomeOnly>
-            <Suspense fallback={<div aria-hidden className="h-9 bg-obsidian-bar" />}>
+            <Suspense fallback={<div aria-hidden className="h-[var(--topbar-h)] bg-obsidian-bar" />}>
               <HomeTopBar />
             </Suspense>
           </HomeOnly>
           {/* Fija: moverse por la portada quedan siempre a mano. */}
-          <header className="sticky top-0 z-30 border-b border-dark-outline bg-dark-canvas text-on-dark-canvas">
-            <div className={`${container} flex h-16 items-center justify-between gap-3 md:h-20`}>
+          <SiteHeader>
+            <div className={`${container} flex h-full items-center justify-between gap-3`}>
               <HomeLink className="inline-flex min-h-11 min-w-0 items-center gap-gutter-sm">
                 <Image src="/images/logo.webp" alt={SHOP_NAME} width={64} height={64} sizes="(min-width: 768px) 64px, 56px" preload className="size-14 shrink-0 md:size-16" />
               </HomeLink>
-              <nav aria-label="Principal" className="flex items-center gap-1">
+              <nav aria-label="Principal" className="flex flex-1 items-center justify-end gap-1 xl:justify-center">
                 <Suspense fallback={null}>
                   <SectionLinks />
                 </Suspense>
               </nav>
+              <HomeOnly>
+                <div className="hidden sm:block">
+                  <Suspense fallback={<BookLink className={arrowBtn("dark", "sm")}><ArrowLabel>Reservar</ArrowLabel></BookLink>}>
+                    <HeaderBook />
+                  </Suspense>
+                </div>
+              </HomeOnly>
             </div>
-          </header>
+          </SiteHeader>
           <div className="flex-1">{children}</div>
           <Suspense fallback={null}>
             <Footer />
@@ -88,6 +99,16 @@ async function HomeTopBar() {
   );
 }
 
+/** "Reservar" de la cabecera de la portada: al asistente si está activo, si no a la reserva web. */
+async function HeaderBook() {
+  await connection();
+  return (
+    <BookLink assistant={getAssistantWhatsApp()} className={arrowBtn("dark", "sm")}>
+      <ArrowLabel>Reservar</ArrowLabel>
+    </BookLink>
+  );
+}
+
 /** Solo enlaza a las secciones que el barbero tiene visibles: en fila desde xl, en un menú debajo. */
 async function SectionLinks() {
   const { sections, contact } = await getSiteSettings();
@@ -103,10 +124,12 @@ async function SectionLinks() {
   const visible = links.filter((l) => l.visible).map(({ href, label }) => ({ href, label }));
   return (
     <>
-      {visible.map((l) => (
+      {visible.map((l, i) => (
         <Link
           key={l.href}
           href={l.href}
+          data-nav-item
+          style={{ "--i": i } as CSSProperties}
           className="hidden min-h-11 items-center px-3 font-label text-label-lg text-on-dark-canvas transition-colors duration-150 hover:text-gold focus-visible:outline-2 focus-visible:outline-gold xl:inline-flex"
         >
           {l.label}

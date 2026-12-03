@@ -20,7 +20,7 @@ export function Hero({ assistantHref, image }: { assistantHref?: string; image?:
   return (
     <>
       {/* En el móvil, columna invertida: el video arriba y el texto debajo, pero el texto sigue antes en el DOM. */}
-      <section className="relative isolate flex flex-col-reverse overflow-hidden bg-dark-canvas text-on-dark-canvas md:aspect-video md:flex-row md:items-center">
+      <section data-hero className="relative isolate flex flex-col-reverse overflow-hidden bg-dark-canvas text-on-dark-canvas md:aspect-video md:flex-row md:items-center">
         <div className={`${container} py-8 md:relative md:z-10 md:py-0`}>
           <p className={eyebrowDark}>Estilo clásico · Trujillo</p>
           <h1 className="mt-3 font-headline">
