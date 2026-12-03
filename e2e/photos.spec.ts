@@ -79,6 +79,32 @@ test("la foto de un servicio se ve en su mosaico y se puede quitar", async ({ pa
   await expect(page.getByRole("article").filter({ has: page.getByRole("link", { name: /Fade/ }) }).locator("img")).toHaveAttribute("src", /maquina\.jpg/);
 });
 
+test("la foto de un producto se ve en su tarjeta de la portada y se puede quitar", async ({ page }) => {
+  await login(page);
+  const form = await uploadTo(page, "Producto: Cera mate", { name: "cera.jpg", mimeType: "image/jpeg", buffer: await phonePhoto() });
+  await expect(form.getByText("Foto actualizada")).toBeVisible();
+
+  const card = () => page.locator("#productos li").filter({ hasText: "Cera mate" });
+  await page.goto("/");
+  await expect(card().locator("img")).toHaveAttribute("src", /%2Fimagenes%2F|\/imagenes\//);
+
+  await page.goto("/panel/web");
+  const item = page.getByRole("listitem").filter({ hasText: "Producto: Cera mate" });
+  await item.getByRole("button", { name: /Volver|Quitar/ }).click();
+  await expect(item.getByText(/Vuelve|quitada|Quitamos/i)).toBeVisible();
+  await page.goto("/");
+  await expect(card().locator("img")).toHaveCount(0);
+});
+
+test("la foto de un servicio de spa se ve en Para ellas", async ({ page }) => {
+  await login(page);
+  const form = await uploadTo(page, "Servicio: Manicure de prueba", { name: "mani.jpg", mimeType: "image/jpeg", buffer: await phonePhoto() });
+  await expect(form.getByText("Foto actualizada")).toBeVisible();
+
+  await page.goto("/");
+  await expect(page.locator("#para-ellas").getByRole("link", { name: /Manicure de prueba/ }).locator("img")).toHaveAttribute("src", /%2Fimagenes%2F|\/imagenes\//);
+});
+
 test("la ruta de fotos no sirve nada fuera de su carpeta", async ({ request }) => {
   for (const path of ["/imagenes/..%2F..%2Fpackage.json", "/imagenes/..%5C.env", "/imagenes/noexiste.webp", "/imagenes/%2e%2e%2f.env"]) {
     expect((await request.get(path)).status(), path).toBe(404);
