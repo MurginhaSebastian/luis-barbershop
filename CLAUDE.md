@@ -156,6 +156,7 @@ si `npm run lint` se queja de un import entre capas, se corrige el diseño, no l
   siempre que `paraEllas` de `site_settings` esté activada; sin servicios spa activos muestra un aviso y el botón de WhatsApp
   (`#servicios` hace lo mismo sin carta). El mosaico de servicios muestra solo Barbería. En `/reservar`, `StepProgress` recibe el
   área y rotula el paso 2 "Estilista" en spa.
+- Productos y servicios de spa muestran su propia foto (`imageUrl`, subida en `/panel/web` como "Producto: …"/"Servicio: …"); sin foto, una caja con icono, sin banner. `mapsHref` (`presentation/lib/maps.ts`) arma el enlace de búsqueda de Google Maps desde la dirección cuando `mapsUrl` está vacío.
 - Logos propios en `public/images/`: `logo.webp` en la cabecera (`app/layout.tsx`) y `logo-sello.webp` en el pie y sobre el formulario de `/panel/entrar`, ambos con `next/image`.
 - La marca es `SHOP_NAME` (`core/entities/site.ts`): nunca se escribe a mano. El contacto, la dirección y las redes reales viven solo en `site_settings` (`/panel/web`), jamás en el repo.
 - `/privacidad` (`app/privacidad/page.tsx`): política de privacidad (Ley 29733); dirección y WhatsApp salen de `getSiteSettings` en un `<Suspense>`. La enlazan el pie y el paso de datos de la reserva (sin casilla).

@@ -55,9 +55,17 @@ export function ParaEllas({
           </div>
         )}
 
+        </div>
+        <Reveal className="order-first lg:order-none">
+            <div className="relative mx-auto aspect-[4/5] w-full max-w-sm lg:max-w-none [mask-composite:intersect] [mask-image:linear-gradient(to_right,transparent,black_18%,black_82%,transparent),linear-gradient(to_bottom,transparent,black_18%,black_82%,transparent)] [-webkit-mask-composite:source-in]">
+              <Image src="/images/para-ellas.webp" alt="Estilista aplicando extensiones de pestañas a una clienta en el salón" fill loading="lazy" sizes="(min-width: 1024px) 45vw, (min-width: 384px) 384px, 100vw" className="object-cover object-[50%_45%]" />
+            </div>
+        </Reveal>
+        </div>
+
         {services.length > 0 && (
           <>
-            <ul className="mt-8 grid gap-gutter-md sm:grid-cols-2">
+            <ul className="mt-12 grid grid-cols-2 gap-gutter-md md:grid-cols-3 lg:grid-cols-4">
               {services.toSorted((a, b) => b.priceCents - a.priceCents).map((s) => {
                 const Icon = spaIconFor(s.name);
                 return (
@@ -67,12 +75,18 @@ export function ParaEllas({
                         assistant={assistant}
                         text={`Hola, quiero reservar: ${s.name}`}
                         webHref={`/reservar?servicios=${s.id}`}
-                        className="flex h-full min-h-20 cursor-pointer items-center gap-gutter-md rounded-md border border-spa-outline bg-white/60 p-gutter-md transition-colors duration-150 hover:border-spa-primary hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-spa-primary"
+                        className="flex h-full cursor-pointer flex-col overflow-hidden rounded-md border border-spa-outline bg-white/60 transition-colors duration-150 hover:border-spa-primary hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-spa-primary"
                       >
-                        <span aria-hidden className={circle}>
-                          <Icon className="size-5" />
+                        <span className="relative grid aspect-square place-items-center bg-spa-surface">
+                          {s.imageUrl ? (
+                            <Image src={s.imageUrl} alt="" fill loading="lazy" sizes="(min-width: 1024px) 22vw, (min-width: 768px) 30vw, 50vw" className="object-cover" />
+                          ) : (
+                            <span aria-hidden className={circle}>
+                              <Icon className="size-5" />
+                            </span>
+                          )}
                         </span>
-                        <span className="flex-1">
+                        <span className="block p-gutter-md">
                           <span className="block font-spa text-xl font-semibold leading-tight">{s.name}</span>
                           <span className="flex items-center gap-1 font-body text-body-md text-spa-muted tabular-nums">
                             <Clock aria-hidden className="size-3.5" />
@@ -89,20 +103,12 @@ export function ParaEllas({
               assistant={assistant}
               text="Hola, quiero reservar en el área de Spa"
               webHref="/reservar"
-              className={`${spaBtn} mt-8`}
+              className={`${spaBtn} mx-auto mt-10 flex w-fit`}
             >
               Reservar en Spa
             </BookLink>
           </>
         )}
-
-        </div>
-        <Reveal className="order-first lg:order-none">
-            <div className="relative mx-auto aspect-[4/5] w-full max-w-sm lg:max-w-none [mask-composite:intersect] [mask-image:linear-gradient(to_right,transparent,black_18%,black_82%,transparent),linear-gradient(to_bottom,transparent,black_18%,black_82%,transparent)] [-webkit-mask-composite:source-in]">
-              <Image src="/images/para-ellas.webp" alt="Estilista aplicando extensiones de pestañas a una clienta en el salón" fill loading="lazy" sizes="(min-width: 1024px) 45vw, (min-width: 384px) 384px, 100vw" className="object-cover object-[50%_45%]" />
-            </div>
-        </Reveal>
-        </div>
 
         <ul className="mt-12 grid grid-cols-2 gap-gutter-lg border-t border-spa-outline pt-8 lg:grid-cols-4">
           {seals.map(({ label, Icon }) => (
