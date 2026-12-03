@@ -22,9 +22,10 @@ const EASE = [0.25, 1, 0.5, 1] as const;
 const item = { hidden: { opacity: 0, y: 40 }, visible: { opacity: 1, y: 0, transition: { duration: 0.8, ease: EASE } } };
 
 /** Aparición escalonada: los `RevealItem` hijos entran de uno en uno, una sola vez, al llegar al 88 % del viewport. */
-export function RevealGroup({ children, className }: { children: ReactNode; className?: string }) {
+export function RevealGroup({ children, className, as = "div" }: { children: ReactNode; className?: string; as?: "div" | "ul" | "ol" | "dl" }) {
+  const Tag = m[as];
   return (
-    <m.div
+    <Tag
       className={className}
       initial="hidden"
       whileInView="visible"
@@ -32,17 +33,18 @@ export function RevealGroup({ children, className }: { children: ReactNode; clas
       variants={{ hidden: {}, visible: { transition: { staggerChildren: 0.08 } } }}
     >
       {children}
-    </m.div>
+    </Tag>
   );
 }
 
-export function RevealItem({ children, className }: { children: ReactNode; className?: string }) {
+export function RevealItem({ children, className, as = "div" }: { children: ReactNode; className?: string; as?: "div" | "li" }) {
+  const Tag = m[as];
   const [focused, setFocused] = useState(false);
   // Con el teclado el elemento puede quedar en el 12 % que aún no dispara el grupo: al recibir el foco se muestra.
   return (
-    <m.div className={className} variants={item} animate={focused ? "visible" : undefined} onFocusCapture={() => setFocused(true)}>
+    <Tag className={className} variants={item} animate={focused ? "visible" : undefined} onFocusCapture={() => setFocused(true)}>
       {children}
-    </m.div>
+    </Tag>
   );
 }
 

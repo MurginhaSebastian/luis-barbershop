@@ -44,11 +44,11 @@ export function ShopFacts(props: {
 
   return (
     <section aria-label="Datos de la barbería" className="border-b border-dark-outline bg-dark-canvas text-on-dark-canvas">
-      <dl className={`${container} grid divide-y divide-dark-outline sm:auto-cols-fr sm:grid-flow-col sm:divide-x sm:divide-y-0`}>
+      <dl className={`${container} grid divide-y divide-dark-outline py-14 md:auto-cols-fr md:grid-flow-col md:divide-x md:divide-y-0 lg:py-16`}>
         {facts.map((fact) => (
-          <div key={fact.label} className="py-5 sm:px-6 sm:first:pl-0 sm:last:pr-0">
-            <dt className="font-eyebrow text-eyebrow uppercase text-dark-muted">{fact.label}</dt>
-            <dd className="mt-1 flex items-baseline gap-2">
+          <div key={fact.label} className="py-6 md:px-8 md:py-0 md:first:pl-0 md:last:pr-0">
+            <dt className="text-xs uppercase tracking-[0.2em] text-dark-muted">{fact.label}</dt>
+            <dd className={cn("mt-3 flex items-baseline gap-2 text-lg", fact.label === "Precios" && "font-heading text-2xl font-bold tracking-[-0.01em]")}>
               {fact.dot && (
                 <span
                   aria-hidden

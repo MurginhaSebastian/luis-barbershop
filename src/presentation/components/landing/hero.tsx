@@ -105,11 +105,14 @@ export function HeroPerks({ assistantHref }: { assistantHref?: string }) {
   ];
   return (
     <section aria-label="Ventajas" className="border-y border-gold/40 bg-dark-elevated text-on-dark-elevated">
-      <ul className={`${container} grid grid-cols-1 gap-gutter-md py-6 min-[480px]:grid-cols-2 lg:grid-cols-4`}>
+      <ul className={`${container} grid grid-cols-1 py-6 lg:grid-cols-4`}>
         {perks.map(({ label, Icon }) => (
-          <li key={label} className="flex items-center gap-gutter-md lg:justify-center">
-            <Icon aria-hidden className="size-6 shrink-0 text-gold" />
-            <span className="font-title text-title-md">{label}</span>
+          <li
+            key={label}
+            className="flex items-center gap-4 border-b border-dark-outline py-4 text-xs font-semibold uppercase tracking-[0.12em] last:border-b-0 lg:justify-center lg:border-b-0 lg:border-l lg:py-2 lg:first:border-l-0"
+          >
+            <Icon aria-hidden className="size-5 shrink-0 text-gold" />
+            <span>{label}</span>
           </li>
         ))}
       </ul>
