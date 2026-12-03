@@ -22,7 +22,7 @@ export const SITE_SECTIONS = ["about", "paraEllas", "whyUs", "howToBook", "produ
 export type SiteSection = (typeof SITE_SECTIONS)[number];
 
 /** Huecos de foto de la portada. */
-export const IMAGE_SLOTS = ["hero", "about", "products", "closing"] as const;
+export const IMAGE_SLOTS = ["hero", "about", "closing"] as const;
 export type ImageSlot = (typeof IMAGE_SLOTS)[number];
 
 export interface SiteSettings {

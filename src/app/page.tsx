@@ -177,7 +177,7 @@ async function CatalogSections() {
       {sections.howToBook && <HowToBook assistant={assistant} address={contact.address} mapsUrl={mapsHref(contact)} />}
       {sections.about && <About image={images.about} />}
       {sections.whyUs && <WhyUs />}
-      {sections.products && <Products products={products} image={images.products} />}
+      {sections.products && <Products products={products} />}
       <Testimonials items={testimonials} />
       {sections.visit && <VisitUs weeklyHours={weeklyHours} />}
       <ScrollToHash />

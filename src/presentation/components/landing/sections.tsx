@@ -1,5 +1,5 @@
 import { SHOP_NAME } from "@/core/entities/site";
-import { MapPin } from "lucide-react";
+import { MapPin, Package } from "lucide-react";
 import Image from "next/image";
 import type { Product } from "@/core/entities/catalog";
 import type { BusinessHours } from "@/core/scheduling/availability";
@@ -124,7 +124,7 @@ export function HowToBook({ assistant, address, mapsUrl }: { assistant?: string 
   );
 }
 
-export function Products({ products, image }: { products: Product[]; image?: string }) {
+export function Products({ products }: { products: Product[] }) {
   if (products.length === 0) return null;
   return (
     <section id="productos" aria-labelledby="productos-t" className="scroll-mt-6 bg-dark-canvas text-on-dark-canvas">
@@ -135,14 +135,18 @@ export function Products({ products, image }: { products: Product[]; image?: str
             Lo añades al reservar, te lo tenemos listo y lo pagas en tu cita.
           </p>
         </Reveal>
-        <Reveal className="relative mt-10 aspect-[16/9] overflow-hidden lg:aspect-[3/1]">
-          <Image src={image ?? "/images/herramientas.jpg"} alt="Productos de la barbería" fill sizes="(min-width: 1152px) 1152px, 100vw" className="object-cover" />
-        </Reveal>
-        <RevealGroup as="ul" className="mt-10 grid grid-cols-2 gap-3 lg:grid-cols-3 lg:gap-6">
+        <RevealGroup as="ul" className="mt-10 grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-5">
           {products.map((p) => (
-            <RevealItem as="li" key={p.id} className="flex aspect-square flex-col justify-between border border-dark-outline p-5 lg:p-8">
-              <span className="text-sm uppercase tracking-[0.12em]">{p.name}</span>
-              <span className="font-heading text-2xl font-bold text-gold tabular-nums">{formatPrice(p.priceCents)}</span>
+            <RevealItem as="li" key={p.id}>
+              <div className="relative grid aspect-square place-items-center overflow-hidden bg-dark-elevated">
+                {p.imageUrl ? (
+                  <Image src={p.imageUrl} alt="" fill loading="lazy" sizes="(min-width: 1024px) 22vw, 50vw" className="object-cover" />
+                ) : (
+                  <Package aria-hidden className="size-8 text-dark-muted" />
+                )}
+              </div>
+              <p className="mt-3 text-xs uppercase tracking-[0.12em]">{p.name}</p>
+              <p className="mt-1 font-heading text-lg font-bold text-gold tabular-nums">{formatPrice(p.priceCents)}</p>
             </RevealItem>
           ))}
         </RevealGroup>

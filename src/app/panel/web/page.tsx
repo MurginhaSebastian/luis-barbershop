@@ -39,7 +39,6 @@ async function SiteSettingsEditor() {
       fallback: "/videos/portadas.jpg",
     },
     { target: "about", label: "Nosotros", current: images.about, fallback: "/images/sillon.jpg" },
-    { target: "products", label: "Productos", current: images.products, fallback: "/images/herramientas.jpg" },
     { target: "closing", label: "Cierre de la portada", current: images.closing, fallback: "/images/tijeras.jpg" },
     ...services.map((s) => ({ target: `service:${s.id}`, label: `Servicio: ${s.name}`, current: s.imageUrl, fallback: photoFor(s) })),
     ...products.map((p) => ({ target: `product:${p.id}`, label: `Producto: ${p.name}`, current: p.imageUrl })),
