@@ -5,7 +5,7 @@ import { BookLink } from "./book-link";
 import { container } from "./styles";
 
 const linkClass = "inline-flex min-h-11 items-center text-dark-muted transition-colors duration-150 hover:text-gold";
-const headClass = "font-title text-title-md text-on-dark-canvas";
+const headClass = "text-xs font-semibold uppercase tracking-[0.2em] text-dark-muted";
 
 export function SiteFooter(props: {
   whatsappHref?: string;
@@ -19,7 +19,7 @@ export function SiteFooter(props: {
   return (
     // pb extra en móvil: la portada tiene una barra fija de "Reservar cita" abajo.
     <footer className="border-t border-gold/40 bg-dark-canvas pb-24 font-body text-body-md md:pb-0">
-      <div className={`${container} grid gap-10 py-12 sm:grid-cols-2 lg:grid-cols-4`}>
+      <div className={`${container} grid gap-12 pt-16 sm:grid-cols-2 lg:grid-cols-4 lg:gap-8`}>
         <div>
           <Image src="/images/logo-sello.webp" alt="" width={96} height={96} sizes="96px" className="mb-3 size-20" />
           <p className="font-headline text-title-lg text-gold">{SHOP_NAME}</p>
@@ -83,7 +83,7 @@ export function SiteFooter(props: {
           </nav>
         )}
       </div>
-      <div className={`${container} flex flex-wrap gap-x-6 gap-y-2 border-t border-dark-outline py-4`}>
+      <div className={`${container} mt-16 flex flex-wrap gap-x-6 gap-y-2 border-t border-dark-outline py-4 text-xs`}>
         <Link href="/privacidad" className={`${linkClass} underline underline-offset-4`}>
           Política de privacidad
         </Link>

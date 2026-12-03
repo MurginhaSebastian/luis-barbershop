@@ -1,7 +1,7 @@
 import { MapPin } from "lucide-react";
 import { cn } from "@/presentation/lib/utils";
 
-const link = "inline-flex min-h-6 items-center text-on-obsidian-bar transition-colors duration-150 hover:text-gold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold";
+const link = "inline-flex min-h-6 items-center uppercase tracking-[0.12em] text-on-obsidian-bar transition-colors duration-150 hover:text-gold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold";
 
 /** Barra superior de la portada: dirección, si está abierto ahora y redes. Solo datos de `site_settings` y del horario. */
 export function TopBar({
@@ -18,7 +18,7 @@ export function TopBar({
   const links = socials.filter((s) => s.href);
   if (!address && !opening && links.length === 0) return null;
   return (
-    <div className="h-[var(--topbar-h)] overflow-hidden border-b border-dark-outline bg-obsidian-bar font-body text-body-md text-on-obsidian-bar">
+    <div className="h-[var(--topbar-h)] overflow-hidden border-b border-dark-outline bg-obsidian-bar font-body text-xs text-on-obsidian-bar">
       <div className="mx-auto flex w-full max-w-6xl h-full flex-nowrap items-center justify-center gap-x-gutter-lg px-4 sm:px-6 md:justify-between lg:px-8">
         {address && (
           <p className="flex min-w-0 items-center gap-gutter-xs">

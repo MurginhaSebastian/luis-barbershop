@@ -184,7 +184,8 @@ export function VisitUs({ weeklyHours }: { weeklyHours: BusinessHours[][] }) {
       <div className={pad}>
         <Reveal>
           <SectionHeading eyebrow="Visítanos" title="Horario" tone="light" id="horario-t" />
-          <div className="mt-8">
+          {/* WeeklyHours también lo usa el panel: se le da el estilo editorial desde aquí. */}
+          <div className="mt-10 max-w-xl [&_dd]:mt-0 [&_dl]:space-y-0 [&_dl>div]:mb-0! [&_dl>div]:flex [&_dl>div]:flex-wrap [&_dl>div]:items-baseline [&_dl>div]:justify-between [&_dl>div]:gap-x-6 [&_dl>div]:border-b [&_dl>div]:border-light-outline [&_dl>div]:py-4 [&_dt]:text-sm [&_dt]:font-bold [&_dt]:uppercase [&_dt]:tracking-[0.12em]">
             <WeeklyHours weeklyHours={weeklyHours} light />
           </div>
         </Reveal>
@@ -197,10 +198,10 @@ export function ClosingCta({ image, assistant }: { image?: string; assistant?: s
   return (
     <section className="relative isolate overflow-hidden bg-dark-canvas text-on-dark-canvas">
       <Image src={image ?? "/images/tijeras.jpg"} alt="" fill sizes="100vw" className="-z-10 object-cover" />
-      <div aria-hidden className="absolute inset-0 -z-10 bg-dark-canvas/85" />
+      <div aria-hidden className="absolute inset-0 -z-10 bg-gradient-to-b from-dark-canvas/90 via-dark-canvas/80 to-dark-canvas/90" />
       <div className={`${container} py-24 text-center`}>
         <Reveal>
-          <p className="font-headline text-[clamp(2.25rem,8vw,4.5rem)] leading-tight font-bold">¿Toca corte?</p>
+          <p className="font-heading text-[clamp(2rem,8vw,5rem)] leading-[0.95] font-bold tracking-[-0.01em] uppercase">¿Toca corte?</p>
           <p className="mx-auto mt-4 max-w-md font-body text-body-lg text-on-dark-canvas">Elige tu hora y te esperamos.</p>
           <div className="mt-8">
             <Magnetic>
