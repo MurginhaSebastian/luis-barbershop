@@ -40,6 +40,18 @@ test.describe("portada", () => {
     await expect(page.getByRole("heading", { name: "Lo que dicen" })).toHaveCount(0);
   });
 
+  test("la pestaña SCROLL del hero se ve entera y nada la tapa", async ({ page }) => {
+    await page.goto("/");
+    const tab = page.getByRole("link", { name: "Bajar a los servicios" });
+    await expect(tab).toBeInViewport({ ratio: 1 });
+    // Centro y borde inferior: la barra fija del móvil taparía la parte de abajo.
+    const covered = await tab.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return [r.bottom - 2, r.top + r.height / 2].some((y) => !el.contains(document.elementFromPoint(r.left + r.width / 2, y)));
+    });
+    expect(covered).toBe(false);
+  });
+
   test("Para ellas muestra los servicios de spa, reserva uno y está en el menú", async ({ page }, info) => {
     await page.goto("/");
     const section = page.getByRole("region", { name: "Para ellas" });

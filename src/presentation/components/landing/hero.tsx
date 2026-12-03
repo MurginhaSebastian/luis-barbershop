@@ -41,10 +41,18 @@ export function Hero({ media, actions, corners }: { media: ReactNode; actions: R
         </div>
       </div>
       {corners && (
-        <div className="hero-fade" style={step(3)}>
+        <div className="hero-fade absolute inset-x-0 bottom-0 z-10" style={step(3)}>
           {corners}
         </div>
       )}
+      {/* Del color de la franja de ventajas, que viene justo debajo. */}
+      <a
+        href="#servicios"
+        aria-label="Bajar a los servicios"
+        className="absolute bottom-0 left-1/2 z-10 flex h-[72px] w-36 -translate-x-1/2 items-center justify-center rounded-t-full bg-dark-elevated pt-4 text-[10px] font-semibold uppercase tracking-[0.2em] text-on-dark-elevated focus-visible:outline-2 focus-visible:outline-offset-[-4px] focus-visible:outline-gold"
+      >
+        Scroll
+      </a>
     </section>
   );
 }

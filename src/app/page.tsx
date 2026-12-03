@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { getAssistantWhatsApp, getUseCases } from "@/infrastructure/container";
 import { BookLink } from "@/presentation/components/landing/book-link";
 import { Hero, HeroActions, HeroMedia, HeroPerks } from "@/presentation/components/landing/hero";
+import { HeroCorners } from "@/presentation/components/landing/hero-corners";
 import { ScrollToHash } from "@/presentation/components/landing/scroll-to-hash";
 import { ParaEllas } from "@/presentation/components/landing/para-ellas";
 import { About, ClosingCta, HowToBook, Products, Testimonials, VisitUs, WhyUs } from "@/presentation/components/landing/sections";
@@ -32,6 +33,11 @@ export default function Home() {
         actions={
           <Suspense fallback={<HeroActions />}>
             <HeroActionsWithSettings />
+          </Suspense>
+        }
+        corners={
+          <Suspense fallback={null}>
+            <HeroCornersWithSettings />
           </Suspense>
         }
       />
@@ -83,6 +89,21 @@ async function heroAssistantHref() {
 
 async function HeroActionsWithSettings() {
   return <HeroActions assistantHref={await heroAssistantHref()} />;
+}
+
+async function HeroCornersWithSettings() {
+  const { contact } = await getSiteSettings();
+  return (
+    <HeroCorners
+      address={contact.address}
+      whatsappHref={contact.whatsapp ? whatsappLink(contact.whatsapp, getAssistantWhatsApp() ? "Hola, tengo una consulta." : undefined) : undefined}
+      socials={[
+        { label: "Instagram", href: contact.instagramUrl },
+        { label: "Facebook", href: contact.facebookUrl },
+        { label: "TikTok", href: contact.tiktokUrl },
+      ]}
+    />
+  );
 }
 
 async function HeroPerksWithSettings() {
