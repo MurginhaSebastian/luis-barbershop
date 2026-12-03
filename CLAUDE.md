@@ -167,6 +167,11 @@ si `npm run lint` se queja de un import entre capas, se corrige el diseño, no l
 - `/videos/*` se cachea 7 días (`next.config.ts`): para cambiar el video hay que publicarlo con un nombre de archivo nuevo (hoy `portadas.mp4`).
 - JSON-LD `BarberShop` en la portada: `shopJsonLd` (`presentation/lib/json-ld.ts`) lo arma en `CatalogSections` con los mismos datos que ya lee (contacto, servicios activos, horario) y `jsonLdHtml` escapa `<`.
 - Cabecera (`landing/site-header.tsx`, cliente; mismo `<header>` hijo de `<body>`): en `/` es transparente mientras `[data-hero]` se ve y pasa a `bg-dark-canvas` al salir; en el resto de rutas siempre sólida. Alto en `--header-h` (64/80 px) y barra superior en `--topbar-h`, medidas de `globals.css` (no colores). A la derecha, "Reservar" (`arrowBtn`) solo en `/`.
+- Hero (`hero.tsx`): marco estático (textos, envoltorios `.hero-bg`, `.hero-line`, `.hero-fade` con su entrada en CSS en `globals.css`) y
+  tres huecos (`media`, `actions`, `corners`), cada uno con su `<Suspense>` en `page.tsx`: así la animación no se repite al llegar
+  los ajustes. Nada con clases `hero-*` va dentro de un hueco.
+- `reveal.tsx` (solo `m.*`): `Reveal`, `RevealGroup`/`RevealItem` (escalonado, al 88 % del viewport), `Parallax({ factor })` (desde
+  1024 px) y `Magnetic` (solo ratón); todos respetan "reducir movimiento".
 - Bajo la portada, `ShopFacts`: abierto ahora o cuándo abre (`openingStatus` en `core/scheduling/`, con los
   cierres de toda la barbería; `describeOpening` lo pone en palabras), dirección y precio más bajo.
 - SEO: `robots.ts` (bloquea `/panel`, `/api/` y `/reservar`) y `sitemap.ts` (`/` y `/privacidad`) salen de `SITE_URL` (`app/site-url.ts`, leído al compilar), que también es el `metadataBase` del layout.

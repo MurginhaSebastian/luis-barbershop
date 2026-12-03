@@ -4,6 +4,7 @@ import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
 import { ArrowLabel, arrowBtn } from "./arrow-button";
 import { HeroVideo } from "./hero-video";
+import { Magnetic } from "./reveal";
 import { container } from "./styles";
 
 const step = (i: number) => ({ "--i": i }) as CSSProperties;
@@ -72,16 +73,20 @@ export function HeroActions({ assistantHref }: { assistantHref?: string }) {
   return (
     <>
       {assistantHref ? (
-        <a href={assistantHref} target="_blank" rel="noopener noreferrer" className={arrowBtn("gold")}>
-          <ArrowLabel>
-            <MessageCircle aria-hidden className="mr-2 size-5" />
-            Reservar por WhatsApp
-          </ArrowLabel>
-        </a>
+        <Magnetic>
+          <a href={assistantHref} target="_blank" rel="noopener noreferrer" className={arrowBtn("gold")}>
+            <ArrowLabel>
+              <MessageCircle aria-hidden className="mr-2 size-5" />
+              Reservar por WhatsApp
+            </ArrowLabel>
+          </a>
+        </Magnetic>
       ) : (
-        <Link href="/reservar" className={arrowBtn("gold")}>
-          <ArrowLabel>Reservar cita</ArrowLabel>
-        </Link>
+        <Magnetic>
+          <Link href="/reservar" className={arrowBtn("gold")}>
+            <ArrowLabel>Reservar cita</ArrowLabel>
+          </Link>
+        </Magnetic>
       )}
       <a href="#servicios" className={arrowBtn("dark")}>
         <ArrowLabel>Ver servicios</ArrowLabel>

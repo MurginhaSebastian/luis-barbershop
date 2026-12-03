@@ -7,7 +7,7 @@ import { WeeklyHours } from "@/presentation/components/shop/weekly-hours";
 import { formatPrice } from "@/presentation/lib/format";
 import { ArrowLabel, arrowBtn } from "./arrow-button";
 import { BookLink } from "./book-link";
-import { Reveal } from "./reveal";
+import { Magnetic, Reveal } from "./reveal";
 import { SectionHeading } from "./section-heading";
 import { container } from "./styles";
 
@@ -201,9 +201,13 @@ export function ClosingCta({ image, assistant }: { image?: string; assistant?: s
         <Reveal>
           <p className="font-headline text-[clamp(2.25rem,8vw,4.5rem)] leading-tight font-bold">¿Toca corte?</p>
           <p className="mx-auto mt-4 max-w-md font-body text-body-lg text-on-dark-canvas">Elige tu hora y te esperamos.</p>
-          <BookLink assistant={assistant} className={`${arrowBtn("gold")} mt-8`}>
-            <ArrowLabel>Reservar cita</ArrowLabel>
-          </BookLink>
+          <div className="mt-8">
+            <Magnetic>
+              <BookLink assistant={assistant} className={arrowBtn("gold")}>
+                <ArrowLabel>Reservar cita</ArrowLabel>
+              </BookLink>
+            </Magnetic>
+          </div>
         </Reveal>
       </div>
     </section>
