@@ -586,7 +586,7 @@ test.describe("web", () => {
     await page.goto("/");
     await expect(page.getByRole("link", { name: "Escríbenos por WhatsApp" }).first()).toHaveAttribute("href", /wa\.me\/51900111222/);
     await expect(page.getByRole("contentinfo").getByRole("link", { name: "Instagram" })).toHaveAttribute("href", "https://instagram.com/ejemplo");
-    await expect(page.getByText("Av. Ejemplo 123").first()).toBeVisible();
+    await expect(page.getByText("Av. Ejemplo 123").locator("visible=true").first()).toBeVisible();
 
     await page.goto("/panel/web");
     await card(page, "Contacto").getByLabel("Instagram").fill("");
