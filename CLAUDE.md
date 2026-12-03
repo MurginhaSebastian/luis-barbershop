@@ -148,7 +148,7 @@ si `npm run lint` se queja de un import entre capas, se corrige el diseño, no l
 - Cabeceras de seguridad en `next.config.ts`, solo en producción. `script-src` lleva `'unsafe-inline'`
   porque las páginas prerenderizadas no admiten nonce.
 - Tema: tokens de shadcn redefinidos en el bloque `.dark` de `globals.css` (`<html class="dark">`);
-  tipografías Bodoni Moda (`font-heading`) y Manrope. Fechas y horas siempre con
+  tipografías Syne 700 (`font-heading`) y Plus Jakarta Sans; en la portada, h1-h3 en mayúsculas por la regla `.landing` de `globals.css` (Para ellas aparte). Fechas y horas siempre con
   `presentation/lib/format.ts` (zona America/Lima).
 
 ### Landing (portada)

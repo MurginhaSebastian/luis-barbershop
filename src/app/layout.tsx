@@ -1,7 +1,7 @@
 import { SHOP_NAME } from "@/core/entities/site";
 import type { Metadata } from "next";
 import "./globals.css";
-import { Cormorant_Garamond, Great_Vibes, Playfair_Display, Poppins } from "next/font/google";
+import { Cormorant_Garamond, Great_Vibes, Plus_Jakarta_Sans, Syne } from "next/font/google";
 import Image from "next/image";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -20,8 +20,8 @@ import { whatsappLink } from "@/presentation/lib/whatsapp";
 import { getSiteSettings } from "./site-settings";
 import { SITE_URL } from "./site-url";
 
-const sans = Poppins({ subsets: ["latin"], weight: ["400", "500", "600", "700"], variable: "--font-sans" });
-const display = Playfair_Display({ subsets: ["latin"], weight: ["600", "700"], variable: "--font-display" });
+const sans = Plus_Jakarta_Sans({ subsets: ["latin"], variable: "--font-sans" });
+const display = Syne({ subsets: ["latin"], weight: "700", variable: "--font-display" });
 // Solo "Para ellas" (bajo el pliegue): sin preload para no competir con el LCP del hero.
 const spa = Cormorant_Garamond({ subsets: ["latin"], weight: ["500", "600"], style: ["normal", "italic"], display: "swap", preload: false, variable: "--font-spa-serif" });
 const spaScript = Great_Vibes({ subsets: ["latin"], weight: "400", display: "swap", preload: false, variable: "--font-spa-cursive" });

@@ -19,7 +19,7 @@ import { getSiteSettings } from "./site-settings";
 
 export default function Home() {
   return (
-    <main>
+    <main className="landing">
       {/* El armazón estático ya trae la portada; al llegar los ajustes se añade el botón de WhatsApp. */}
       <Suspense fallback={<Hero />}>
         <HeroWithSettings />

@@ -287,6 +287,14 @@
   body {
     @apply bg-background text-foreground;
     }
+  /* Portada: títulos en Syne y mayúsculas; "Para ellas" conserva sus fuentes. */
+  :where(.landing) :is(h1, h2, h3):not(:where(#para-ellas *)) {
+    font-family: var(--font-display);
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: -0.01em;
+    line-height: 1.1;
+  }
   html {
     @apply font-sans;
     /* Los saltos a una sección y el foco del teclado no quedan bajo la cabecera fija. */
