@@ -5,9 +5,10 @@ import type { Product } from "@/core/entities/catalog";
 import type { BusinessHours } from "@/core/scheduling/availability";
 import { WeeklyHours } from "@/presentation/components/shop/weekly-hours";
 import { formatPrice } from "@/presentation/lib/format";
+import { ArrowLabel, arrowBtn } from "./arrow-button";
 import { BookLink } from "./book-link";
 import { Reveal } from "./reveal";
-import { container, darkBtn, eyebrowDark, eyebrowLight, goldBtn, h2Light } from "./styles";
+import { container, eyebrowDark, eyebrowLight, h2Light } from "./styles";
 
 const pad = `${container} py-section-sm lg:py-section-lg`;
 
@@ -113,8 +114,8 @@ export function HowToBook({ assistant, address, mapsUrl }: { assistant?: string 
                 </div>
               </div>
               {mapsUrl && (
-                <a href={mapsUrl} target="_blank" rel="noopener noreferrer" className={darkBtn}>
-                  Ver en el mapa
+                <a href={mapsUrl} target="_blank" rel="noopener noreferrer" className={arrowBtn("light")}>
+                  <ArrowLabel>Ver en el mapa</ArrowLabel>
                 </a>
               )}
             </Reveal>
@@ -214,8 +215,8 @@ export function ClosingCta({ image, assistant }: { image?: string; assistant?: s
         <Reveal>
           <p className="font-headline text-[clamp(2.25rem,8vw,4.5rem)] leading-tight font-bold">¿Toca corte?</p>
           <p className="mx-auto mt-4 max-w-md font-body text-body-lg text-on-dark-canvas">Elige tu hora y te esperamos.</p>
-          <BookLink assistant={assistant} className={`${goldBtn} mt-8`}>
-            Reservar cita
+          <BookLink assistant={assistant} className={`${arrowBtn("gold")} mt-8`}>
+            <ArrowLabel>Reservar cita</ArrowLabel>
           </BookLink>
         </Reveal>
       </div>

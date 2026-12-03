@@ -2,9 +2,9 @@ import { Baby, Crown, Eye, type LucideIcon, Scissors, Sparkles } from "lucide-re
 import Image from "next/image";
 import type { Service } from "@/core/entities/catalog";
 import { formatPrice } from "@/presentation/lib/format";
+import { ArrowLabel, arrowBtn } from "./arrow-button";
 import { BookLink } from "./book-link";
 import { Reveal } from "./reveal";
-import { darkBtn } from "./styles";
 
 const PHOTOS: [RegExp, string][] = [
   [/barba/i, "/images/barba.jpg"],
@@ -59,9 +59,11 @@ export function ServiceGallery({ services, assistant }: { services: Service[]; a
                     assistant={assistant}
                     text={`Hola, quiero reservar un ${s.name}`}
                     webHref={`/reservar?servicios=${s.id}`}
-                    className={`${darkBtn} mt-auto w-full`}
+                    className={`${arrowBtn("light")} mt-auto w-full [&>span:first-child]:flex-1 [&>span:first-child]:justify-center`}
                   >
-                    Reservar<span className="sr-only"> este servicio: {s.name}, {formatPrice(s.priceCents)}</span>
+                    <ArrowLabel>
+                      Reservar<span className="sr-only"> este servicio: {s.name}, {formatPrice(s.priceCents)}</span>
+                    </ArrowLabel>
                   </BookLink>
                 </div>
               </article>

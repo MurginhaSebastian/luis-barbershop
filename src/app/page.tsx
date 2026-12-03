@@ -9,7 +9,8 @@ import { ParaEllas } from "@/presentation/components/landing/para-ellas";
 import { About, ClosingCta, HowToBook, Products, Testimonials, VisitUs, WhyUs } from "@/presentation/components/landing/sections";
 import { ServiceGallery } from "@/presentation/components/landing/service-gallery";
 import { ShopFacts } from "@/presentation/components/landing/shop-facts";
-import { container, eyebrowLight, goldBtn, h2Light, lightGhostBtn } from "@/presentation/components/landing/styles";
+import { ArrowLabel, arrowBtn } from "@/presentation/components/landing/arrow-button";
+import { container, eyebrowLight, h2Light } from "@/presentation/components/landing/styles";
 import { testimonials } from "@/presentation/content/testimonials";
 import { describeOpening } from "@/presentation/lib/hours";
 import { jsonLdHtml, shopJsonLd } from "@/presentation/lib/json-ld";
@@ -34,7 +35,9 @@ export default function Home() {
       </Suspense>
 
       <div className="fixed inset-x-0 bottom-0 z-20 border-t border-dark-outline bg-dark-canvas/95 p-3 backdrop-blur md:hidden">
-        <Suspense fallback={<BookLink className={barClass}>Reservar cita</BookLink>}>
+        <Suspense fallback={<BookLink className={barClass}>
+            <ArrowLabel>Reservar cita</ArrowLabel>
+          </BookLink>}>
           <MobileBookBar />
         </Suspense>
       </div>
@@ -42,13 +45,13 @@ export default function Home() {
   );
 }
 
-const barClass = `${goldBtn} w-full`;
+const barClass = `${arrowBtn("gold")} w-full [&>span:first-child]:flex-1 [&>span:first-child]:justify-center`;
 
 async function MobileBookBar() {
   await connection();
   return (
     <BookLink assistant={getAssistantWhatsApp()} className={barClass}>
-      Reservar cita
+      <ArrowLabel>Reservar cita</ArrowLabel>
     </BookLink>
   );
 }
@@ -123,9 +126,9 @@ async function CatalogSections() {
                   href={whatsappLink(contact.whatsapp, assistant ? "Hola, tengo una consulta." : undefined)}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className={`${lightGhostBtn} mt-6`}
+                  className={`${arrowBtn("light")} mt-6`}
                 >
-                  Consúltanos por WhatsApp
+                  <ArrowLabel>Consúltanos por WhatsApp</ArrowLabel>
                 </a>
               )}
             </div>

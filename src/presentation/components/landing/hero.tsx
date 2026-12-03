@@ -2,7 +2,8 @@ import { Flower2, MessageCircle, type LucideIcon, Scissors, Zap } from "lucide-r
 import Image from "next/image";
 import Link from "next/link";
 import { HeroVideo } from "./hero-video";
-import { container, darkGhostBtn, eyebrowDark, goldBtn } from "./styles";
+import { ArrowLabel, arrowBtn } from "./arrow-button";
+import { container, eyebrowDark } from "./styles";
 
 /**
  * Portada 16:9 con el video entero, sin recortarlo (en el móvil el texto va bajo el video). La foto (la subida en el
@@ -31,17 +32,19 @@ export function Hero({ assistantHref, image }: { assistantHref?: string; image?:
           </p>
           <div className="mt-6 flex flex-wrap gap-3">
             {assistantHref ? (
-              <a href={assistantHref} target="_blank" rel="noopener noreferrer" className={goldBtn}>
-                <MessageCircle aria-hidden className="size-5" />
-                Reservar por WhatsApp
+              <a href={assistantHref} target="_blank" rel="noopener noreferrer" className={arrowBtn("gold")}>
+                <ArrowLabel>
+                  <MessageCircle aria-hidden className="mr-2 size-5" />
+                  Reservar por WhatsApp
+                </ArrowLabel>
               </a>
             ) : (
-              <Link href="/reservar" className={goldBtn}>
-                Reservar cita
+              <Link href="/reservar" className={arrowBtn("gold")}>
+                <ArrowLabel>Reservar cita</ArrowLabel>
               </Link>
             )}
-            <a href="#servicios" className={darkGhostBtn}>
-              Ver servicios
+            <a href="#servicios" className={arrowBtn("dark")}>
+              <ArrowLabel>Ver servicios</ArrowLabel>
             </a>
           </div>
         </div>
