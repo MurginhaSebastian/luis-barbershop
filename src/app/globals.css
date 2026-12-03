@@ -161,9 +161,8 @@
 }
 
 :root {
-    /* Medidas (no colores) de la portada: cabecera, barra superior y barra fija "Reservar cita" del móvil. */
+    /* Medidas (no colores) de la portada: cabecera y barra fija "Reservar cita" del móvil. */
     --header-h: 64px;
-    --topbar-h: 36px;
     --mobilebar-h: 73px;
     --background: oklch(1 0 0);
     --foreground: oklch(0.145 0 0);

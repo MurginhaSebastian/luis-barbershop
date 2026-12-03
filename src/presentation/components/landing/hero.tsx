@@ -18,7 +18,7 @@ export function Hero({ media, actions, corners }: { media: ReactNode; actions: R
   return (
     <section
       data-hero
-      className="relative isolate -mt-[var(--header-h)] flex min-h-[calc(100svh-var(--topbar-h)-var(--mobilebar-h))] flex-col items-center justify-center overflow-hidden bg-dark-canvas text-on-dark-canvas"
+      className="relative isolate -mt-[var(--header-h)] flex min-h-[calc(100svh-var(--mobilebar-h))] flex-col items-center justify-center overflow-hidden bg-dark-canvas text-on-dark-canvas"
     >
       <div className="hero-bg absolute inset-0 -z-20">{media}</div>
       <div aria-hidden className="pointer-events-none absolute inset-0 -z-10 bg-gradient-to-b from-dark-canvas/55 via-dark-canvas/30 to-dark-canvas/70" />

@@ -6,14 +6,12 @@ import Image from "next/image";
 import Link from "next/link";
 import { connection } from "next/server";
 import { type CSSProperties, Suspense } from "react";
-import { getAssistantWhatsApp, getUseCases } from "@/infrastructure/container";
+import { getAssistantWhatsApp } from "@/infrastructure/container";
 import { MotionProvider } from "@/presentation/components/motion-provider";
 import { ArrowLabel, arrowBtn } from "@/presentation/components/landing/arrow-button";
 import { BookLink } from "@/presentation/components/landing/book-link";
 import { HomeLink } from "@/presentation/components/landing/home-link";
 import { HomeOnly } from "@/presentation/components/landing/home-only";
-import { TopBar } from "@/presentation/components/landing/top-bar";
-import { describeOpening } from "@/presentation/lib/hours";
 import { MobileMenu } from "@/presentation/components/landing/mobile-menu";
 import { SiteHeader } from "@/presentation/components/landing/site-header";
 import { SiteFooter } from "@/presentation/components/landing/site-footer";
@@ -46,12 +44,6 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html lang="es" className={cn("dark font-sans", sans.variable, display.variable, spa.variable, spaScript.variable)}>
       <body className="flex min-h-dvh flex-col antialiased">
         <MotionProvider>
-          {/* Solo la portada: dirección, abierto ahora y redes. El hueco reservado evita el salto al llegar los datos. */}
-          <HomeOnly>
-            <Suspense fallback={<div aria-hidden className="h-[var(--topbar-h)] bg-obsidian-bar" />}>
-              <HomeTopBar />
-            </Suspense>
-          </HomeOnly>
           {/* Fija: moverse por la portada quedan siempre a mano. */}
           <SiteHeader>
             <div className={`${container} flex h-full items-center justify-between gap-3`}>
@@ -79,23 +71,6 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         </MotionProvider>
       </body>
     </html>
-  );
-}
-
-async function HomeTopBar() {
-  const { contact } = await getSiteSettings();
-  const opening = await getUseCases().getCatalog.openingStatus();
-  return (
-    <TopBar
-      address={contact.address}
-      opening={describeOpening(opening, new Date())}
-      isOpen={opening?.open === true}
-      socials={[
-        { label: "Instagram", href: contact.instagramUrl },
-        { label: "Facebook", href: contact.facebookUrl },
-        { label: "TikTok", href: contact.tiktokUrl },
-      ]}
-    />
   );
 }
 
