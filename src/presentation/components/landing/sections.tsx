@@ -56,14 +56,14 @@ export function WhyUs() {
         <Reveal>
           <SectionHeading title="Por qué venir" tone="light" id="porque-t" />
         </Reveal>
-        <dl className="mt-10 grid gap-gutter-xl sm:grid-cols-2 lg:grid-cols-4">
-          {reasons.map((r, i) => (
-            <Reveal key={r.title} delay={i * 0.08} className="border-t-2 border-gold-on-light pt-5">
-              <dt className="font-title text-title-lg">{r.title}</dt>
-              <dd className="mt-2 font-body text-body-md text-light-muted">{r.body}</dd>
-            </Reveal>
+        <RevealGroup as="dl" className="mt-10 grid gap-10 sm:grid-cols-2 lg:grid-cols-4 lg:gap-8">
+          {reasons.map((r) => (
+            <RevealItem key={r.title} className="border-t-2 border-gold-on-light pt-5">
+              <dt className="text-base font-semibold uppercase tracking-[0.12em]">{r.title}</dt>
+              <dd className="mt-3 font-body text-body-md text-light-muted">{r.body}</dd>
+            </RevealItem>
           ))}
-        </dl>
+        </RevealGroup>
       </div>
     </section>
   );
@@ -91,25 +91,23 @@ export function HowToBook({ assistant, address, mapsUrl }: { assistant?: string 
           <SectionHeading title="Cómo reservar" tone="light" id="como-t" />
         </Reveal>
         <div className={`mt-8 grid gap-gutter-lg ${address ? "lg:grid-cols-[3fr_2fr]" : ""}`}>
-          <ol className="grid gap-gutter-md md:grid-cols-3">
+          <RevealGroup as="ol" className="grid gap-10 md:grid-cols-3 md:gap-8">
             {list.map((step, i) => (
-              <li key={step.title}>
-                <Reveal delay={i * 0.08} className="h-full border border-light-outline bg-light-card p-gutter-lg text-on-light-card">
-                  <span aria-hidden className="grid size-8 place-items-center bg-dark-canvas font-title text-title-md text-gold">
-                    {i + 1}
-                  </span>
-                  <h3 className="mt-4 font-title text-title-md">{step.title}</h3>
-                  <p className="mt-1 font-body text-body-md text-light-muted">{step.body}</p>
-                </Reveal>
-              </li>
+              <RevealItem as="li" key={step.title} className="border-t border-light-outline pt-6">
+                <span aria-hidden className="font-heading text-4xl font-bold text-gold-on-light">
+                  {i + 1}
+                </span>
+                <h3 className="mt-4 text-base">{step.title}</h3>
+                <p className="mt-2 font-body text-body-md text-light-muted">{step.body}</p>
+              </RevealItem>
             ))}
-          </ol>
+          </RevealGroup>
           {address && (
-            <Reveal delay={0.24} className="flex flex-col justify-between gap-gutter-md border border-light-outline bg-light-card p-gutter-lg text-on-light-card">
+            <Reveal delay={0.24} className="flex flex-col justify-between gap-gutter-md border-t border-light-outline pt-6">
               <div id="ubicacion" className="flex scroll-mt-24 items-start gap-gutter-md">
                 <MapPin aria-hidden className="mt-1 size-6 shrink-0 text-gold-on-light" />
                 <div>
-                  <h3 className="font-title text-title-lg">Ubicación</h3>
+                  <h3 className="text-base">Ubicación</h3>
                   <p className="mt-1 font-body text-body-md text-light-muted">{address}</p>
                 </div>
               </div>
