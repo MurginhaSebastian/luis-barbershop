@@ -65,7 +65,8 @@ export function ParaEllas({
 
         {services.length > 0 && (
           <>
-            <ul className="mt-12 grid grid-cols-2 gap-gutter-md md:grid-cols-3 lg:grid-cols-4">
+            {/* auto-fit + ancho máximo: con pocas tarjetas quedan centradas, no pegadas a la izquierda. */}
+            <ul className="mt-12 grid grid-cols-2 gap-gutter-md md:grid-cols-[repeat(auto-fit,minmax(12rem,15.5rem))] md:justify-center">
               {services.toSorted((a, b) => b.priceCents - a.priceCents).map((s) => {
                 const Icon = spaIconFor(s.name);
                 return (
@@ -99,14 +100,11 @@ export function ParaEllas({
                 );
               })}
             </ul>
-            <BookLink
-              assistant={assistant}
-              text="Hola, quiero reservar en el área de Spa"
-              webHref="/reservar"
-              className={`${spaBtn} mx-auto mt-10 flex w-fit`}
-            >
-              Reservar en Spa
-            </BookLink>
+            <div className="mt-10 flex justify-center">
+              <BookLink assistant={assistant} text="Hola, quiero reservar en el área de Spa" webHref="/reservar" className={spaBtn}>
+                Reservar en Spa
+              </BookLink>
+            </div>
           </>
         )}
 

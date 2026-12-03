@@ -135,7 +135,7 @@ export function Products({ products }: { products: Product[] }) {
             Lo añades al reservar, te lo tenemos listo y lo pagas en tu cita.
           </p>
         </Reveal>
-        <RevealGroup as="ul" className="mt-10 grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-5">
+        <RevealGroup as="ul" className="mt-10 grid grid-cols-2 gap-3 md:grid-cols-[repeat(auto-fit,minmax(12rem,15.5rem))] md:justify-center lg:gap-5">
           {products.map((p) => (
             <RevealItem as="li" key={p.id}>
               <div className="relative grid aspect-square place-items-center overflow-hidden bg-dark-elevated">
