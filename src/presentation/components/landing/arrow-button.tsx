@@ -34,7 +34,7 @@ export function ArrowLabel({ children }: { children: ReactNode }) {
 
 /** Enlace "Reservar ↗": subrayado de 1 px que crece en hover y foco, y flecha que gira 45°. */
 export const arrowLink =
-  "group inline-flex min-h-12 items-center gap-1.5 bg-gradient-to-r from-current to-current bg-[length:0%_1px] bg-[position:0_calc(50%+0.8em)] bg-no-repeat text-xs font-semibold uppercase tracking-[0.12em] transition-[background-size] duration-300 hover:bg-[length:100%_1px] focus-visible:bg-[length:100%_1px] focus-visible:outline-2 focus-visible:outline-offset-[3px] focus-visible:outline-gold-on-light motion-reduce:transition-none";
+  "group inline-flex min-h-12 items-center gap-1.5 bg-gradient-to-r from-current to-current bg-[length:0%_1px] bg-[position:0_calc(50%+0.8em)] bg-no-repeat text-xs font-semibold uppercase tracking-[0.12em] transition-[background-size] duration-300 hover:bg-[length:100%_1px] focus-visible:bg-[length:100%_1px] focus-visible:outline-2 focus-visible:outline-offset-[3px] motion-reduce:transition-none"; // el color del foco lo pone quien lo usa
 
 export function ArrowLinkIcon() {
   return (

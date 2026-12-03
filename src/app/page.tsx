@@ -1,4 +1,3 @@
-import { Scissors } from "lucide-react";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { getAssistantWhatsApp, getUseCases } from "@/infrastructure/container";
@@ -45,7 +44,7 @@ export default function Home() {
         <HeroPerksWithSettings />
       </Suspense>
 
-      <Suspense fallback={<p className={`${container} min-h-[40rem] bg-light-canvas py-20 text-light-muted`}>Cargando servicios…</p>}>
+      <Suspense fallback={<p className={`${container} min-h-[40rem] bg-dark-canvas py-20 text-dark-muted`}>Cargando servicios…</p>}>
         <CatalogSections />
       </Suspense>
 
@@ -136,28 +135,21 @@ async function CatalogSections() {
         mapsUrl={contact.mapsUrl}
         fromCents={services.length ? Math.min(...services.map((s) => s.priceCents)) : null}
       />
-      <section id="servicios" aria-labelledby="servicios-t" className="scroll-mt-6 bg-light-canvas text-on-light-canvas">
+      <section id="servicios" aria-labelledby="servicios-t" className="scroll-mt-6 bg-dark-canvas text-on-dark-canvas">
         <div className={`${container} py-section-sm lg:py-section-lg`}>
-          <div className="mx-auto flex max-w-xl flex-col items-center gap-gutter-xs">
-            <SectionHeading eyebrow="Barbería" title="Servicios" tone="light" align="center" id="servicios-t" />
-            <span aria-hidden className="mt-1 flex w-32 items-center gap-gutter-sm text-gold-on-light">
-              <span className="h-px flex-1 bg-current" />
-              <Scissors className="size-4" />
-              <span className="h-px flex-1 bg-current" />
-            </span>
-          </div>
+          <SectionHeading eyebrow="Barbería" title="Servicios" tone="dark" align="center" id="servicios-t" />
           {barberia.length > 0 ? (
             <>
-              <p className="mx-auto mt-4 max-w-md text-center font-body text-body-lg text-light-muted">
+              <p className="mx-auto mt-4 max-w-md text-center font-body text-body-lg text-dark-muted">
                 Toca un servicio para reservarlo. Puedes sumar otros en el siguiente paso.
               </p>
-              <div className="mt-12">
+              <div className="mt-14">
                 <ServiceGallery services={barberia} assistant={assistant} />
               </div>
             </>
           ) : (
             <div className="mt-8 text-center">
-              <p className="mx-auto max-w-prose font-body text-body-lg text-light-muted">
+              <p className="mx-auto max-w-prose font-body text-body-lg text-dark-muted">
                 Estamos actualizando nuestra carta de servicios. Escríbenos y te contamos todo lo que tenemos para ti.
               </p>
               {contact.whatsapp && (
@@ -165,7 +157,7 @@ async function CatalogSections() {
                   href={whatsappLink(contact.whatsapp, assistant ? "Hola, tengo una consulta." : undefined)}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className={`${arrowBtn("light")} mt-6`}
+                  className={`${arrowBtn("dark")} mt-6`}
                 >
                   <ArrowLabel>Consúltanos por WhatsApp</ArrowLabel>
                 </a>
