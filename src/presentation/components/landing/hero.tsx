@@ -21,7 +21,7 @@ export function Hero({ media, actions, corners }: { media: ReactNode; actions: R
       className="relative isolate -mt-[var(--header-h)] flex min-h-[calc(100svh-var(--topbar-h)-var(--mobilebar-h))] flex-col items-center justify-center overflow-hidden bg-dark-canvas text-on-dark-canvas"
     >
       <div className="hero-bg absolute inset-0 -z-20">{media}</div>
-      <div aria-hidden className="absolute inset-0 -z-10 bg-gradient-to-b from-dark-canvas/55 via-dark-canvas/30 to-dark-canvas/70" />
+      <div aria-hidden className="pointer-events-none absolute inset-0 -z-10 bg-gradient-to-b from-dark-canvas/55 via-dark-canvas/30 to-dark-canvas/70" />
       <div className={`${container} relative z-10 flex flex-col items-center pt-[calc(var(--header-h)+32px)] pb-24 text-center`}>
         <p className="hero-fade text-xs uppercase tracking-[0.2em] text-gold" style={step(0)}>
           Estilo clásico · Trujillo
@@ -49,7 +49,7 @@ export function Hero({ media, actions, corners }: { media: ReactNode; actions: R
       {/* Del color de la franja de ventajas, que viene justo debajo. */}
       <a
         href="#servicios"
-        aria-label="Bajar a los servicios"
+        aria-label="Scroll: bajar a los servicios"
         className="absolute bottom-0 left-1/2 z-10 flex h-[72px] w-36 -translate-x-1/2 items-center justify-center rounded-t-full bg-dark-elevated pt-4 text-[10px] font-semibold uppercase tracking-[0.2em] text-on-dark-elevated focus-visible:outline-2 focus-visible:outline-offset-[-4px] focus-visible:outline-gold"
       >
         Scroll

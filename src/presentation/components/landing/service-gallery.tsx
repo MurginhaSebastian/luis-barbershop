@@ -54,7 +54,7 @@ export function ServiceGallery({ services, assistant }: { services: Service[]; a
                 assistant={assistant}
                 text={`Hola, quiero reservar un ${s.name}`}
                 webHref={`/reservar?servicios=${s.id}`}
-                className={`${arrowLink} mt-auto pt-4 text-gold focus-visible:outline-gold`}
+                className={`${arrowLink} mt-auto text-gold focus-visible:outline-gold`}
               >
                 Reservar<span className="sr-only"> este servicio: {s.name}, {formatPrice(s.priceCents)}</span>
                 <ArrowLinkIcon />

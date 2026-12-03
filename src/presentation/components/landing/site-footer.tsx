@@ -4,7 +4,7 @@ import Link from "next/link";
 import { BookLink } from "./book-link";
 import { container } from "./styles";
 
-const linkClass = "inline-flex min-h-11 items-center text-dark-muted transition-colors duration-150 hover:text-gold";
+const linkClass = "inline-flex min-h-11 min-w-11 items-center text-dark-muted transition-colors duration-150 hover:text-gold";
 const headClass = "text-xs font-semibold uppercase tracking-[0.2em] text-dark-muted";
 
 export function SiteFooter(props: {

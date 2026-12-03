@@ -6,6 +6,8 @@ import { bookUntilData, chooseBarber, chooseDay, chooseServices } from "./helper
 test.beforeEach(() => resetBookings());
 
 async function expectNoSeriousA11yIssues(page: Page, where: string) {
+  // La entrada animada del hero (opacidad) falsearía el contraste si axe mide a mitad de animación.
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity));
   const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
   const serious = violations
     .filter((v) => v.impact === "serious" || v.impact === "critical")

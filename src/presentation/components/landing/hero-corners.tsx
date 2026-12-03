@@ -1,7 +1,7 @@
 import { container } from "./styles";
 
 const link =
-  "inline-flex min-h-11 items-center text-[11px] font-semibold uppercase tracking-[0.12em] text-on-dark-canvas transition-colors duration-150 hover:text-gold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold";
+  "inline-flex min-h-11 min-w-11 items-center text-[11px] font-semibold uppercase tracking-[0.12em] text-on-dark-canvas transition-colors duration-150 hover:text-gold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold";
 
 /** Esquinas inferiores del hero (desde `sm`): dirección a la izquierda y redes a la derecha. Sin dirección, el WhatsApp de contacto. */
 export function HeroCorners({
