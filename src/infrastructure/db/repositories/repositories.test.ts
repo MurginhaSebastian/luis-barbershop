@@ -412,6 +412,19 @@ describe.skipIf(!baseUrl)("repositorios Drizzle (Postgres)", () => {
       expect((await services.findByIds([CORTE]))[0].imageUrl).toBeNull();
     });
 
+    test("editar un producto desde el panel no le borra la foto", async () => {
+      const products = new DrizzleProductRepository(db);
+      const [cera] = await products.findByIds([CERA]);
+      await products.save({ ...cera, imageUrl: "/imagenes/00000000-0000-4000-8000-000000000009.webp" });
+
+      await new ManageCatalogUseCase(deps).saveProduct({ id: CERA, name: "Cera", priceCents: 3000, active: true });
+      const [after] = await products.findByIds([CERA]);
+      expect(after).toMatchObject({ priceCents: 3000, imageUrl: "/imagenes/00000000-0000-4000-8000-000000000009.webp" });
+
+      await products.save({ ...after, imageUrl: null });
+      expect((await products.findByIds([CERA]))[0].imageUrl).toBeNull();
+    });
+
     test("un enlace peligroso no se guarda", async () => {
       await expect(site().saveContact({ mapsUrl: "javascript:alert(1)" })).rejects.toThrow(InvalidSettingsError);
       expect((await site().get()).contact).toEqual({});

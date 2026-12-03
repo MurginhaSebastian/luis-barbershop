@@ -22,6 +22,8 @@ export interface Product {
   name: string;
   priceCents: number;
   active: boolean;
+  /** Foto propia subida desde el panel; sin ella la tarjeta muestra un cuadro neutro. */
+  imageUrl?: string | null;
 }
 
 export interface Barber {

@@ -56,6 +56,7 @@ export const products = pgTable(
     name: text().notNull(),
     priceCents: integer("price_cents").notNull(),
     active: boolean().notNull().default(true),
+    imageUrl: text("image_url"),
   },
   (t) => [check("products_price_non_negative", sql`${t.priceCents} >= 0`)],
 );
