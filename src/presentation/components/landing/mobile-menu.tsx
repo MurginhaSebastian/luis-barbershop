@@ -30,7 +30,7 @@ export function MobileMenu({ links }: { links: { href: string; label: string }[]
 
   return (
     <details ref={menu} onToggle={(e) => setOpen(e.currentTarget.open)} className="xl:hidden">
-      <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-sm border border-dark-outline px-3 font-label text-label-lg text-on-dark-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold [&::-webkit-details-marker]:hidden">
+      <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-2 border border-dark-outline px-3 font-label text-label-lg text-on-dark-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold [&::-webkit-details-marker]:hidden">
         {open ? <X aria-hidden className="size-5" /> : <Menu aria-hidden className="size-5" />}
         {/* En pantallas muy estrechas solo se ve el icono; el nombre sigue para lectores de pantalla. */}
         <span className="max-[369px]:sr-only">Menú</span>

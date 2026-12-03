@@ -18,7 +18,7 @@ export function About({ image }: { image?: string }) {
   return (
     <section id="nosotros" aria-labelledby="nosotros-t" className="scroll-mt-6 bg-dark-canvas text-on-dark-canvas">
       <div className={`${pad} grid items-center gap-10 md:grid-cols-2 md:gap-16`}>
-        <Reveal className="relative aspect-[4/3] overflow-hidden rounded-md border border-dark-outline">
+        <Reveal className="relative aspect-[4/3] overflow-hidden border border-dark-outline">
           <Image src={image ?? "/images/sillon.jpg"} alt="La barbería por dentro" fill sizes="(min-width: 768px) 50vw, 100vw" className="object-cover" />
         </Reveal>
         <Reveal>
@@ -88,8 +88,8 @@ export function HowToBook({ assistant, address, mapsUrl }: { assistant?: string 
           <ol className="grid gap-gutter-md md:grid-cols-3">
             {list.map((step, i) => (
               <li key={step.title}>
-                <Reveal delay={i * 0.08} className="h-full rounded-md border border-light-outline bg-light-card p-gutter-lg text-on-light-card">
-                  <span aria-hidden className="grid size-8 place-items-center rounded-full bg-dark-canvas font-title text-title-md text-gold">
+                <Reveal delay={i * 0.08} className="h-full border border-light-outline bg-light-card p-gutter-lg text-on-light-card">
+                  <span aria-hidden className="grid size-8 place-items-center bg-dark-canvas font-title text-title-md text-gold">
                     {i + 1}
                   </span>
                   <h3 className="mt-4 font-title text-title-md">{step.title}</h3>
@@ -99,7 +99,7 @@ export function HowToBook({ assistant, address, mapsUrl }: { assistant?: string 
             ))}
           </ol>
           {address && (
-            <Reveal delay={0.24} className="flex flex-col justify-between gap-gutter-md rounded-md border border-light-outline bg-light-card p-gutter-lg text-on-light-card">
+            <Reveal delay={0.24} className="flex flex-col justify-between gap-gutter-md border border-light-outline bg-light-card p-gutter-lg text-on-light-card">
               <div id="ubicacion" className="flex scroll-mt-24 items-start gap-gutter-md">
                 <MapPin aria-hidden className="mt-1 size-6 shrink-0 text-gold-on-light" />
                 <div>
@@ -140,7 +140,7 @@ export function Products({ products, image }: { products: Product[]; image?: str
             ))}
           </ul>
         </Reveal>
-        <Reveal className="relative aspect-[4/3] overflow-hidden rounded-md border border-dark-outline">
+        <Reveal className="relative aspect-[4/3] overflow-hidden border border-dark-outline">
           <Image src={image ?? "/images/herramientas.jpg"} alt="Productos de la barbería" fill sizes="(min-width: 768px) 55vw, 100vw" className="object-cover" />
         </Reveal>
       </div>
@@ -164,7 +164,7 @@ export function Testimonials({ items }: { items: readonly Testimonial[] }) {
           {items.map((t) => (
             <li key={t.name}>
               <Reveal>
-                <figure className="rounded-md border border-dark-outline bg-dark-canvas p-gutter-lg">
+                <figure className="border border-dark-outline bg-dark-canvas p-gutter-lg">
                   <blockquote className="font-headline text-title-lg">“{t.quote}”</blockquote>
                   <figcaption className="mt-4 font-body text-body-md text-dark-muted">{t.name}</figcaption>
                 </figure>

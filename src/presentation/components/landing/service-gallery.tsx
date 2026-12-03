@@ -37,7 +37,7 @@ export function ServiceGallery({ services, assistant }: { services: Service[]; a
         return (
           <li key={s.id}>
             <Reveal delay={Math.min(i, 3) * 0.08} className="h-full">
-              <article className="flex h-full flex-col overflow-hidden rounded-md border border-light-outline bg-light-card text-on-light-card shadow-sm">
+              <article className="flex h-full flex-col overflow-hidden border border-light-outline bg-light-card text-on-light-card shadow-sm">
                 <div className="relative h-48 bg-dark-elevated">
                   <Image
                     src={s.imageUrl ?? photoFor(s)}
@@ -48,7 +48,7 @@ export function ServiceGallery({ services, assistant }: { services: Service[]; a
                   />
                 </div>
                 <div className="relative flex flex-1 flex-col items-center gap-gutter-xs px-gutter-md pt-8 pb-gutter-lg text-center">
-                  <span aria-hidden className="absolute -top-6 left-1/2 grid size-12 -translate-x-1/2 place-items-center rounded-full border-2 border-gold bg-dark-canvas text-gold">
+                  <span aria-hidden className="absolute -top-6 left-1/2 grid size-12 -translate-x-1/2 place-items-center border-2 border-gold bg-dark-canvas text-gold">
                     <Icon className="size-5" />
                   </span>
                   <h3 className="font-title text-title-lg">{s.name}</h3>
