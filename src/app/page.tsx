@@ -15,6 +15,7 @@ import { container } from "@/presentation/components/landing/styles";
 import { testimonials } from "@/presentation/content/testimonials";
 import { describeOpening } from "@/presentation/lib/hours";
 import { jsonLdHtml, shopJsonLd } from "@/presentation/lib/json-ld";
+import { mapsHref } from "@/presentation/lib/maps";
 import { whatsappLink } from "@/presentation/lib/whatsapp";
 import { SITE_URL } from "./site-url";
 import { getSiteSettings } from "./site-settings";
@@ -132,7 +133,7 @@ async function CatalogSections() {
         isOpen={opening?.open === true}
         showHours={sections.visit}
         address={contact.address}
-        mapsUrl={contact.mapsUrl}
+        mapsUrl={mapsHref(contact)}
         fromCents={services.length ? Math.min(...services.map((s) => s.priceCents)) : null}
       />
       <section id="servicios" aria-labelledby="servicios-t" className="scroll-mt-6 bg-dark-canvas text-on-dark-canvas">
@@ -173,7 +174,7 @@ async function CatalogSections() {
           whatsappHref={contact.whatsapp ? whatsappLink(contact.whatsapp, assistant ? "Hola, tengo una consulta." : undefined) : undefined}
         />
       )}
-      {sections.howToBook && <HowToBook assistant={assistant} address={contact.address} mapsUrl={contact.mapsUrl} />}
+      {sections.howToBook && <HowToBook assistant={assistant} address={contact.address} mapsUrl={mapsHref(contact)} />}
       {sections.about && <About image={images.about} />}
       {sections.whyUs && <WhyUs />}
       {sections.products && <Products products={products} image={images.products} />}

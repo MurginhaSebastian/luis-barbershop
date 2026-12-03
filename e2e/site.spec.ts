@@ -188,6 +188,21 @@ test.describe("portada", () => {
     }
   });
 
+  test("con solo la dirección, Cómo llegar y Ver en el mapa buscan en Google Maps", async ({ page }) => {
+    await withE2eDatabase((db) =>
+      db.query("INSERT INTO site_settings (id, data) VALUES (1, $1)", [{ contact: { address: "Av. Prueba 123, Lima" } }]),
+    );
+    try {
+      await page.goto("/");
+      const search = "https://www.google.com/maps/search/?api=1&query=Av.%20Prueba%20123%2C%20Lima";
+      const facts = page.getByRole("region", { name: "Datos de la barbería" });
+      await expect(facts.getByRole("link", { name: "Cómo llegar" })).toHaveAttribute("href", search);
+      await expect(page.locator("#como-reservar").getByRole("link", { name: /Ver en el mapa/ })).toHaveAttribute("href", search);
+    } finally {
+      await withE2eDatabase((db) => db.query("DELETE FROM site_settings"));
+    }
+  });
+
   test("un cierre de toda la barbería se anuncia como cerrado", async ({ page }) => {
     await withE2eDatabase((db) =>
       db.query("INSERT INTO schedule_blocks (barber_id, starts_at, ends_at, reason) VALUES (NULL, now() - interval '1 hour', now() + interval '3 days', 'Feriado')"),

@@ -17,6 +17,7 @@ import { SiteHeader } from "@/presentation/components/landing/site-header";
 import { SiteFooter } from "@/presentation/components/landing/site-footer";
 import { container } from "@/presentation/components/landing/styles";
 import { WhatsappButton } from "@/presentation/components/landing/whatsapp-button";
+import { mapsHref } from "@/presentation/lib/maps";
 import { cn } from "@/presentation/lib/utils";
 import { whatsappLink } from "@/presentation/lib/whatsapp";
 import { getSiteSettings } from "./site-settings";
@@ -126,7 +127,7 @@ async function Footer() {
         whatsappHref={whatsappHref}
         assistant={assistant}
         address={contact.address}
-        mapsUrl={contact.mapsUrl}
+        mapsUrl={mapsHref(contact)}
         complaintsUrl={contact.complaintsUrl}
         socials={[
           { label: "Instagram", href: contact.instagramUrl },
