@@ -38,7 +38,8 @@ export async function uploadImageAction(_prev: AdminState, form: FormData): Prom
   return runAdmin(async () => {
     const site = getUseCases().manageSite;
     if (target.kind === "slot") await site.setImage(target.slot, bytes);
-    else await site.setServiceImage(target.serviceId, bytes);
+    else if (target.kind === "service") await site.setServiceImage(target.serviceId, bytes);
+    else await site.setProductImage(target.productId, bytes);
     return { ok: "Foto actualizada. Ya se ve en la web." };
   });
 }
@@ -50,7 +51,11 @@ export async function removeImageAction(_prev: AdminState, form: FormData): Prom
   return runAdmin(async () => {
     const site = getUseCases().manageSite;
     if (target.kind === "slot") await site.removeImage(target.slot);
-    else await site.removeServiceImage(target.serviceId);
+    else if (target.kind === "service") await site.removeServiceImage(target.serviceId);
+    else {
+      await site.removeProductImage(target.productId);
+      return { ok: "Quitamos la foto." };
+    }
     return { ok: "Vuelve a verse la foto de ejemplo." };
   });
 }

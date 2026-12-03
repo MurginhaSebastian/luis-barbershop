@@ -28,13 +28,15 @@ export function parseSectionsForm(form: FormData): SiteSettings["sections"] {
   return Object.fromEntries(SITE_SECTIONS.map((s) => [s, form.get(s) === "on"])) as SiteSettings["sections"];
 }
 
-export type ImageTarget = { kind: "slot"; slot: ImageSlot } | { kind: "service"; serviceId: string };
+export type ImageTarget = { kind: "slot"; slot: ImageSlot } | { kind: "service"; serviceId: string } | { kind: "product"; productId: string };
 
-/** "hero" (un hueco de la portada) o "service:<uuid>" (la foto de un servicio). */
+/** "hero" (un hueco de la portada) "service:<uuid>" (la foto de un servicio) o "product:<uuid>". */
 export function parseImageTarget(value: FormDataEntryValue | null): ImageTarget | null {
   if (typeof value !== "string") return null;
   const slot = z.enum(IMAGE_SLOTS).safeParse(value);
   if (slot.success) return { kind: "slot", slot: slot.data };
   const service = z.uuid().safeParse(value.replace(/^service:/, ""));
-  return value.startsWith("service:") && service.success ? { kind: "service", serviceId: service.data } : null;
+  if (value.startsWith("service:") && service.success) return { kind: "service", serviceId: service.data };
+  const product = z.uuid().safeParse(value.replace(/^product:/, ""));
+  return value.startsWith("product:") && product.success ? { kind: "product", productId: product.data } : null;
 }

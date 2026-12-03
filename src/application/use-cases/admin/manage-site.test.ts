@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import type { Service } from "@/core/entities/catalog";
+import type { Product, Service } from "@/core/entities/catalog";
 import { DEFAULT_SITE_SETTINGS, type SiteSettings } from "@/core/entities/site";
 import { InvalidImageError, NotFoundError } from "@/core/errors/domain-errors";
 import { ManageSiteUseCase } from "./manage-site";
@@ -10,6 +10,7 @@ const WEBP = new Uint8Array([0x52, 0x49, 0x46, 0x46]);
 function makeDeps() {
   let settings: SiteSettings = structuredClone(DEFAULT_SITE_SETTINGS);
   const services: Service[] = [{ id: "s1", name: "Corte", durationMinutes: 30, priceCents: 3000, active: true, imageUrl: null }];
+  const products: Product[] = [{ id: "p1", name: "Cera", priceCents: 2500, active: true, imageUrl: null }];
   const stored = new Set<string>();
   const images = {
     save: vi.fn(async (name: string) => {
@@ -22,6 +23,7 @@ function makeDeps() {
     stored,
     images,
     services,
+    products,
     current: () => settings,
     deps: {
       siteSettings: {
@@ -33,6 +35,12 @@ function makeDeps() {
         findAllActive: async () => services,
         findAll: async () => services,
         save: async (s: Service) => void services.splice(0, 1, s),
+      },
+      products: {
+        findByIds: async (ids: readonly string[]) => products.filter((p) => ids.includes(p.id)),
+        findAllActive: async () => products,
+        findAll: async () => products,
+        save: async (p: Product) => void products.splice(0, 1, p),
       },
       images,
       imageOptimizer: { toWebp: vi.fn(async () => WEBP) },
@@ -122,6 +130,30 @@ describe("foto de cada servicio", () => {
 
   test("un servicio que no existe se avisa sin guardar la foto", async () => {
     await expect(site.setServiceImage("nada", JPEG)).rejects.toThrow(NotFoundError);
+    expect(t.images.save).not.toHaveBeenCalled();
+  });
+});
+
+describe("foto de cada producto", () => {
+  test("se guarda en el producto y reemplazarla borra la anterior", async () => {
+    await site.setProductImage("p1", JPEG);
+    const first = t.products[0].imageUrl as string;
+    expect(first).toMatch(/^\/imagenes\//);
+    await site.setProductImage("p1", JPEG);
+    expect(t.stored.has(first)).toBe(false);
+    expect(t.products[0]).toMatchObject({ name: "Cera", priceCents: 2500 });
+  });
+
+  test("quitarla deja el producto sin foto y borra el archivo", async () => {
+    await site.setProductImage("p1", JPEG);
+    await site.removeProductImage("p1");
+    expect(t.products[0].imageUrl).toBeNull();
+    expect(t.stored.size).toBe(0);
+  });
+
+  test("un producto que no existe se avisa sin guardar la foto", async () => {
+    await expect(site.setProductImage("nada", JPEG)).rejects.toThrow(NotFoundError);
+    await expect(site.removeProductImage("nada")).rejects.toThrow(NotFoundError);
     expect(t.images.save).not.toHaveBeenCalled();
   });
 });

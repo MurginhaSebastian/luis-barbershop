@@ -10,8 +10,10 @@ const mocks = vi.hoisted(() => ({
   saveSections: vi.fn(),
   setImage: vi.fn(),
   setServiceImage: vi.fn(),
+  setProductImage: vi.fn(),
   removeImage: vi.fn(),
   removeServiceImage: vi.fn(),
+  removeProductImage: vi.fn(),
 }));
 
 vi.mock("next/cache", () => ({ refresh: mocks.refresh }));
@@ -25,6 +27,8 @@ vi.mock("@/infrastructure/container", () => ({
       setServiceImage: mocks.setServiceImage,
       removeImage: mocks.removeImage,
       removeServiceImage: mocks.removeServiceImage,
+      setProductImage: mocks.setProductImage,
+      removeProductImage: mocks.removeProductImage,
     },
   }),
 }));
@@ -108,7 +112,8 @@ function upload(target: string, file?: File) {
 test("parseImageTarget acepta huecos y servicios, y nada más", () => {
   expect(parseImageTarget("hero")).toEqual({ kind: "slot", slot: "hero" });
   expect(parseImageTarget(`service:${SERVICE}`)).toEqual({ kind: "service", serviceId: SERVICE });
-  for (const bad of ["fondo", "service:1 OR 1=1", SERVICE, "service:", null]) expect(parseImageTarget(bad)).toBeNull();
+  expect(parseImageTarget(`product:${SERVICE}`)).toEqual({ kind: "product", productId: SERVICE });
+  for (const bad of ["fondo", "service:1 OR 1=1", SERVICE, "service:", "product:", "product:1 OR 1=1", null]) expect(parseImageTarget(bad)).toBeNull();
 });
 
 describe("fotos", () => {
@@ -116,7 +121,7 @@ describe("fotos", () => {
     mocks.requirePanelSession.mockRejectedValue(new Error("REDIRECT /panel/entrar"));
     await expect(uploadImageAction({}, upload("hero", new File([JPEG], "a.jpg")))).rejects.toThrow("REDIRECT");
     await expect(removeImageAction({}, upload("hero"))).rejects.toThrow("REDIRECT");
-    for (const fn of [mocks.setImage, mocks.setServiceImage, mocks.removeImage, mocks.removeServiceImage]) {
+    for (const fn of [mocks.setImage, mocks.setServiceImage, mocks.setProductImage, mocks.removeImage, mocks.removeServiceImage, mocks.removeProductImage]) {
       expect(fn).not.toHaveBeenCalled();
     }
   });
@@ -126,6 +131,8 @@ describe("fotos", () => {
     expect(mocks.setImage).toHaveBeenCalledWith("hero", JPEG);
     await uploadImageAction({}, upload(`service:${SERVICE}`, new File([JPEG], "a.jpg")));
     expect(mocks.setServiceImage).toHaveBeenCalledWith(SERVICE, JPEG);
+    await uploadImageAction({}, upload(`product:${SERVICE}`, new File([JPEG], "a.jpg")));
+    expect(mocks.setProductImage).toHaveBeenCalledWith(SERVICE, JPEG);
   });
 
   test("sin archivo, con uno enorme o con destino inventado no llama al caso de uso", async () => {
@@ -139,5 +146,7 @@ describe("fotos", () => {
   test("quitar vuelve a la de ejemplo", async () => {
     expect(await removeImageAction({}, upload(`service:${SERVICE}`))).toEqual({ ok: "Vuelve a verse la foto de ejemplo." });
     expect(mocks.removeServiceImage).toHaveBeenCalledWith(SERVICE);
+    expect(await removeImageAction({}, upload(`product:${SERVICE}`))).toEqual({ ok: "Quitamos la foto." });
+    expect(mocks.removeProductImage).toHaveBeenCalledWith(SERVICE);
   });
 });

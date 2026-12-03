@@ -1,4 +1,5 @@
 import type { IImageOptimizer, IImageStorage } from "@/application/ports/images";
+import type { IProductRepository } from "@/application/ports/repositories/product-repository";
 import type { IServiceRepository } from "@/application/ports/repositories/service-repository";
 import type { ISiteSettingsRepository } from "@/application/ports/repositories/site-settings-repository";
 import { assertValidImage } from "@/core/entities/image";
@@ -8,6 +9,7 @@ import { InvalidImageError, NotFoundError } from "@/core/errors/domain-errors";
 export interface ManageSiteDeps {
   siteSettings: ISiteSettingsRepository;
   services: IServiceRepository;
+  products: IProductRepository;
   /** null: este servidor no tiene dónde guardar fotos (producción sin Supabase). */
   images: IImageStorage | null;
   imageOptimizer: IImageOptimizer;
@@ -64,6 +66,25 @@ export class ManageSiteUseCase {
     const service = await this.findService(serviceId);
     await this.deps.services.save({ ...service, imageUrl: null });
     await this.discard(service.imageUrl);
+  }
+
+  async setProductImage(productId: string, bytes: Uint8Array): Promise<void> {
+    const product = await this.findProduct(productId);
+    const url = await this.store(bytes);
+    await this.deps.products.save({ ...product, imageUrl: url });
+    await this.discard(product.imageUrl);
+  }
+
+  async removeProductImage(productId: string): Promise<void> {
+    const product = await this.findProduct(productId);
+    await this.deps.products.save({ ...product, imageUrl: null });
+    await this.discard(product.imageUrl);
+  }
+
+  private async findProduct(id: string) {
+    const [product] = await this.deps.products.findByIds([id]);
+    if (!product) throw new NotFoundError("El producto");
+    return product;
   }
 
   private async findService(id: string) {

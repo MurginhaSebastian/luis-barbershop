@@ -8,13 +8,14 @@ import { FormStatus, panelGold } from "./form-status";
 const MAX_BYTES = 5 * 1024 * 1024;
 
 export interface PhotoSlot {
-  /** "hero" o "service:<id>": qué foto cambia. */
+  /** "hero", "service:<id>" o "product:<id>": qué foto cambia. */
   target: string;
   label: string;
   /** Dónde se ve esa foto, si no es evidente. */
   hint?: string;
   current?: string | null;
-  fallback: string;
+  /** Foto de ejemplo; sin ella (productos) la casilla muestra "Sin foto". */
+  fallback?: string;
 }
 
 /** Una foto de la web: la actual (o la de ejemplo), subir otra y volver a la de ejemplo. */
@@ -22,6 +23,7 @@ function PhotoForm({ slot, upload, remove }: { slot: PhotoSlot; upload: AdminAct
   const [state, uploadAction, uploading] = useActionState<AdminState, FormData>(upload, {});
   const [removeState, removeAction, removing] = useActionState<AdminState, FormData>(remove, {});
   const [tooBig, setTooBig] = useState(false);
+  const src = slot.current ?? slot.fallback;
   const id = `foto-${slot.target.replace(":", "-")}`;
 
   return (
@@ -29,14 +31,18 @@ function PhotoForm({ slot, upload, remove }: { slot: PhotoSlot; upload: AdminAct
       <h3 className="text-base font-semibold wrap-anywhere">{slot.label}</h3>
       {slot.hint && <p className="text-sm text-light-muted">{slot.hint}</p>}
       <div className="relative aspect-video overflow-hidden rounded-sm ring-1 ring-light-outline">
-        <Image
-          src={slot.current ?? slot.fallback}
-          alt={`Foto actual: ${slot.label}`}
-          fill
-          sizes="(min-width: 1024px) 30vw, (min-width: 768px) 40vw, 90vw"
-          className="object-cover"
-        />
-        {!slot.current && (
+        {src ? (
+          <Image
+            src={src}
+            alt={`Foto actual: ${slot.label}`}
+            fill
+            sizes="(min-width: 1024px) 30vw, (min-width: 768px) 40vw, 90vw"
+            className="object-cover"
+          />
+        ) : (
+          <span className="flex size-full items-center justify-center bg-light-canvas text-sm text-light-muted">Sin foto</span>
+        )}
+        {!slot.current && slot.fallback && (
           <span className="absolute top-2 left-2 rounded-full bg-dark-canvas px-3 py-1 text-xs font-semibold text-gold">Foto de ejemplo</span>
         )}
       </div>
@@ -87,7 +93,7 @@ function PhotoForm({ slot, upload, remove }: { slot: PhotoSlot; upload: AdminAct
             disabled={removing}
             className="inline-flex min-h-10 cursor-pointer items-center rounded-sm border border-light-outline bg-light-canvas px-4 text-sm font-semibold transition-colors duration-150 hover:border-gold-on-light focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold-on-light disabled:cursor-wait disabled:opacity-50 motion-reduce:transition-none"
           >
-            Volver a la foto de ejemplo
+            {slot.fallback ? "Volver a la foto de ejemplo" : "Quitar foto"}
           </button>
         </form>
       )}

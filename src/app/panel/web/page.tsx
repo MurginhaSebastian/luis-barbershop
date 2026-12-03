@@ -28,7 +28,7 @@ export default function WebPage() {
 async function SiteSettingsEditor() {
   await requirePanelSession();
   const { manageSite, manageCatalog } = getUseCases();
-  const [settings, services] = await Promise.all([manageSite.get(), manageCatalog.listServices()]);
+  const [settings, services, products] = await Promise.all([manageSite.get(), manageCatalog.listServices(), manageCatalog.listProducts()]);
   const { images } = settings;
   const slots = [
     {
@@ -42,6 +42,7 @@ async function SiteSettingsEditor() {
     { target: "products", label: "Productos", current: images.products, fallback: "/images/herramientas.jpg" },
     { target: "closing", label: "Cierre de la portada", current: images.closing, fallback: "/images/tijeras.jpg" },
     ...services.map((s) => ({ target: `service:${s.id}`, label: `Servicio: ${s.name}`, current: s.imageUrl, fallback: photoFor(s) })),
+    ...products.map((p) => ({ target: `product:${p.id}`, label: `Producto: ${p.name}`, current: p.imageUrl })),
   ];
   return (
     <div className="mt-4 space-y-6">

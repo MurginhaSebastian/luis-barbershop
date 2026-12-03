@@ -381,6 +381,7 @@ describe.skipIf(!baseUrl)("repositorios Drizzle (Postgres)", () => {
       new ManageSiteUseCase({
         siteSettings: new DrizzleSiteSettingsRepository(db),
         services: new ServiceRepo(db),
+        products: new DrizzleProductRepository(db),
         images: null,
         imageOptimizer: { toWebp: async (b) => b },
       });
