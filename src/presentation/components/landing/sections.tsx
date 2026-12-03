@@ -7,7 +7,7 @@ import { WeeklyHours } from "@/presentation/components/shop/weekly-hours";
 import { formatPrice } from "@/presentation/lib/format";
 import { ArrowLabel, arrowBtn } from "./arrow-button";
 import { BookLink } from "./book-link";
-import { Magnetic, Reveal } from "./reveal";
+import { Magnetic, Parallax, Reveal } from "./reveal";
 import { SectionHeading } from "./section-heading";
 import { container } from "./styles";
 
@@ -17,11 +17,17 @@ const pad = `${container} py-section-sm lg:py-section-lg`;
 export function About({ image }: { image?: string }) {
   return (
     <section id="nosotros" aria-labelledby="nosotros-t" className="scroll-mt-6 bg-dark-canvas text-on-dark-canvas">
-      <div className={`${pad} grid items-center gap-10 md:grid-cols-2 md:gap-16`}>
-        <Reveal className="relative aspect-[4/3] overflow-hidden border border-dark-outline">
-          <Image src={image ?? "/images/sillon.jpg"} alt="La barbería por dentro" fill sizes="(min-width: 768px) 50vw, 100vw" className="object-cover" />
+      <div className={`${pad} grid items-center gap-12 lg:grid-cols-12 lg:gap-8`}>
+        <Reveal className="relative lg:col-span-5">
+          {/* Marco quieto, desplazado detrás de la foto; la foto se mueve dentro de su caja (parallax). */}
+          <div aria-hidden className="absolute inset-0 translate-x-3 translate-y-3 border border-gold lg:translate-x-6 lg:translate-y-6" />
+          <div className="relative aspect-[4/5] overflow-hidden bg-dark-elevated">
+            <Parallax factor={1} className="absolute inset-x-0 top-0 h-[125%]">
+              <Image src={image ?? "/images/sillon.jpg"} alt="La barbería por dentro" fill sizes="(min-width: 1024px) 40vw, 100vw" className="object-cover" />
+            </Parallax>
+          </div>
         </Reveal>
-        <Reveal>
+        <Reveal className="lg:col-span-6 lg:col-start-7">
           <SectionHeading eyebrow="Nosotros" title="Oficio de barbería, sin apuro" tone="dark" id="nosotros-t" />
           <p className="mt-6 max-w-prose font-body text-body-lg text-dark-muted">
             En {SHOP_NAME} cortamos como se aprende en la barbería: escuchando lo que quieres, con tijera,
