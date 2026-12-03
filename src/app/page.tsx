@@ -10,7 +10,8 @@ import { About, ClosingCta, HowToBook, Products, Testimonials, VisitUs, WhyUs } 
 import { ServiceGallery } from "@/presentation/components/landing/service-gallery";
 import { ShopFacts } from "@/presentation/components/landing/shop-facts";
 import { ArrowLabel, arrowBtn } from "@/presentation/components/landing/arrow-button";
-import { container, eyebrowLight, h2Light } from "@/presentation/components/landing/styles";
+import { SectionHeading } from "@/presentation/components/landing/section-heading";
+import { container } from "@/presentation/components/landing/styles";
 import { testimonials } from "@/presentation/content/testimonials";
 import { describeOpening } from "@/presentation/lib/hours";
 import { jsonLdHtml, shopJsonLd } from "@/presentation/lib/json-ld";
@@ -96,11 +97,8 @@ async function CatalogSections() {
       />
       <section id="servicios" aria-labelledby="servicios-t" className="scroll-mt-6 bg-light-canvas text-on-light-canvas">
         <div className={`${container} py-section-sm lg:py-section-lg`}>
-          <div className="mx-auto flex max-w-xl flex-col items-center gap-gutter-xs text-center">
-            <p className={eyebrowLight}>Barbería</p>
-            <h2 id="servicios-t" className={h2Light}>
-              Servicios
-            </h2>
+          <div className="mx-auto flex max-w-xl flex-col items-center gap-gutter-xs">
+            <SectionHeading eyebrow="Barbería" title="Servicios" tone="light" align="center" id="servicios-t" />
             <span aria-hidden className="mt-1 flex w-32 items-center gap-gutter-sm text-gold-on-light">
               <span className="h-px flex-1 bg-current" />
               <Scissors className="size-4" />

@@ -8,7 +8,8 @@ import { formatPrice } from "@/presentation/lib/format";
 import { ArrowLabel, arrowBtn } from "./arrow-button";
 import { BookLink } from "./book-link";
 import { Reveal } from "./reveal";
-import { container, eyebrowDark, eyebrowLight, h2Light } from "./styles";
+import { SectionHeading } from "./section-heading";
+import { container } from "./styles";
 
 const pad = `${container} py-section-sm lg:py-section-lg`;
 
@@ -21,10 +22,7 @@ export function About({ image }: { image?: string }) {
           <Image src={image ?? "/images/sillon.jpg"} alt="La barbería por dentro" fill sizes="(min-width: 768px) 50vw, 100vw" className="object-cover" />
         </Reveal>
         <Reveal>
-          <p className={eyebrowDark}>Nosotros</p>
-          <h2 id="nosotros-t" className={`${h2Light} mt-2`}>
-            Oficio de barbería, sin apuro
-          </h2>
+          <SectionHeading eyebrow="Nosotros" title="Oficio de barbería, sin apuro" tone="dark" id="nosotros-t" />
           <p className="mt-6 max-w-prose font-body text-body-lg text-dark-muted">
             En {SHOP_NAME} cortamos como se aprende en la barbería: escuchando lo que quieres, con tijera,
             máquina y navaja, y tomándonos el tiempo que pide cada corte.
@@ -50,9 +48,7 @@ export function WhyUs() {
     <section aria-labelledby="porque-t" className="border-y border-light-outline bg-light-canvas text-on-light-canvas">
       <div className={pad}>
         <Reveal>
-          <h2 id="porque-t" className="font-headline text-headline-lg-mobile md:text-headline-lg">
-            Por qué venir
-          </h2>
+          <SectionHeading title="Por qué venir" tone="light" id="porque-t" />
         </Reveal>
         <dl className="mt-10 grid gap-gutter-xl sm:grid-cols-2 lg:grid-cols-4">
           {reasons.map((r, i) => (
@@ -86,9 +82,7 @@ export function HowToBook({ assistant, address, mapsUrl }: { assistant?: string 
     <section id="como-reservar" aria-labelledby="como-t" className="scroll-mt-6 bg-light-canvas text-on-light-canvas">
       <div className={pad}>
         <Reveal>
-          <h2 id="como-t" className="font-headline text-headline-lg-mobile md:text-headline-lg">
-            Cómo reservar
-          </h2>
+          <SectionHeading title="Cómo reservar" tone="light" id="como-t" />
         </Reveal>
         <div className={`mt-8 grid gap-gutter-lg ${address ? "lg:grid-cols-[3fr_2fr]" : ""}`}>
           <ol className="grid gap-gutter-md md:grid-cols-3">
@@ -132,10 +126,7 @@ export function Products({ products, image }: { products: Product[]; image?: str
     <section id="productos" aria-labelledby="productos-t" className="scroll-mt-6 bg-dark-canvas text-on-dark-canvas">
       <div className={`${pad} grid items-center gap-10 md:grid-cols-[1fr_1.1fr] md:gap-16`}>
         <Reveal>
-          <p className={eyebrowDark}>Productos</p>
-          <h2 id="productos-t" className={`${h2Light} mt-2`}>
-            Para llevar a casa
-          </h2>
+          <SectionHeading eyebrow="Productos" title="Para llevar a casa" tone="dark" id="productos-t" />
           <p className="mt-4 max-w-md font-body text-body-lg text-dark-muted">
             Lo añades al reservar, te lo tenemos listo y lo pagas en tu cita.
           </p>
@@ -168,9 +159,7 @@ export function Testimonials({ items }: { items: readonly Testimonial[] }) {
   return (
     <section aria-labelledby="opiniones-t" className="border-y border-dark-outline bg-dark-elevated text-on-dark-elevated">
       <div className={pad}>
-        <h2 id="opiniones-t" className={h2Light}>
-          Lo que dicen
-        </h2>
+        <SectionHeading title="Lo que dicen" tone="dark" id="opiniones-t" />
         <ul className="mt-10 grid gap-gutter-xl md:grid-cols-3">
           {items.map((t) => (
             <li key={t.name}>
@@ -193,10 +182,7 @@ export function VisitUs({ weeklyHours }: { weeklyHours: BusinessHours[][] }) {
     <section id="horario" aria-labelledby="horario-t" className="scroll-mt-6 border-t border-light-outline bg-light-canvas text-on-light-canvas">
       <div className={pad}>
         <Reveal>
-          <p className={eyebrowLight}>Visítanos</p>
-          <h2 id="horario-t" className="mt-2 font-headline text-headline-lg-mobile md:text-headline-lg">
-            Horario
-          </h2>
+          <SectionHeading eyebrow="Visítanos" title="Horario" tone="light" id="horario-t" />
           <div className="mt-8">
             <WeeklyHours weeklyHours={weeklyHours} light />
           </div>

@@ -11,5 +11,3 @@ const btn =
 /** Botón de "Para ellas": #8E4B52 con texto blanco. */
 export const spaBtn = `${btn} bg-spa-primary text-on-spa-primary hover:bg-on-spa-surface focus-visible:outline-spa-primary`;
 export const eyebrowDark = "font-eyebrow text-eyebrow uppercase text-gold";
-export const eyebrowLight = "font-eyebrow text-eyebrow uppercase text-gold-on-light";
-export const h2Light = "font-headline text-headline-lg-mobile md:text-headline-lg";
