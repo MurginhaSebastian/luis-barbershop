@@ -40,7 +40,7 @@ export function PanelShell({ logout, children }: { logout: () => Promise<void>; 
         <div className="flex items-center gap-gutter-sm px-4 py-3 lg:border-b lg:border-dark-outline lg:py-5">
           <Image src="/images/logo-sello.webp" alt="" width={36} height={36} sizes="36px" className="size-9 shrink-0 rounded-sm" />
           <p className="flex min-w-0 flex-col leading-tight">
-            <span className="truncate font-headline text-title-md">{SHOP_NAME}</span>
+            <span className="truncate font-headline text-title-md lg:whitespace-normal">{SHOP_NAME}</span>
             <span className="font-eyebrow text-label-sm text-gold uppercase">Panel</span>
           </p>
         </div>
