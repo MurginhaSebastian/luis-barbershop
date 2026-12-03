@@ -3,7 +3,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { getAssistantWhatsApp, getUseCases } from "@/infrastructure/container";
 import { BookLink } from "@/presentation/components/landing/book-link";
-import { Hero } from "@/presentation/components/landing/hero";
+import { Hero, HeroActions, HeroMedia, HeroPerks } from "@/presentation/components/landing/hero";
 import { ScrollToHash } from "@/presentation/components/landing/scroll-to-hash";
 import { ParaEllas } from "@/presentation/components/landing/para-ellas";
 import { About, ClosingCta, HowToBook, Products, Testimonials, VisitUs, WhyUs } from "@/presentation/components/landing/sections";
@@ -23,8 +23,20 @@ export default function Home() {
   return (
     <main className="landing">
       {/* El armazón estático ya trae la portada; al llegar los ajustes se añade el botón de WhatsApp. */}
-      <Suspense fallback={<Hero />}>
-        <HeroWithSettings />
+      <Hero
+        media={
+          <Suspense fallback={<HeroMedia />}>
+            <HeroMediaWithSettings />
+          </Suspense>
+        }
+        actions={
+          <Suspense fallback={<HeroActions />}>
+            <HeroActionsWithSettings />
+          </Suspense>
+        }
+      />
+      <Suspense fallback={<HeroPerks />}>
+        <HeroPerksWithSettings />
       </Suspense>
 
       <Suspense fallback={<p className={`${container} min-h-[40rem] bg-light-canvas py-20 text-light-muted`}>Cargando servicios…</p>}>
@@ -57,16 +69,24 @@ async function MobileBookBar() {
   );
 }
 
-async function HeroWithSettings() {
+async function HeroMediaWithSettings() {
   const { images } = await getSiteSettings();
-  // Se lee tras esperar los ajustes (dentro de Suspense, en la petición); si la portada pasara a estática, quedaría fijado en el build.
+  return <HeroMedia image={images.hero} />;
+}
+
+// El asistente se lee tras esperar los ajustes (dentro de Suspense, en la petición); si la portada pasara a estática, quedaría fijado en el build.
+async function heroAssistantHref() {
+  await getSiteSettings();
   const assistant = getAssistantWhatsApp();
-  return (
-    <Hero
-      assistantHref={assistant ? whatsappLink(assistant, "Hola, quiero reservar una cita") : undefined}
-      image={images.hero}
-    />
-  );
+  return assistant ? whatsappLink(assistant, "Hola, quiero reservar una cita") : undefined;
+}
+
+async function HeroActionsWithSettings() {
+  return <HeroActions assistantHref={await heroAssistantHref()} />;
+}
+
+async function HeroPerksWithSettings() {
+  return <HeroPerks assistantHref={await heroAssistantHref()} />;
 }
 
 async function ClosingWithSettings() {

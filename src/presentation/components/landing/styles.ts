@@ -10,4 +10,3 @@ const btn =
   "inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-sm px-6 font-label text-label-lg transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-4";
 /** Botón de "Para ellas": #8E4B52 con texto blanco. */
 export const spaBtn = `${btn} bg-spa-primary text-on-spa-primary hover:bg-on-spa-surface focus-visible:outline-spa-primary`;
-export const eyebrowDark = "font-eyebrow text-eyebrow uppercase text-gold";
