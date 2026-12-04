@@ -27,6 +27,8 @@ export interface AssistantDeps {
   now: () => Date;
   /** Número del bot, para saber si comparte chat con Luis. */
   botNumber?: string | null;
+  /** URL pública de la web, para enlazar a `#servicios` en vez de listar el catálogo. */
+  siteUrl?: string;
 }
 
 let warned = false;

@@ -323,15 +323,15 @@ si `npm run lint` se queja de un import entre capas, se corrige el diseño, no l
   siguiente día abierto. Si el servicio existe en las dos áreas o no está claro, pregunta exacto "¿Te estás
   refiriendo al área de Barbería o al área de Spa y estilista?"; si solo existe en una, no pregunta. Sinónimos
   (desvanecido es fade, uñas es manicure o pedicure). Un estilo fuera de la lista: no inventa, invita a venir con una
-  foto, ofrece uno de la lista y recuerda que solo agenda. Las palabras de confianza ("vecino", "jefe", "causa") son
+  foto, recuerda que solo agenda y enlaza a `<SITE_URL>/#servicios` sin listar ni dar precios. Las palabras de confianza ("vecino", "jefe", "causa") son
   trato cordial, sin preferencia de barbero. Regla 6: preguntar por Luis o el dueño ("¿va a estar?", "¿me va a
   cortar?") no es pedir una persona: con cita dice con quién es, sin cita consulta sus horas.
 - Tono: `contextBlock(now, customerName?)` añade `CLIENTE: <nombre>` (de `customers.findByPhone`, sin relleno ni más de 40
   caracteres) en el CONTEXTO, nunca en `systemPrompt` (la caché de Groq). Regla 3: antes de reservar, UNA pregunta con
   servicio, día, hora, barbero y nombre ("¿a nombre de X?" si hay CLIENTE), sin repetir lo ya dicho. Regla 13: trato de
-  recepcionista, un emoji como máximo, horas con duración y precio, y sin servicio nombra 2 o 3 con precio. `reservar_cita`
+  recepcionista breve (1-2 frases, sin viñetas), un emoji como máximo, sin listar catálogo ni dar precio o duración salvo que lo pregunten (si preguntan qué servicios hay, enlaza a `<SITE_URL>/#servicios`), y sin servicio pregunta solo "¿Qué servicio te vas a hacer?". `reservar_cita`
   devuelve además `customerName`, `durationMinutes` y `price`; `afterMutation` arma el texto cálido ("¡Listo, Pedro! Tu
-  cita de Fade con Luis para el … quedó separada (45 min, S/ 35)… ¿Te ayudo con algo más?") sin mandar a escribir a Luis.
+  cita de Fade con Luis para el … quedó separada (S/ 35). Te escribiré 35 minutos antes.") sin mandar a escribir a Luis.
   El aviso "no puedo responderte" tampoco lo menciona en un chat compartido.
 - Contexto: `assistant_messages` (migración 0010), los últimos 6 turnos de las 2 últimas horas por celular, ordenados
   por secuencia, no por hora. Al escribir se borra lo de más de 24 h de cualquier celular: ese historial más largo

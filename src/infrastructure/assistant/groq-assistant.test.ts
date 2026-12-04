@@ -22,7 +22,12 @@ test("el prompt habla de tú tras reservar y limita las sugerencias de un estilo
   const prompt = systemPrompt("51900000000");
   expect(prompt).toContain("te escribiremos por WhatsApp para que confirmes");
   expect(prompt).not.toContain("le escribiremos");
-  expect(prompt).toContain("ofrece 2 o 3 servicios del CATÁLOGO del área que corresponde (un corte: Barbería)");
+  expect(prompt).toContain("pregunta si quiere reservar un corte del CATÁLOGO, sin listar servicios ni dar precios");
+  const withUrl = systemPrompt("51900000000", "", "", null, undefined, "https://dluissbarbershop.com/");
+  expect(withUrl).toContain("https://dluissbarbershop.com/#servicios");
+  expect(withUrl).toContain("1 o 2 frases cortas");
+  expect(withUrl).toContain("No listes el catálogo ni des precio o duración salvo que el cliente pregunte");
+  expect(withUrl).toContain("¿Qué servicio te vas a hacer?");
 });
 const ME = "51900000001";
 const message = (text: string) => ({ id: "wamid.1", from: ME, text });
@@ -124,7 +129,9 @@ describe("varias rondas de herramientas", () => {
     for (const [, context] of t.executeTool.mock.calls) expect(context).toEqual({ verifiedPhone: ME, now: NOW });
     // Tras reservar no hay otra llamada al modelo: el mensaje sale de los datos de la herramienta.
     const reply = t.sendText.mock.calls[0][1];
-    expect(reply).toBe("¡Listo, Sebastián! Tu cita de Fade con Luis para el mar, 17 nov, 17:00 quedó separada (45 min, S/ 35). Te escribiré 35 minutos antes. ¿Te ayudo con algo más?");
+    expect(reply).toBe("¡Listo, Sebastián! Tu cita de Fade con Luis para el mar, 17 nov, 17:00 quedó separada (S/ 35). Te escribiré 35 minutos antes.");
+    expect(reply).not.toContain("45 min");
+    expect(reply).not.toContain("¿Te ayudo con algo más?");
     expect(reply).not.toContain("escribe a Luis");
 
     const bodies = t.bodies();
@@ -499,6 +506,8 @@ describe("contexto", () => {
     expect(content).toContain("foto de referencia");
     expect(content).toContain("yo solo agendo citas");
     expect(content).toContain("3 a 5 horas concretas");
+    expect(content).toContain("al ofrecer horas normales no repitas el HORARIO");
+    expect(content).toContain("¿Qué servicio te vas a hacer?");
     expect(content).toContain("Nunca muestres ids");
     expect(content).toContain("Atiendes todos los días");
   });
@@ -748,7 +757,7 @@ describe("si Groq falla", () => {
     ]);
     expect(await t.assistant.handleMessage(message("reserva mañana 5 pm"))).toEqual({ kind: "answered" });
     expect(t.fallback.handleMessage).not.toHaveBeenCalled();
-    expect(t.sendText.mock.calls[0][1]).toMatch(/^¡Listo, Sebastián! Tu cita de Fade con Luis para el mar, 17 nov, 17:00 quedó separada/);
+    expect(t.sendText.mock.calls[0][1]).toMatch(/^¡Listo, Sebastián! Tu cita de Fade con Luis para el mar, 17 nov, 17:00 quedó separada \(S\/ 35\)\./);
   });
 
   test.each([
