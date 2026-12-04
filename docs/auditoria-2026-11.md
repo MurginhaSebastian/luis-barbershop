@@ -32,6 +32,10 @@ WhatsApp con un toque; el envío lo hace el barbero, no es automático.
 
 ## Pendiente antes de publicar
 
+Estos pendientes corresponden a la auditoría inicial. La web ya está publicada en Railway y la página
+`/privacidad` está disponible. El estado vigente de los pendientes está en el
+[informe del proyecto](informe-del-proyecto.md#8-producción-y-pendientes).
+
 1. **Límite por IP.** El límite de 2 citas va por celular y se salta cambiando el número. Depende del
    hosting, porque hay que saber cómo llega la IP real.
 2. **Política de privacidad.** Hay un aviso en el formulario, pero falta la página completa, que debe

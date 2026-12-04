@@ -1,7 +1,7 @@
 | Portada `/` | 95 | 100 || Dispositivos | `npm run test:devices` | iPhone 15, iPad Mini, Pixel 7, Galaxy S9+ (320 px), Safari, Firefox y Edge 1920. Con capturas; 25 pasadas, 0 fallidas y 3 omitidas de 28 (24 de noviembre). La agenda del panel no se prueba en Safari/iPhone en local (no guardan la cookie segura sin HTTPS) || Navegador | `npm run test:e2e` | 254 pasadas, 0 fallidas y 4 omitidas (24 de noviembre): agenda en 320 px y escritorio, reserva (también la de spa), panel, WhatsApp de punta a punta (recordatorio, en riesgo, vencida, tomar una hora en riesgo), accesibilidad (axe), teclado, seguridad, móvil y escritorio || Mutación | `npm run test:mutation` | Rompe 81 reglas críticas a propósito y exige que alguna prueba lo note: 81 de 81 detectadas el 24 de noviembre || Cobertura | `npm run test:coverage` | 97,6 % de líneas, 96,5 % de sentencias, 90,9 % de ramas y 96,5 % de funciones (24 de noviembre; mínimo exigido: 90 %) || Lógica | `npm test` | 726 pruebas (24 de noviembre): reglas, casos de uso, acciones, herramientas y adaptador de IA (con Groq simulado) y repositorios contra Postgres real |# D'luiss Barber Shop: informe del proyecto
 
 Documento para entender qué se ha construido, qué se pidió, cómo está hecho y qué falta, pensado para
-consultarlo con un experto. Estado al **25 de noviembre de 2026**.
+consultarlo con un experto. Estado al **4 de diciembre de 2026**. Las mediciones históricas conservan su fecha.
 
 ---
 
@@ -12,10 +12,11 @@ consultarlo con un experto. Estado al **25 de noviembre de 2026**.
 - el barbero (Luis) gestiona su agenda, su catálogo y la propia web desde un panel privado.
 
 **Estado.**
-- Funciona completa en local (en el PC de desarrollo), con unos 292 commits en GitHub.
-- **Aún no está publicada en internet**: no tiene hosting, dominio ni HTTPS.
-- Las integraciones externas (WhatsApp de Meta, Supabase, avisos en celulares reales) están programadas y
-  probadas con simulaciones, pero **no con los servicios reales**.
+- En producción en Railway con HTTPS, PostgreSQL y un volumen persistente para las fotos.
+  El despliegue de `34fa182` del 4 de diciembre quedó verificado. [Web de producción](https://dluissbarbershop.com)
+- La reserva pública y la reserva manual desde el panel están disponibles. El asistente de Groq está
+  configurado y el webhook respondió al desafío en producción. La conversación real por WhatsApp y las
+  notificaciones en teléfonos físicos siguen pendientes de prueba.
 
 **Repositorio.** `github.com/MurginhaSebastian/luis-barbershop`. Es **público**, por lo que no contiene
 datos reales (teléfonos, direcciones, clientes) ni contraseñas.
@@ -30,6 +31,7 @@ datos reales (teléfonos, direcciones, clientes) ni contraseñas.
 | Cobertura de la lógica | 96,5 % de sentencias, 90,9 % de ramas, 96,5 % de funciones y 97,6 % de líneas (24 de noviembre) |
 | Lighthouse | Portada: móvil 95 de rendimiento y 100 en accesibilidad, buenas prácticas y SEO; escritorio 100 en todo (24 de noviembre) |
 | Dispositivos emulados | 7: 25 pruebas pasadas, 0 fallidas y 3 omitidas de 28 (24 de noviembre) |
+| Revisión más reciente | 793 pruebas, lint, tipos y build en verde (4 de diciembre, `34fa182`) |
 
 ---
 
@@ -94,6 +96,14 @@ Lo que se fue pidiendo durante el proyecto, en resumen:
 21. **Arreglos de portada y panel** (23 y 24 de noviembre). Video propio con nombre nuevo, "Para ellas" visible
     siempre que esté activada, aviso en "Servicios" cuando no hay carta y casilla "Visible" que ya no se
     vuelve a marcar al guardar.
+22. **Pausa del asistente** (30 de noviembre). Luis puede tomar el control del chat y pausar las respuestas
+    automáticas.
+23. **Portada editorial** (2 y 3 de diciembre). Cabecera transparente, video a pantalla completa, tipografías
+    Syne y Plus Jakarta Sans, mapa a partir de la dirección, fotos de productos desde el panel y tarjetas de Spa.
+24. **Reserva manual** (3 de diciembre). El panel permite crear citas confirmadas con servicio, profesional,
+    fecha, hora libre, nombre y celular. La migración `0014` de ese día añade fotos a los productos.
+25. **Respuestas breves y continuidad en WhatsApp** (3 y 4 de diciembre). Enlace al catálogo, aclaraciones
+    breves, interpretación de jerga, manejo del cupo de Groq y mejor contexto al consultar una cita existente.
 
 ---
 
@@ -110,7 +120,8 @@ Lo que se fue pidiendo durante el proyecto, en resumen:
     reservar" explica los pasos por WhatsApp. El botón flotante de Luis se mantiene y su mensaje es "Hola,
     tengo una consulta."
   - Sin IA, los botones llevan a la reserva web.
-- **Reserva en 4 pasos** (con la IA activa queda como plan B; el panel la usa en "+ Nueva cita"). Servicios → barbero (o "sin preferencia") → día y hora libres → nombre y celular.
+- **Reserva pública en 4 pasos** (con la IA activa sigue disponible como alternativa). Servicios → barbero
+  o «sin preferencia» → día y hora libres → nombre y celular.
   - El estado vive en la dirección web: el botón "Atrás" funciona y recargar no pierde nada.
   - La cita dura la suma de sus servicios (corte 30 + cejas 15 = 45 min). Además de las horas en punto y
     media, se ofrece empezar justo cuando termina otra cita, para no dejar huecos muertos.
@@ -138,6 +149,8 @@ Lo que se fue pidiendo durante el proyecto, en resumen:
   (`devIndicators`).
 
 ### Para el barbero (panel privado en `/panel`)
+- **Reserva manual.** Desde «+ Nueva cita» o `/panel/reservar`, el barbero elige servicio, profesional, día
+  y hora libre y registra al cliente. La cita se guarda confirmada y aparece en la agenda.
 - **Agenda en dos columnas.** A la izquierda el calendario (vistas Día, Semana y Mes); al lado, "Pendientes /
   En riesgo" de cualquier día, con el plazo de cada una. En el móvil la columna va debajo, con el interruptor
   de avisos al final.
@@ -166,7 +179,7 @@ Lo que se fue pidiendo durante el proyecto, en resumen:
 - Servicios, productos y barberos son tarjetas; se editan en una ventana sobre la misma página.
 - Horarios: una fila por día, con un segundo tramo opcional para el almuerzo.
 - Bloqueos y Web también en tarjetas. Chats ofrece atajos de WhatsApp con el mensaje ya escrito.
-- No se añadió pausa del asistente ni envío desde el panel (ver CLAUDE.md).
+- Chats permite pausar el asistente mientras Luis atiende. Los atajos de envío abren WhatsApp con el mensaje preparado.
 
 ---
 
@@ -290,10 +303,10 @@ Postgres por Supabase, o Groq por Claude en la IA, solo toca `infrastructure/`.
 
 | Servicio | Para qué | Estado |
 |---|---|---|
-| **WhatsApp Cloud API (Meta)** | Confirmar y cancelar citas, recordatorio de −35 min, aviso a quien pierde su hora | Programado y probado contra un WhatsApp simulado. **Falta**: crear la app en Meta, un chip propio, aprobar las plantillas `recordatorio_cita` y `cita_vencida` |
+| **WhatsApp Cloud API (Meta)** | Confirmar y cancelar citas, recordatorio de −35 min, aviso a quien pierde su hora | Webhook verificado en producción y flujos cubiertos con WhatsApp simulado. Queda verificar mensajes y plantillas con Meta real |
 | **Web Push (VAPID)** | Avisos al barbero | Probado en navegador local. **Falta**: probar en un celular real (exige HTTPS) |
-| **Supabase Storage** | Guardar las fotos en producción | Programado, probado con respuestas simuladas. **Falta**: el proyecto de Supabase |
-| **IA (Groq)** | Asistente que responde en WhatsApp | Programado y probado con Groq simulado; probado a mano una vez con Groq real (ver sección 5). **Falta** la clave en producción y WhatsApp real |
+| **Almacenamiento de fotos** | Guardar fotos de portada, servicios y productos | Producción usa un volumen de Railway. Existe un adaptador de Supabase Storage probado con respuestas simuladas |
+| **IA (Groq)** | Asistente que responde en WhatsApp | Configurado en producción y verificado con Groq real en evaluaciones parciales. Queda terminar las regresiones y la prueba por WhatsApp |
 
 ---
 
@@ -403,8 +416,8 @@ el sábado en la tarde?") usando cinco herramientas que siguen las mismas reglas
   había reservado, confirmado o cancelado, le envía un mensaje fijo con lo hecho.
 - **Sin IA** (sin `AI_PROVIDER`), responde el asistente básico: código y palabras clave.
 - **Cada mensaje se atiende una sola vez**, aunque Meta lo repita mientras la IA está pensando.
-- **Falta para activarlo:** una clave de Groq (`GROQ_API_KEY`) y `AI_PROVIDER=groq`, además de lo pendiente de
-  WhatsApp. Conviene probarlo con unas 40 conversaciones reales antes de abrirlo al público.
+- **Configuración en producción.** La revisión del 4 de diciembre confirmó el proveedor Groq y el desafío del
+  webhook. Quedan pendientes una conversación real y la evaluación completa descrita en [QA](qa-2026-11.md).
 
 ---
 
@@ -444,8 +457,10 @@ mutación, los dispositivos y Lighthouse; no queda nada pendiente de recontar.
 - Demo de 9 turnos por WhatsApp simulado (saludo, horas de la tarde, reservar con el dueño, confirmar, estilo
   fuera de lista, manicure, desvío y cancelar): los 9 bien. La cita se reservó, se confirmó y se canceló de
   verdad en la base de la demo. Hubo un 429 en el modelo grande y el de respaldo respondió; no hubo ningún
-  error 400 `tool_use_failed`, así que `recoverToolCall` aún no se ha visto con un error real de Groq.
-- Falta una corrida completa de la batería y probar con unas 40 conversaciones reales antes de abrirlo.
+  error 400 `tool_use_failed` en esa corrida.
+- El 3 de diciembre pasaron ocho casos afectados o nuevos y se observó la recuperación de un
+  `tool_use_failed` real. El 4 de diciembre, un 429 detuvo la evaluación en la segunda conversación. Sigue
+  pendiente completar la evaluación de la revisión publicada y probarla por WhatsApp real.
 
 Detalle en [`qa-2026-11.md`](qa-2026-11.md) y [`auditoria-2026-11.md`](auditoria-2026-11.md).
 
@@ -481,49 +496,31 @@ Cifras comprobadas en las páginas oficiales en noviembre de 2026. Conviene revi
 
 ---
 
-## 8. Qué falta para publicar
+## 8. Producción y pendientes
 
-1. **Hosting y dominio** con HTTPS.
-2. **Base de datos de producción.** Aplicar las migraciones.
-3. **Variables de producción nuevas**, nunca las de desarrollo:
-   - clave del panel;
-   - claves de avisos push;
-   - credenciales de WhatsApp, Supabase y la tarea programada.
-4. **WhatsApp.**
-   - Chip aparte.
-   - App en Meta for Developers y verificación del negocio (RUC).
-   - Webhook configurado.
-   - Plantillas `recordatorio_cita` (con sus dos botones) y `cita_vencida` aprobadas.
-   - Tarea cada 5 minutos (Railway o cron-job.org; el plan gratuito de Vercel no llega).
-5. **Contenido real.**
-   - Video y fotos de la barbería (hoy son de bancos libres: Mixkit y Unsplash).
-   - Testimonios con permiso.
-   - Libro de reclamaciones virtual.
-6. **Piloto** de una o dos semanas.
+Railway aloja la web con PostgreSQL, HTTPS y un volumen para las fotos. Al publicar `ccbe433` se guardó un
+respaldo de Postgres y de las fotos y quedó aplicada la migración `0014`. El despliegue posterior de
+`34fa182` se verificó el 4 de diciembre. [Registro de QA y despliegue](qa-2026-11.md)
 
-### Estado del despliegue y pendientes
-- **Despliegue.** Previsto en Railway con Postgres, un volumen para las fotos, la región `us-east` y el
-  servicio siempre activo (la tarea de cada 5 minutos y el agrupador de mensajes viven en memoria). **Está en
-  pausa** en el inicio de sesión de la CLI de Railway.
-- **Lo que debe aportar el dueño:**
-  - el portafolio de Meta Business con un chip aparte, para activar WhatsApp y la IA;
-  - el video propio de la portada;
-  - los servicios, precios y horario reales, que se cargan en `/panel`.
-- **Pendientes al 25 de noviembre:**
-  - desplegar en Railway (sigue en pausa);
-  - publicar la app de Meta (verificación del negocio y webhook);
-  - elegir el método de pago de Meta;
-  - enviar a aprobación las plantillas `recordatorio_cita` y `cita_vencida`;
-  - los precios reales del dueño, que se cargan en `/panel/servicios`.
-- **Datos reales.** La dirección y las redes viven solo en `site_settings` (se editan en `/panel/web`), nunca en
-  el repositorio, que es público.
+- [ ] Probar una conversación real por WhatsApp con un número de prueba, incluida la consulta de horas,
+  la reserva y la derivación a Luis.
+- [ ] Completar con Groq real los chats de regresión que quedaron interrumpidos por cuota y correr la
+  evaluación completa cuando el cupo lo permita.
+- [ ] Confirmar la ejecución del cron cada cinco minutos y verificar de punta a punta las plantillas Meta
+  `recordatorio_cita` y `cita_vencida`, con confirmación, cancelación y vencimiento.
+- [ ] Verificar avisos push en Android y iPhone físicos.
+- [ ] Confirmar con el negocio los servicios, precios, horario, contacto, enlace al Libro de Reclamaciones,
+  video, fotos y testimonios autorizados. Los datos se editan en el panel y se conservan en la base del negocio.
+- [ ] Revisar la portada móvil con fotos y catálogo representativos, repetir la prueba intermitente de
+  visibilidad de productos y registrar el resultado del piloto si ya se realizó.
 
 ---
 
 ## 9. Limitaciones conocidas y riesgos
 
-- **Nada probado con servicios reales.** WhatsApp, Supabase y los avisos en celulares solo se probaron con
-  simulaciones.
+- **Validación externa pendiente.** El webhook y Groq tienen comprobaciones registradas. Falta probar los
+  mensajes de WhatsApp con Meta real y la recepción de push en celulares físicos. El adaptador opcional
+  de Supabase se verificó con respuestas simuladas.
 - **Dispositivos emulados, no físicos.** Falta probar en un iPhone y un Android reales.
 - **Una sola clave del panel para toda la barbería.** No hay usuarios por barbero ni registro de quién hizo
   qué.
@@ -548,14 +545,13 @@ Cifras comprobadas en las páginas oficiales en noviembre de 2026. Conviene revi
 
 **Del asistente con IA:**
 - **Privacidad.** Los mensajes de los clientes pasan por Groq (un proveedor externo) y se guardan 24 horas en la
-  base (2 h de contexto; el resto cuenta el uso). Conviene mencionarlo en el aviso de privacidad.
+  base (2 h de contexto; el resto cuenta el uso). La página pública de privacidad describe este tratamiento.
 - **Costo y abuso.** Cada celular tiene un tope de 12 mensajes por hora y 25 por día, y la multimedia no llama a
   Groq. Aun así, con el plan gratuito basta una ráfaga para chocar con el límite de tokens por minuto (ver la
   prueba real, sección 5).
 - **Tiempo de respuesta.** La IA puede tardar hasta 12 segundos; el hosting tiene que permitir peticiones de esa
   duración en el webhook.
-- **Next.js.** `npm audit` marca un aviso moderado (GHSA-mfr8-8qww-v76h) en la versión instalada, corregido en
-  16.4.6. Afecta a `unstable_cache`, que el proyecto no usa; aun así conviene actualizar.
+- **Versiones.** Next.js 16.4.6 ya incluye la corrección del aviso que motivó la actualización de noviembre.
 
 ## 10. Preguntas sugeridas para el experto
 
@@ -621,4 +617,4 @@ Cifras comprobadas en las páginas oficiales en noviembre de 2026. Conviene revi
 | Asistente con Groq | `src/infrastructure/assistant/groq-assistant.ts` |
 | Línea de tiempo del panel | `src/presentation/components/panel/agenda-calendar.tsx`, `src/presentation/lib/timeline.ts` |
 | Reglas de tiempo (2 h, 35 min, 15 min, 5 min) | `src/core/scheduling/booking-policy.ts` |
-| Historial de cambios | `git log` (292 commits desde el 29 de octubre de 2026) |
+| Historial de cambios | `git log` y el historial de commits de GitHub desde el 29 de octubre de 2026 |

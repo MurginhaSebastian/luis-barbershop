@@ -3,10 +3,14 @@
 Web de una barbería en Trujillo: los clientes reservan su hora en línea y el barbero lleva la agenda, el catálogo y
 la web desde un panel propio. Precios en soles, horario de Lima.
 
+[Web en producción](https://dluissbarbershop.com) · [Informe del proyecto](docs/informe-del-proyecto.md) · [Registro de QA](docs/qa-2026-11.md)
+
 ## Qué hace
 
 **Para el cliente**
-- Portada con video, servicios con precio y duración, horario, ubicación y un aviso de si está abierto ahora.
+- Portada con video, servicios de Barbería y Spa, tarjetas con fotos de productos, horario, mapa y estado de apertura.
+- Con la IA activa, los botones de reservar abren el WhatsApp del asistente. También se puede reservar en
+  `/reservar`. El asistente consulta horas, separa citas, conserva el contexto y deriva a Luis cuando hace falta.
 - Reserva en 4 pasos, sin cuenta: servicios (uno o varios), barbero o "sin preferencia", día y hora libres,
   nombre y celular. Puede sumar productos para recogerlos en el local. La cita dura la suma de sus servicios y
   la siguiente puede empezar justo cuando termina, sin huecos muertos.
@@ -19,21 +23,23 @@ la web desde un panel propio. Precios en soles, horario de Lima.
 - Botón de WhatsApp y enlaces a redes, si la barbería los configura.
 
 **Para el barbero** (`/panel`, con una clave)
-- Agenda del día como línea de tiempo: cada cita mide según su duración ("10:00 – 10:45 · 45 min"), las que
-  se cruzan se apilan, se ven los huecos libres y se puede filtrar por barbero. Colores por estado: separado
-  por confirmar (ámbar), confirmada (verde) y en riesgo (naranja, borde punteado).
+- Agenda en vistas Día, Semana y Mes, con filtro por profesional, huecos libres, estados y ficha de cita.
+- Reserva manual desde `/panel/reservar` o «+ Nueva cita»: elige servicio, profesional, día y hora libre, y
+  guarda la cita confirmada con el nombre y celular del cliente.
 - Citas por confirmar de cualquier día, con hasta cuándo puede confirmar cada cliente; también puede
   confirmar o cancelar a mano (abre WhatsApp con el mensaje escrito).
 - Aviso push en el celular o la PC cuando alguien reserva, confirma o cancela por WhatsApp, y cuando una cita
   queda en riesgo.
 - Servicios, productos, barberos, horario y bloqueos (feriados, vacaciones). Nada con citas se borra:
   se oculta.
-- La web: contacto, secciones visibles y fotos (se reducen y pierden los datos de ubicación al subirlas).
+- La web: contacto, Libro de Reclamaciones, secciones visibles y fotos de portada, servicios y productos.
+  Las fotos se comprimen y se les quita la información de ubicación.
+- Chats de WhatsApp con atajos y pausa del asistente mientras Luis atiende.
 
 ## Tecnología
 
 Next.js 16 (App Router, Partial Prerender) · React 19 · TypeScript estricto · Tailwind CSS 4 · shadcn/ui ·
-Zod 4 · PostgreSQL 17 + Drizzle · Web Push (VAPID) · WhatsApp Cloud API · Vitest · Playwright + axe ·
+Zod 4 · PostgreSQL 17 + Drizzle · Web Push (VAPID) · WhatsApp Cloud API · Groq · Vitest · Playwright + axe ·
 Lighthouse.
 
 Organizada en **Clean Architecture**. Las dependencias solo apuntan hacia dentro y ESLint lo hace cumplir:
@@ -79,6 +85,7 @@ npm run dev          # http://localhost:3000 (panel en /panel)
 | `SUPABASE_SERVICE_ROLE_KEY` | Subir fotos | Solo servidor; nunca con prefijo `NEXT_PUBLIC_`. |
 | `SUPABASE_BUCKET` | Bucket público de las fotos | |
 | `IMAGE_STORAGE` | `local` guarda las fotos en disco | Sin Supabase, solo en un servidor con disco persistente. |
+| `UPLOADS_DIR` | Carpeta de fotos en disco | En Railway, debe apuntar al volumen persistente. |
 | `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN` | Confirmación por WhatsApp | Ver [Configurar WhatsApp](#configurar-whatsapp). Sin ellas las citas se confirman a mano y nunca quedan en riesgo. |
 | `WHATSAPP_DISPLAY_NUMBER` | Número al que escriben para confirmar | El conectado a la API, solo cifras con 51. Un chip aparte: **no** es el WhatsApp de Luis. |
 | `AI_PROVIDER`, `GROQ_API_KEY`, `AI_MODEL` | Asistente de IA en WhatsApp | Vacío: responde el asistente básico (código y palabras clave). `AI_PROVIDER=groq` con la clave de Groq: responde la IA, con el modelo `openai/gpt-oss-120b` salvo que `AI_MODEL` diga otro. |
@@ -95,6 +102,7 @@ npm run dev          # http://localhost:3000 (panel en /panel)
 | `npm run test:coverage` | Cobertura, con mínimos obligatorios. |
 | `npm run test:mutation` | Rompe reglas críticas a propósito y exige que algún test lo detecte. |
 | `npm run test:e2e` | Navegador (Edge) contra el build real, con axe, en móvil y escritorio. |
+| `npm run test:ia -- -t "<caso>"` | Evalúa conversaciones contra Groq real. Consume cuota y se detiene ante un 429. |
 | `npm run test:devices` | iPhone, iPad, Android, Safari, Firefox y Edge a 1920; deja capturas en `test-results/`. La primera vez: `npx playwright install webkit firefox`. |
 | `npm run lighthouse -- <url>` | Lighthouse en móvil y escritorio sobre `npm run build && npm start`; informes en `.lighthouse/`. |
 | `npm run media:video -- <video> --horizontal\|--vertical [--inicio s]` | Prepara el video de portada (necesita ffmpeg: `winget install Gyan.FFmpeg`). |
@@ -102,22 +110,26 @@ npm run dev          # http://localhost:3000 (panel en /panel)
 
 ## Calidad
 
-- **Lógica:** 413 pruebas, cobertura mínima del 90 % de líneas y 52 mutantes de reglas críticas (agenda,
-  dinero, sesión, enlaces, fotos, avisos, WhatsApp), todos detectados.
-- **Navegador:** reserva, panel, confirmación por WhatsApp de punta a punta (contra un WhatsApp falso),
-  accesibilidad con axe, teclado, cabeceras de seguridad, y 7 dispositivos emulados en los tres motores.
-- **Lighthouse** (noviembre 2026): 95–100 en rendimiento y 100 en accesibilidad, buenas prácticas y SEO.
-  El panel tiene SEO bajo a propósito: no debe aparecer en buscadores.
-- Detalle en [`docs/qa-2026-11.md`](docs/qa-2026-11.md) y [`docs/auditoria-2026-11.md`](docs/auditoria-2026-11.md).
+- **4 de diciembre de 2026:** 793 pruebas de Vitest aprobadas, además de lint, tipos y build, en la revisión
+  `34fa182`. Groq devolvió un 429 durante la segunda conversación de regresión.
+- **Navegador:** la reserva manual quedó verificada de punta a punta en móvil y escritorio. La suite cubre
+  también reserva pública, agenda, accesibilidad con axe y flujos de WhatsApp simulados.
+- **Lighthouse local del 3 de diciembre:** portada móvil 85, 95 y 96 en rendimiento (mediana 95). Escritorio
+  100 en las cuatro categorías. El panel excluye sus páginas de los buscadores.
+- Resultados completos en [QA](docs/qa-2026-11.md) y [auditoría](docs/auditoria-2026-11.md).
 
-## Antes de publicar
+## Producción y pendientes
 
-1. Base de datos en el hosting (o Supabase) y `npm run db:migrate` contra ella.
-2. `PANEL_*` y `VAPID_*` **nuevas** para producción, no las de desarrollo.
-3. Fotos: `SUPABASE_*` disponibles al compilar y al ejecutar.
-4. HTTPS: sin él no hay avisos push en el celular.
-5. Video real de la barbería con `npm run media:video` y testimonios reales con permiso.
-6. WhatsApp configurado (abajo), con `SITE_URL` y el ciclo de confirmaciones programado cada 5 minutos.
+Producción corre en Railway con PostgreSQL y un volumen persistente para las fotos. La migración `0014` quedó
+aplicada. El 4 de diciembre se verificaron la portada, la reserva pública, el acceso al panel y el desafío del webhook.
+
+Para preparar otro entorno, ejecuta `npm run db:migrate`, genera claves propias `PANEL_*` y `VAPID_*`, configura
+HTTPS y define el almacenamiento de fotos. Con Supabase, `SUPABASE_URL` debe estar disponible al compilar y ejecutar.
+Para WhatsApp, configura el webhook, `SITE_URL` y el cron de confirmaciones cada cinco minutos.
+
+Quedan por verificar una conversación real por WhatsApp, el ciclo completo de plantillas de Meta, las
+regresiones de Groq con cupo disponible, los avisos push en teléfonos físicos y la portada con contenido real.
+Consulta el [estado y los pendientes](docs/informe-del-proyecto.md#8-producción-y-pendientes).
 
 ## Configurar WhatsApp
 
@@ -130,28 +142,28 @@ npm run dev          # http://localhost:3000 (panel en /panel)
 3. Inventa un `WHATSAPP_VERIFY_TOKEN` largo. En *WhatsApp > Configuration > Webhook* pon la URL
    `https://<tu-dominio>/api/whatsapp` y ese token, y suscríbete al campo **messages**. En local, expón el
    puerto con `ngrok http 3000` y usa su dirección.
-4. Crea y espera la aprobación de dos plantillas (categoría utilidad, idioma *Spanish*, `es`). Meta rechaza las
-   que empiezan o terminan en una variable.
+4. Crea las dos plantillas de utilidad y comprueba su aprobación. El adaptador envía `recordatorio_cita` con
+   idioma `es` y `cita_vencida` con `es_PE`, según las variantes registradas en el código.
    - **`recordatorio_cita`**: cuerpo "Hola {{1}}, tu cita de hoy a las {{2}} en D'luiss Barber Shop está por
      empezar. Si no la confirmas antes de las {{3}}, la hora quedará libre para otro cliente. ¿Vienes?" y dos
      botones de **respuesta rápida**, en este orden: "Sí, voy" y "No podré ir".
-   - **`cita_vencida`** (a quien perdió su hora en riesgo): cuerpo "Hola {{1}}, tu reserva del {{2}} se liberó
-     porque no se confirmó a tiempo. Cuando quieras, reserva otra hora." y un botón de URL "Reservar" con la
-     dirección fija `https://<tu-dominio>/reservar`.
+   - **`cita_vencida`** (a quien perdió su hora en riesgo): cuerpo "Hola {{1}}, te informamos que tu reserva del
+     {{2}} fue liberada porque no se confirmó a tiempo. Si tienes alguna consulta sobre esta reserva, responde a
+     este mensaje." Se envía sin botones.
 5. Pon ese número en `WHATSAPP_DISPLAY_NUMBER` (solo cifras, con 51): es al que escriben los clientes para
    confirmar. El WhatsApp de Luis se queda en `/panel/web` para el botón flotante, y quien escriba al número
    automático con una consulta recibe ese número de Luis.
 6. Programa `GET /api/cron/vencer` cada 5 minutos con la cabecera `Authorization: Bearer <CRON_SECRET>`
-   (Railway o cron-job.org; el cron de Vercel Hobby solo corre una vez al día, y aquí hace falta cada 5 min).
+   mediante el programador del entorno.
 7. (Opcional) Asistente con IA: crea una clave en [console.groq.com](https://console.groq.com) y pon
    `AI_PROVIDER=groq` y `GROQ_API_KEY`. Responderá en lenguaje natural, con las mismas reglas de la web. Los
-   mensajes de los clientes pasan por Groq y se guardan 2 horas para dar contexto.
+   mensajes pasan por Groq y se usan hasta 2 horas como contexto. El asistente borra los mensajes que
+   cumplen 24 horas la siguiente vez que atiende un mensaje.
 
-Meta cobra por cada plantilla enviada y da 1.000 mensajes de servicio gratis al mes por número; revisa la
-tarifa de Perú en su tabla de precios.
+Consulta en Meta la tarifa vigente para las plantillas de utilidad en Perú.
 
 ## Créditos
 
 Fotos de ejemplo de Unsplash ([`public/images/CREDITS.md`](public/images/CREDITS.md)) y videos de Mixkit
 ([`public/videos/CREDITS.md`](public/videos/CREDITS.md)), con licencias que permiten el uso comercial. Son
-provisionales hasta tener los de la barbería. Gracias
+provisionales hasta tener los de la barbería.
