@@ -5,7 +5,7 @@ import type { ToolCall, ToolContext, ToolResult } from "@/application/use-cases/
 import { DEFAULT_SITE_SETTINGS } from "@/core/entities/site";
 import { humanHandoffText } from "@/application/use-cases/assistant/quick-replies";
 import { MessageBatcher } from "@/application/use-cases/assistant/message-batcher";
-import { BUSY_HANDOFF_REPLY, contextBlock, FALLBACK_GROQ_MODEL, GroqAssistant, HANDOFF_REPLY, systemPrompt } from "./groq-assistant";
+import { BUSY_HANDOFF_REPLY, contextBlock, FALLBACK_GROQ_MODEL, GroqAssistant, HANDOFF_REPLY, RATE_LIMIT_REPLY, systemPrompt } from "./groq-assistant";
 
 const NOW = new Date("2026-11-16T15:30:00-05:00");
 
@@ -87,7 +87,11 @@ function makeAssistant(
     active: vi.fn(async () => pauseState.current),
     handoff: vi.fn<(phone: string) => Promise<void>>(async () => {}),
   };
-  const push = { notifyHandoff: vi.fn<(name?: string | null) => Promise<unknown>>(async () => ({})) };
+  const push = {
+    notifyHandoff: vi.fn<(name?: string | null) => Promise<unknown>>(async () => ({})),
+    notifyRateLimit: vi.fn<(name?: string | null) => Promise<unknown>>(async () => ({})),
+  };
+  const retries: (() => Promise<void>)[] = [];
   const assistant = new GroqAssistant({
     apiKey: "gsk_prueba",
     model: "openai/gpt-oss-120b",
@@ -107,9 +111,10 @@ function makeAssistant(
     now: () => clock.now,
     fetchImpl,
     sleep,
+    scheduleRetry: (task) => void retries.push(task),
   });
   const bodies = () => fetchImpl.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
-  return { assistant, fetchImpl, executeTool, conversations, history, sendText, fallback, bodies, sleep, pause, push };
+  return { assistant, fetchImpl, executeTool, conversations, history, sendText, fallback, bodies, sleep, pause, push, retries };
 }
 
 let warn: ReturnType<typeof vi.spyOn>;
@@ -560,7 +565,6 @@ const FRIENDLY =
 describe("si Groq falla", () => {
   test.each([
     ["sin red o timeout", new Error("The operation was aborted due to timeout")],
-    ["límite de uso (429)", new Response('{"error":{"message":"rate limit"}}', { status: 429 })],
     ["error del servidor (503)", new Response("caído", { status: 503 })],
     ["respuesta inesperada", new Response('{"nada":true}', { status: 200 })],
   ])("%s: aviso amable, sin colgar ni lanzar", async (_, failure) => {
@@ -568,6 +572,7 @@ describe("si Groq falla", () => {
     expect(await t.assistant.handleMessage(message("¿tienen hora el sábado?"))).toEqual({ kind: "answered" });
     expect(t.sendText).toHaveBeenCalledWith(ME, FRIENDLY);
     expect(t.fallback.handleMessage).not.toHaveBeenCalled();
+    expect(t.retries).toHaveLength(0);
     expect(t.history).toEqual([]);
   });
 
@@ -669,11 +674,82 @@ describe("si Groq falla", () => {
     });
   });
 
-  test("429 en los dos modelos: aviso amable, sin más reintentos", async () => {
+  test("429 en los dos modelos: aviso de espera, push a Luis y 1 reintento programado", async () => {
     const t = makeAssistant([new Response("a", { status: 429 }), new Response("b", { status: 429 })], undefined, undefined, FALLBACK_GROQ_MODEL);
     await t.assistant.handleMessage(message("¿tienen hora el sábado?"));
     expect(t.fetchImpl).toHaveBeenCalledTimes(2);
-    expect(t.sendText).toHaveBeenCalledWith(ME, FRIENDLY);
+    expect(t.sendText).toHaveBeenCalledWith(ME, RATE_LIMIT_REPLY);
+    expect(t.push.notifyRateLimit).toHaveBeenCalledWith("Pedro");
+    expect(t.retries).toHaveLength(1);
+  });
+
+  describe("cupo por minuto agotado (429): aviso, push y reintento único", () => {
+    test("envía RATE_LIMIT_REPLY, avisa a Luis sin celular, espera lo indicado y responde ese mismo mensaje 1 vez", async () => {
+      const t = makeAssistant([
+        new Response("límite", { status: 429, headers: { "retry-after": "20" } }),
+        groq({ content: "Tengo libre a las 16:00 y 17:00." }),
+      ]);
+      expect(await t.assistant.handleMessage(message("¿tienen hora el sábado?"))).toEqual({ kind: "answered" });
+      expect(t.sendText).toHaveBeenCalledWith(ME, RATE_LIMIT_REPLY);
+      expect(t.push.notifyRateLimit).toHaveBeenCalledWith("Pedro");
+      expect(JSON.stringify(t.push.notifyRateLimit.mock.calls)).not.toContain(ME);
+      expect(t.history).toEqual([]);
+      expect(t.retries).toHaveLength(1);
+
+      await t.retries[0]();
+      expect(t.sleep).toHaveBeenCalledWith(20_000);
+      expect(t.sendText).toHaveBeenNthCalledWith(2, ME, "Tengo libre a las 16:00 y 17:00.");
+      expect(t.history).toEqual([
+        { role: "user", content: "¿tienen hora el sábado?" },
+        { role: "assistant", content: "Tengo libre a las 16:00 y 17:00." },
+      ]);
+    });
+
+    test("si Luis ya atendió o pausó el chat durante la espera, el reintento no llama a Groq ni envía nada", async () => {
+      const t = makeAssistant([new Response("límite", { status: 429 }), groq({ content: "No debería salir" })]);
+      await t.assistant.handleMessage(message("¿tienen hora el sábado?"));
+      expect(t.retries).toHaveLength(1);
+
+      pauseState.current = { until: new Date(NOW.getTime() + 30 * 60_000), reason: "luis" };
+      await t.retries[0]();
+      expect(t.sleep).toHaveBeenCalledWith(15_000);
+      expect(t.fetchImpl).toHaveBeenCalledTimes(1);
+      expect(t.sendText).toHaveBeenCalledTimes(1);
+    });
+
+    test("si el cliente vuelve a escribir antes de que termine la espera, el reintento viejo se descarta", async () => {
+      const t = makeAssistant([new Response("límite", { status: 429 }), groq({ content: "Respuesta nueva" }), groq({ content: "Vieja" })]);
+      await t.assistant.handleMessage(message("primer mensaje"));
+      expect(t.retries).toHaveLength(1);
+
+      await t.assistant.handleMessage(message("segundo mensaje"));
+      expect(t.sendText).toHaveBeenLastCalledWith(ME, "Respuesta nueva");
+
+      await t.retries[0]();
+      expect(t.fetchImpl).toHaveBeenCalledTimes(2);
+      expect(t.sendText).toHaveBeenCalledTimes(2);
+    });
+
+    test("si el reintento también da 429, no programa un segundo reintento ni repite el aviso", async () => {
+      const t = makeAssistant([new Response("límite", { status: 429, headers: { "retry-after": "90" } }), new Response("sigue lleno", { status: 429 })]);
+      await t.assistant.handleMessage(message("¿tienen hora el sábado?"));
+      expect(t.retries).toHaveLength(1);
+
+      await t.retries[0]();
+      expect(t.sleep).toHaveBeenCalledWith(60_000);
+      expect(t.retries).toHaveLength(1);
+      expect(t.sendText).toHaveBeenCalledTimes(1);
+      expect(t.push.notifyRateLimit).toHaveBeenCalledTimes(1);
+    });
+
+    test("si falla el aviso push del límite solo se registra y el reintento queda programado", async () => {
+      const t = makeAssistant([new Response("límite", { status: 429 })]);
+      t.push.notifyRateLimit.mockRejectedValueOnce(new Error("sin push"));
+      expect(await t.assistant.handleMessage(message("¿tienen hora el sábado?"))).toEqual({ kind: "answered" });
+      expect(t.sendText).toHaveBeenCalledWith(ME, RATE_LIMIT_REPLY);
+      expect(error).toHaveBeenCalled();
+      expect(t.retries).toHaveLength(1);
+    });
   });
 
   test("401 (clave mala) no reintenta", async () => {

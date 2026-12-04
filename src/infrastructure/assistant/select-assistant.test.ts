@@ -14,7 +14,7 @@ const deps: AssistantDeps = {
   barbers: { findAllActive: async () => [] } as never,
   schedule: { findBusinessHours: async () => [] },
   pause: { active: async () => null, handoff: async () => {} },
-  push: { notifyHandoff: async () => ({ sent: 0, removed: 0, failed: 0 }) },
+  push: { notifyHandoff: async () => ({ sent: 0, removed: 0, failed: 0 }), notifyRateLimit: async () => ({ sent: 0, removed: 0, failed: 0 }) },
   customers: { findByPhone: async () => null },
   now: () => new Date(),
 };

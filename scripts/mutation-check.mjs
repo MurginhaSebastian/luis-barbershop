@@ -91,6 +91,7 @@ const mutants = [
   ["Panel: pausar el asistente sin comprobar sesión", "src/app/panel/actions.ts", "  await requirePanelSession();\n  const parsed = pauseChange", "  const parsed = pauseChange"],
   ["Webhook: un eco de nuestra propia API pausa el chat", "src/app/api/whatsapp/route.ts", "if (!byApi && phone &&", "if (phone &&"],
   ["Asistente: habla aunque Luis tenga el chat en pausa", "src/infrastructure/assistant/groq-assistant.ts", 'if (await this.deps.pause.active(phone)) return { kind: "ignored" };', ""],
+  ["Asistente: el reintento tras 429 habla aunque Luis haya atendido", "src/infrastructure/assistant/groq-assistant.ts", "if (await this.deps.pause.active(phone)) return;", ""],
 ];
 
 const runTests = () => spawnSync("npx vitest run", { shell: true, stdio: "ignore" }).status;

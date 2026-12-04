@@ -84,6 +84,11 @@ export class ManagePushUseCase {
     return this.broadcast({ title: "Te buscan en WhatsApp", body: `${name || "Un cliente"} quiere hablar contigo`, url: "/panel/chats" });
   }
 
+  /** Groq agotó el cupo por minuto: el asistente reintentará una vez, pero Luis puede atender en persona. */
+  notifyRateLimit(name?: string | null): Promise<DeliveryReport> {
+    return this.broadcast({ title: "Asistente en espera", body: `${name || "Un cliente"} espera respuesta en WhatsApp`, url: "/panel/chats" });
+  }
+
   private async broadcast(message: PushMessage): Promise<DeliveryReport> {
     const report: DeliveryReport = { sent: 0, removed: 0, failed: 0 };
     const sender = this.deps.pushSender;

@@ -42,12 +42,17 @@ const TIMEOUT_MS = 12_000;
 /** Ante un 429 breve se espera y se reintenta el principal si luego quedan al menos 6 s del plazo. */
 const MAX_RETRY_WAIT_MS = 4_000;
 const MIN_LEFT_AFTER_WAIT_MS = 6_000;
+/** Espera del único reintento diferido cuando Groq agota el cupo por minuto (entre 5 s y 1 min). */
+const DEFAULT_BG_RETRY_MS = 15_000;
+const MIN_BG_RETRY_MS = 5_000;
+const MAX_BG_RETRY_MS = 60_000;
 const MEDIA_REPLY = "Por ahora solo leo mensajes de texto. Escríbeme qué servicio, día y hora quieres y te ayudo con tu cita.";
 const greetingReply = (hours: string) =>
   "¡Hola! Soy el asistente automático de reservas de " + SHOP_NAME + "." + (hours ? ` Atendemos ${hours}.` : "") +
   " Escríbeme qué servicio y horario buscas (ej: 'Fade mañana a las 5 pm') y te ayudo al instante.";
 export const HANDOFF_REPLY = "¡Claro! Ya le avisé a Luis. Te atenderá en unos momentos por este mismo chat.";
 export const BUSY_HANDOFF_REPLY = "Para atenderte mejor, ya le avisé a Luis. Te responderá en unos momentos por este mismo chat.";
+export const RATE_LIMIT_REPLY = "En un momento te vuelvo a responder, o Luis lo hará en persona.";
 const NONSENSE_REPLY = "No logré entenderte. Escríbeme en texto qué corte deseas y para qué día y hora quieres tu cita.";
 const MUTATING = new Set(["reservar_cita", "confirmar_asistencia", "cancelar_cita"]);
 
@@ -65,8 +70,8 @@ export interface GroqAssistantDeps {
   schedule: Pick<IScheduleRepository, "findBusinessHours">;
   /** Pausas por chat: mientras Luis atiende, el asistente no responde. */
   pause: Pick<AssistantPauseUseCase, "active" | "handoff">;
-  /** Aviso al panel cuando un cliente pide hablar con Luis. */
-  push: Pick<ManagePushUseCase, "notifyHandoff">;
+  /** Aviso al panel cuando un cliente pide hablar con Luis o espera por cupo agotado. */
+  push: Pick<ManagePushUseCase, "notifyHandoff" | "notifyRateLimit">;
   customers: Pick<ICustomerRepository, "findByPhone">;
   /** Número del bot (WHATSAPP_DISPLAY_NUMBER): si es el de Luis, se le deriva "por este mismo chat". */
   botNumber?: string | null;
@@ -78,10 +83,25 @@ export interface GroqAssistantDeps {
   fetchImpl?: typeof fetch;
   /** Espera inyectable (las pruebas no esperan de verdad). */
   sleep?: (ms: number) => Promise<void>;
+  /** Lanza en segundo plano el único reintento cuando se agota el cupo por minuto. */
+  scheduleRetry?: (task: () => Promise<void>) => void;
 }
 
 /** Groq no respondió a tiempo o respondió algo inservible: se cae al asistente básico. */
 class AssistantUnavailableError extends Error {}
+
+/** Groq (y su modelo de respaldo, si lo hay) devolvió 429: cupo por minuto agotado. */
+class RateLimitExhaustedError extends AssistantUnavailableError {
+  constructor(
+    message: string,
+    readonly retryMs: number | null,
+  ) {
+    super(message);
+  }
+}
+
+/** Un solo reintento pendiente por celular en el proceso: si el cliente vuelve a escribir antes, se descarta el anterior. */
+const pendingRetries = new Map<string, symbol>();
 
 type ChatMessage = Record<string, unknown>;
 type Mutation = { tool: string; data: unknown };
@@ -225,6 +245,8 @@ export class GroqAssistant implements AiAssistantPort {
     if (codeInMessage(message.text)) return this.deps.fallback.handleMessage(message);
 
     const phone = normalizePhone(message.from);
+    // Si entra un mensaje nuevo mientras esperaba el reintento de uno anterior, aquel ya no debe responder.
+    pendingRetries.delete(phone);
     // Luis atiende este chat: ni respuesta, ni Groq, ni historial.
     if (await this.deps.pause.active(phone)) return { kind: "ignored" };
     // Foto, audio…: respuesta fija, sin modelo ni historial.
@@ -266,6 +288,12 @@ export class GroqAssistant implements AiAssistantPort {
       // Ya reservó, confirmó o canceló: se le dice eso, no las instrucciones de siempre.
       const rescue = done.length > 0 ? afterMutation(done.at(-1)!) : rescueReply(looked);
       if (!rescue) {
+        if (error instanceof RateLimitExhaustedError) {
+          await this.deps.messaging.sendText(phone, RATE_LIMIT_REPLY);
+          await this.notifyRateLimit(phone);
+          this.scheduleRetryOnce(phone, text, whatsapp, error.retryMs);
+          return { kind: "answered" };
+        }
         // Sin historial: este aviso no es parte de la conversación.
         // En un chat compartido ya está escribiendo a Luis: no se le manda "escribe a Luis".
         const luis = whatsapp && !shared ? `, o escribe a Luis ${reachLuis(whatsapp, this.deps.botNumber)}` : "";
@@ -291,6 +319,47 @@ export class GroqAssistant implements AiAssistantPort {
     } catch (error) {
       console.error("asistente de IA: no se pudo avisar a Luis", { error: String(error), phone: mask(phone) });
     }
+  }
+
+  private async notifyRateLimit(phone: string) {
+    try {
+      const name = (await this.deps.customers.findByPhone(phone))?.name.slice(0, 40);
+      await this.deps.push.notifyRateLimit(name);
+    } catch (error) {
+      console.error("asistente de IA: no se pudo avisar a Luis del límite", { error: String(error), phone: mask(phone) });
+    }
+  }
+
+  /** Espera lo que Groq indicó (acotado a 5–60 s) y reintenta ese mismo mensaje una sola vez si Luis no atendió antes. */
+  private scheduleRetryOnce(phone: string, text: string, whatsapp: string | undefined, retryMs: number | null) {
+    const waitMs = Math.min(MAX_BG_RETRY_MS, Math.max(MIN_BG_RETRY_MS, retryMs ?? DEFAULT_BG_RETRY_MS));
+    const token = Symbol("retry");
+    pendingRetries.set(phone, token);
+    const run = async () => {
+      try {
+        await (this.deps.sleep ?? ((ms) => new Promise<void>((done) => setTimeout(done, ms))))(waitMs);
+        if (pendingRetries.get(phone) !== token) return;
+        pendingRetries.delete(phone);
+        if (await this.deps.pause.active(phone)) return;
+        const done: Mutation[] = [];
+        const looked: Mutation[] = [];
+        const now = this.deps.now();
+        let reply: string;
+        try {
+          reply = await this.converse(phone, text, now, whatsapp, done, looked);
+        } catch (error) {
+          console.error("asistente de IA: reintento único sin respuesta", { error: String(error), phone: mask(phone) });
+          const rescue = done.length > 0 ? afterMutation(done.at(-1)!) : rescueReply(looked);
+          if (!rescue) return;
+          reply = rescue;
+        }
+        await this.deliver(phone, text, reply, now, done.length > 0);
+      } catch (error) {
+        console.error("asistente de IA: falló el reintento único", { error: String(error), phone: mask(phone) });
+      }
+    };
+    if (this.deps.scheduleRetry) this.deps.scheduleRetry(run);
+    else void run();
   }
 
   private async quickReply(phone: string, text: string, now: Date, whatsapp: string | undefined): Promise<{ reply: string; human?: true } | null> {
@@ -439,11 +508,12 @@ export class GroqAssistant implements AiAssistantPort {
 
   private async complete(messages: ChatMessage[], withTools: boolean, signal: AbortSignal, run: { model: string; deadline: number }) {
     let response = await this.post(run.model, messages, withTools, signal);
-    const wait = response.status === 429 ? retryAfterMs(response.headers) : null;
-    if (wait !== null && wait <= MAX_RETRY_WAIT_MS && run.deadline - Date.now() - wait >= MIN_LEFT_AFTER_WAIT_MS) {
-      console.warn(`asistente de IA: Groq 429 en ${run.model}; espera ${wait} ms y reintenta`);
-      await (this.deps.sleep ?? ((ms) => new Promise<void>((done) => setTimeout(done, ms))))(wait);
+    let rateLimitWait = response.status === 429 ? retryAfterMs(response.headers) : null;
+    if (rateLimitWait !== null && rateLimitWait <= MAX_RETRY_WAIT_MS && run.deadline - Date.now() - rateLimitWait >= MIN_LEFT_AFTER_WAIT_MS) {
+      console.warn(`asistente de IA: Groq 429 en ${run.model}; espera ${rateLimitWait} ms y reintenta`);
+      await (this.deps.sleep ?? ((ms) => new Promise<void>((done) => setTimeout(done, ms))))(rateLimitWait);
       response = await this.post(run.model, messages, withTools, signal);
+      if (response.status === 429) rateLimitWait = retryAfterMs(response.headers) ?? rateLimitWait;
     }
     const backup = this.deps.fallbackModel;
     // 429 (límite) o 5xx: una sola vez con el modelo de respaldo, dentro del mismo plazo.
@@ -451,6 +521,7 @@ export class GroqAssistant implements AiAssistantPort {
       console.warn(`asistente de IA: Groq ${response.status} en ${run.model}; se usa ${backup}`);
       run.model = backup;
       response = await this.post(backup, messages, withTools, signal);
+      if (response.status === 429) rateLimitWait = retryAfterMs(response.headers) ?? rateLimitWait;
     }
     // gpt-oss a veces corrompe el nombre de la herramienta ("cancelar_cita<|channel|>commentary"): Groq da 400 con lo que quiso llamar.
     if (response.status === 400 && withTools) {
@@ -461,7 +532,11 @@ export class GroqAssistant implements AiAssistantPort {
       return { content: null, tool_calls: [recovered] };
     }
     // Una clave mala u otro 4xx, o el respaldo también caído: se cae al básico.
-    if (!response.ok) throw new AssistantUnavailableError(`Groq ${response.status}: ${(await response.text()).slice(0, 200)}`);
+    if (!response.ok) {
+      const detail = `Groq ${response.status}: ${(await response.text()).slice(0, 200)}`;
+      if (response.status === 429) throw new RateLimitExhaustedError(detail, rateLimitWait);
+      throw new AssistantUnavailableError(detail);
+    }
     const raw: unknown = await response.json().catch(() => null);
     const parsed = completion.safeParse(raw);
     if (!parsed.success) throw new AssistantUnavailableError("Groq devolvió una respuesta inesperada");

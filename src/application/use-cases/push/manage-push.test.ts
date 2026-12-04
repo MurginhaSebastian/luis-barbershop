@@ -142,6 +142,16 @@ describe("aviso de reserva nueva", () => {
     expect(JSON.stringify(t.sent)).not.toMatch(/51\d{9}|9\d{8}/);
   });
 
+  test("cupo de Groq agotado: avisa a /panel/chats con nombre o 'Un cliente', sin celular", async () => {
+    await push.subscribe(sub(1));
+    await push.notifyRateLimit("Pedro");
+    await push.notifyRateLimit(undefined);
+    const [named, anonymous] = t.sent.map((x) => x.message);
+    expect(named).toEqual({ title: "Asistente en espera", body: "Pedro espera respuesta en WhatsApp", url: "/panel/chats" });
+    expect(anonymous.body).toBe("Un cliente espera respuesta en WhatsApp");
+    expect(JSON.stringify(t.sent)).not.toMatch(/51\d{9}|9\d{8}/);
+  });
+
   test("avisa cuando el cliente confirma por WhatsApp, sin su celular", async () => {
     await push.subscribe(sub(1));
     expect(await push.notifyConfirmed(appointment)).toEqual({ sent: 1, removed: 0, failed: 0 });

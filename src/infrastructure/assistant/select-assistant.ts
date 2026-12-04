@@ -22,7 +22,7 @@ export interface AssistantDeps {
   barbers: IBarberRepository;
   schedule: Pick<IScheduleRepository, "findBusinessHours">;
   pause: Pick<AssistantPauseUseCase, "active" | "handoff">;
-  push: Pick<ManagePushUseCase, "notifyHandoff">;
+  push: Pick<ManagePushUseCase, "notifyHandoff" | "notifyRateLimit">;
   customers: Pick<ICustomerRepository, "findByPhone">;
   now: () => Date;
   /** Número del bot, para saber si comparte chat con Luis. */
