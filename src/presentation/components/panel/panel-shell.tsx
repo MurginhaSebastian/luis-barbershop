@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarDays, Clock, ExternalLink, Globe, LogOut, MessageSquare, Package, Scissors, Users } from "lucide-react";
+import { CalendarDays, CalendarPlus, Clock, ExternalLink, Globe, LogOut, MessageSquare, Package, Scissors, Users } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -10,6 +10,7 @@ import { cn } from "@/presentation/lib/utils";
 
 const SECTIONS = [
   { href: "/panel", label: "Agenda", Icon: CalendarDays },
+  { href: "/panel/reservar", label: "Reservar", Icon: CalendarPlus },
   { href: "/panel/chats", label: "Chats", Icon: MessageSquare },
   { href: "/panel/servicios", label: "Servicios", Icon: Scissors },
   { href: "/panel/productos", label: "Productos", Icon: Package },

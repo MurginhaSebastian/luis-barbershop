@@ -3,7 +3,7 @@ import { type Customer, normalizePhone } from "@/core/entities/customer";
 import { TimeSlot } from "@/core/entities/time-slot";
 import { BookingWindowError, SlotUnavailableError } from "@/core/errors/domain-errors";
 import { bookingArea } from "@/core/catalog/rules";
-import { addDays, bookingWindow, shopDateOf } from "@/core/scheduling/availability";
+import { addDays, bookingWindow, shopDateOf, shopWeekday } from "@/core/scheduling/availability";
 import type { ICustomerRepository } from "@/application/ports/repositories/customer-repository";
 import { type AvailabilityDeps, type BarberSlots, findFreeSlotsByBarber, loadBookableServices } from "./availability";
 import type { BookingResult } from "./create-appointment";
@@ -39,13 +39,17 @@ function unionSlots(byBarber: readonly BarberSlots[]): TimeSlot[] {
 export class BookFromPanelUseCase {
   constructor(private readonly deps: BookFromPanelDeps) {}
 
-  async availableSlots(input: PanelSlotsInput): Promise<{ slots: TimeSlot[]; alternatives?: SlotAlternatives }> {
+  async availableSlots(input: PanelSlotsInput): Promise<{ slots: TimeSlot[]; closed: boolean; alternatives?: SlotAlternatives }> {
     const services = await loadBookableServices(this.deps.services, input.serviceIds);
     const duration = totalDuration(services);
     const area = bookingArea(services);
-    const byBarber = await findFreeSlotsByBarber(this.deps, input.barberId, input.date, duration, area, { immediate: true });
+    const [hours, byBarber] = await Promise.all([
+      this.deps.schedule.findBusinessHours(shopWeekday(input.date)),
+      findFreeSlotsByBarber(this.deps, input.barberId, input.date, duration, area, { immediate: true }),
+    ]);
+    const closed = hours.length === 0;
     const slots = unionSlots(byBarber);
-    if (slots.length > 0) return { slots };
+    if (slots.length > 0) return { slots, closed };
 
     let otherBarbers: SlotAlternatives["otherBarbers"] = [];
     if (input.barberId) {
@@ -58,12 +62,12 @@ export class BookFromPanelUseCase {
     const last = shopDateOf(bookingWindow(this.deps.now(), 0).notAfter);
     for (let date = addDays(input.date, 1); date <= last; date = addDays(date, 1)) {
       const nextSlots = unionSlots(await findFreeSlotsByBarber(this.deps, input.barberId, date, duration, area, { immediate: true }));
-      if (nextSlots.length > 0) return { slots, alternatives: { otherBarbers, nextFree: { date, slots: nextSlots } } };
+      if (nextSlots.length > 0) return { slots, closed, alternatives: { otherBarbers, nextFree: { date, slots: nextSlots } } };
     }
-    return { slots, alternatives: { otherBarbers, nextFree: null } };
+    return { slots, closed, alternatives: { otherBarbers, nextFree: null } };
   }
 
-  async execute(input: BookFromPanelInput): Promise<BookingResult> {
+  async execute(input: BookFromPanelInput): Promise<BookingResult & { barberName: string }> {
     const services = await loadBookableServices(this.deps.services, input.serviceIds);
     const now = this.deps.now();
     const { notBefore, notAfter } = bookingWindow(now, 0);
@@ -94,8 +98,9 @@ export class BookFromPanelUseCase {
 
     const slot = TimeSlot.ofMinutes(input.start, totalDuration(services));
     const options = await Promise.all(
-      candidates.map(async ({ barberId, isOwner }) => ({
+      candidates.map(async ({ barberId, name, isOwner }) => ({
         barberId,
+        name,
         isOwner,
         displacing: (await this.deps.appointments.findByBarberInRange(barberId, slot)).filter(
           (a) => a.status === AppointmentStatus.AT_RISK,
@@ -104,7 +109,7 @@ export class BookFromPanelUseCase {
     );
     options.sort((a, b) => a.displacing.length - b.displacing.length || Number(a.isOwner) - Number(b.isOwner));
 
-    for (const { barberId, displacing } of options) {
+    for (const { barberId, name, displacing } of options) {
       const appointment = Appointment.bookConfirmed({
         id: crypto.randomUUID(),
         barberId,
@@ -116,7 +121,7 @@ export class BookFromPanelUseCase {
       });
       try {
         await this.deps.appointments.save(appointment, displacing);
-        return { appointment, displaced: displacing.map((a) => a.changeStatus(AppointmentStatus.EXPIRED)) };
+        return { appointment, barberName: name, displaced: displacing.map((a) => a.changeStatus(AppointmentStatus.EXPIRED)) };
       } catch (error) {
         if (!(error instanceof SlotUnavailableError)) throw error;
       }

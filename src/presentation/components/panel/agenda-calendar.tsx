@@ -335,7 +335,7 @@ export function AgendaCalendar(props: { agenda: Agenda; date: string; today: str
             </div>
           )}
           <Link
-            href="/reservar"
+            href={`/panel/reservar?dia=${date}`}
             className={cn(
               "inline-flex min-h-10 shrink-0 items-center justify-center gap-gutter-xs rounded-sm bg-gold px-4 font-label text-label-lg text-on-gold hover:opacity-90",
               motion,

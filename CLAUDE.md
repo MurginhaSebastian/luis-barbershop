@@ -183,7 +183,7 @@ si `npm run lint` se queja de un import entre capas, se corrige el diseño, no l
   WhatsApp). Los mosaicos enlazan a `/reservar?servicios=<id>`, que solo marca el servicio.
 - Con la IA activa (`getAssistantWhatsApp()`, leído en componentes dinámicos bajo `<Suspense>`), todos los botones de
   reservar (cabecera, portada, barra móvil, mosaicos, cierre, pie) van al WhatsApp del asistente (`bookingCta`,
-  `BookLink`) y "Cómo reservar" describe esos pasos; `/reservar` queda como plan B (panel "+ Nueva cita" y sin IA). El
+  `BookLink`) y "Cómo reservar" describe esos pasos; `/reservar` queda como plan B público sin IA. El
   botón flotante sigue siendo el contacto de Luis.
 - Contacto, secciones visibles y fotos de la portada viven en la tabla `site_settings` (una fila JSON),
   editables en `/panel/web`. `readSiteSettings` (`core/entities/site.ts`) lee lo guardado sin fiarse y
@@ -217,7 +217,7 @@ si `npm run lint` se queja de un import entre capas, se corrige el diseño, no l
   `#agenda-dia`), a la derecha `<aside>` "Pendientes / En riesgo" (`PendingColumn`: citas sin confirmar de cualquier día,
   con sus acciones, y al final `PushToggle`); en pantallas pequeñas va debajo. Vistas Día, Semana y Mes (`?vista=&dia=`;
   `GetAgendaUseCase` recibe `{ date, view }`) y barra superior de 52 px (título, ‹ Hoy ›, control Día | Semana | Mes,
-  filtro por barbero con `aria-pressed` y "+ Nueva cita"). Día y semana son una grilla de `CAL_PX_PER_MINUTE` por minuto
+  filtro por barbero con `aria-pressed` y "+ Nueva cita", que abre `/panel/reservar?dia=…`). `/panel/reservar` (`BookFromPanelUseCase`, `PanelBooking`) es la reserva manual en una sola pantalla al estilo Stitch (servicio → profesional → día y horas libres verificadas con inicio inmediato hoy → nombre y celular opcional): nace `CONFIRMED`, sin código ni vencimiento, y sin el tope público de 2 citas. Día y semana son una grilla de `CAL_PX_PER_MINUTE` por minuto
   (`presentation/lib/timeline.ts`: `gridHours`, `toGrid`, `placeDay`): las citas que se cruzan van en carriles lado a
   lado, con `position: absolute` solo dentro de la grilla; cerrado y bloqueos van sombreados. Con un barbero a la vista
   (elegido en el filtro, que se arma con `Agenda.activeBarbers`, o único barbero activo), la vista Día dibuja los huecos libres (`freeGaps`, un recuadro punteado no interactivo; `AT_RISK` no

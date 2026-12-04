@@ -23,15 +23,19 @@ export function AppointmentActions(props: { item: AgendaItem; changeStatus: Chan
   const { status } = item;
   if (status !== "PENDING" && status !== "CONFIRMED" && status !== "AT_RISK") return null;
 
+  const hasPhone = Boolean(item.phone);
   const change = (next: AppointmentStatus, message?: string) => {
     // Se abre aquí, durante el toque: después del await el navegador lo bloquearía.
-    if (message) window.open(whatsappLink(item.phone, message), "_blank", "noopener");
+    if (message && hasPhone) window.open(whatsappLink(item.phone, message), "_blank", "noopener");
     startTransition(async () => setError((await props.changeStatus(item.id, next)).error));
   };
 
   const cancel = () => {
-    if (window.confirm(`¿Cancelar la cita de ${item.customerName}? Se abrirá WhatsApp para avisarle.`)) {
-      change("CANCELLED", cancellationMessage(item));
+    const prompt = hasPhone
+      ? `¿Cancelar la cita de ${item.customerName}? Se abrirá WhatsApp para avisarle.`
+      : `¿Cancelar la cita de ${item.customerName}?`;
+    if (window.confirm(prompt)) {
+      change("CANCELLED", hasPhone ? cancellationMessage(item) : undefined);
     }
   };
 
@@ -43,15 +47,17 @@ export function AppointmentActions(props: { item: AgendaItem; changeStatus: Chan
             Confirmar cita
           </button>
         )}
-        <a
-          href={whatsappLink(item.phone, status === "CONFIRMED" ? confirmationMessage(item) : contactMessage(item))}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={cn(secondary, "col-span-2")}
-        >
-          <MessageCircle aria-hidden className="size-4" />
-          Enviar WhatsApp
-        </a>
+        {hasPhone && (
+          <a
+            href={whatsappLink(item.phone, status === "CONFIRMED" ? confirmationMessage(item) : contactMessage(item))}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={cn(secondary, "col-span-2")}
+          >
+            <MessageCircle aria-hidden className="size-4" />
+            Enviar WhatsApp
+          </a>
+        )}
         {status !== "PENDING" && (
           <>
             <button type="button" disabled={pending} className={secondary} onClick={() => change("COMPLETED")}>

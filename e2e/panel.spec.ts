@@ -626,3 +626,27 @@ test.describe("chats", () => {
     expect(outline.width).toBeGreaterThan(0);
   });
 });
+
+test.describe("reserva manual en el panel (/panel/reservar)", () => {
+  test("exige sesión, se abre desde + Nueva cita, crea la cita confirmada y es accesible sin desborde", async ({ page }) => {
+    await page.goto("/panel/reservar");
+    await expect(page).toHaveURL(/\/panel\/entrar$/);
+
+    await login(page);
+    await page.getByRole("link", { name: "Nueva cita" }).click();
+    await expect(page).toHaveURL(/\/panel\/reservar/);
+    await expect(page.getByRole("heading", { name: "Reservar", level: 1 })).toBeVisible();
+
+    const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
+    expect(violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
+
+    await page.getByLabel("Nombre del cliente").fill("Cliente Manual");
+    await page.getByRole("button", { name: "Guardar cita confirmada" }).click();
+    await expect(page.getByText("Cita confirmada")).toBeVisible();
+    expect(await statuses()).toEqual(["CONFIRMED"]);
+
+    await page.getByRole("link", { name: "Ver en la agenda" }).click();
+    await expect(page.getByRole("heading", { name: "Agenda", level: 1 })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Cliente Manual/ })).toBeVisible();
+  });
+});
