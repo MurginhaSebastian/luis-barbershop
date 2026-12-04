@@ -28,6 +28,10 @@ test("el prompt habla de tú tras reservar y limita las sugerencias de un estilo
   expect(withUrl).toContain("1 o 2 frases cortas");
   expect(withUrl).toContain("No listes el catálogo ni des precio o duración salvo que el cliente pregunte");
   expect(withUrl).toContain("¿Qué servicio te vas a hacer?");
+  expect(withUrl).toContain("taper = Fade");
+  expect(withUrl).toContain("perfilar, arreglar o recortar la barba");
+  expect(withUrl).toContain("¿Quisiste decir <A>?");
+  expect(withUrl).toContain("No entendí qué servicio buscas, ¿me lo dices de otra forma?");
 });
 const ME = "51900000001";
 const message = (text: string) => ({ id: "wamid.1", from: ME, text });

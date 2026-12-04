@@ -322,7 +322,7 @@ si `npm run lint` se queja de un import entre capas, se corrige el diseño, no l
   (`describeWeeklyHours`, `core/scheduling/`) y regla 12: atiende todos los días, también los cerrados, y ofrece el
   siguiente día abierto. Si el servicio existe en las dos áreas o no está claro, pregunta exacto "¿Te estás
   refiriendo al área de Barbería o al área de Spa y estilista?"; si solo existe en una, no pregunta. Sinónimos
-  (desvanecido es fade, uñas es manicure o pedicure). Un estilo fuera de la lista: no inventa, invita a venir con una
+  (desvanecido/taper = fade, rebajar el pelo/corte normal = clásico, perfilar la barba, ondas/rulos, planchita, uñas, rayitos/platinado; ante jerga ambigua como "una acicalada" pregunta "¿Quisiste decir …?" sin precios, y si no reconoce nada pide decirlo de otra forma). Un estilo fuera de la lista: no inventa, invita a venir con una
   foto, recuerda que solo agenda y enlaza a `<SITE_URL>/#servicios` sin listar ni dar precios. Las palabras de confianza ("vecino", "jefe", "causa") son
   trato cordial, sin preferencia de barbero. Regla 6: preguntar por Luis o el dueño ("¿va a estar?", "¿me va a
   cortar?") no es pedir una persona: con cita dice con quién es, sin cita consulta sus horas.
