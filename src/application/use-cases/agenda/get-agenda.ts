@@ -50,6 +50,9 @@ export type AgendaView = "dia" | "semana" | "mes";
 /** Lunes (inclusive) de la semana de esa fecha. */
 const mondayOf = (date: string) => addDays(date, -((shopWeekday(date) + 6) % 7));
 
+/** Una reserva de paso sin celular guarda un marcador interno único: en la agenda sale vacío. */
+const numericPhone = (phone: string | undefined) => (phone && /^\d+$/.test(phone) ? phone : "");
+
 function visibleDays(date: string, view: AgendaView): string[] {
   if (view === "dia") return [date];
   let first = mondayOf(date);
@@ -103,7 +106,7 @@ export class GetAgendaUseCase {
           end: a.slot.end.toISOString(),
           status: a.status,
           customerName: a.customerName,
-          phone: customers.find((c) => c.id === a.customerId)?.phone ?? "",
+          phone: numericPhone(customers.find((c) => c.id === a.customerId)?.phone),
           barberName: barbers.find((b) => b.id === a.barberId)?.name ?? "",
           services: a.services.map((s) => s.name),
           products: a.products.map((p) => `${p.quantity} × ${p.name}`),

@@ -87,6 +87,18 @@ export class Appointment {
     return Appointment.restore({ ...input, slot, status: soon ? AppointmentStatus.CONFIRMED : AppointmentStatus.PENDING });
   }
 
+  /** Reserva manual desde el panel del barbero: nace confirmada sin importar cuánta antelación falte. */
+  static bookConfirmed(input: Omit<AppointmentProps, "slot" | "status"> & { start: Date }): Appointment {
+    if (input.services.length === 0) {
+      throw new InvalidAppointmentError("La cita necesita al menos un servicio.");
+    }
+    if (input.products.some((p) => !Number.isInteger(p.quantity) || p.quantity < 1)) {
+      throw new InvalidAppointmentError("La cantidad de cada producto debe ser un entero positivo.");
+    }
+    const slot = TimeSlot.ofMinutes(input.start, totalDuration(input.services));
+    return Appointment.restore({ ...input, slot, status: AppointmentStatus.CONFIRMED });
+  }
+
   /** Reconstruye una cita ya persistida (uso de los repositorios). */
   static restore(p: AppointmentProps): Appointment {
     return new Appointment(p.id, p.barberId, p.customerId, p.customerName, p.slot, p.status, p.services, p.products);

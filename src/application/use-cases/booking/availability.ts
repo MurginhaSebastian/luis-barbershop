@@ -32,6 +32,7 @@ export async function findFreeSlots(
   barberId: string,
   date: string,
   durationMinutes: number,
+  options?: { immediate?: boolean },
 ): Promise<TimeSlot[]> {
   const barber = await deps.barbers.findById(barberId);
   if (!barber?.active) throw new NotFoundError("Barbero");
@@ -43,7 +44,7 @@ export async function findFreeSlots(
     deps.appointments.findByBarberInRange(barberId, range),
   ]);
   const busy = [...blocks, ...appointments.filter((a) => a.blocksSchedule()).map((a) => a.slot)];
-  return availableSlots({ date, hours, busy, durationMinutes, now: deps.now() });
+  return availableSlots({ date, hours, busy, durationMinutes, now: deps.now(), immediate: options?.immediate });
 }
 
 export interface BarberSlots {
@@ -60,6 +61,7 @@ export async function findFreeSlotsByBarber(
   date: string,
   durationMinutes: number,
   area: ServiceArea,
+  options?: { immediate?: boolean },
 ): Promise<BarberSlots[]> {
   let barbers: Barber[];
   if (barberId) {
@@ -74,7 +76,7 @@ export async function findFreeSlotsByBarber(
       barberId: b.id,
       name: b.name,
       isOwner: b.isOwner ?? false,
-      slots: await findFreeSlots(deps, b.id, date, durationMinutes),
+      slots: await findFreeSlots(deps, b.id, date, durationMinutes, options),
     })),
   );
 }

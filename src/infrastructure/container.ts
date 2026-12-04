@@ -8,6 +8,7 @@ import { ManageSiteUseCase } from "@/application/use-cases/admin/manage-site";
 import { ManagePushUseCase } from "@/application/use-cases/push/manage-push";
 import { ManageScheduleUseCase } from "@/application/use-cases/admin/manage-schedule";
 import { GetAvailableSlotsUseCase } from "@/application/use-cases/booking/get-available-slots";
+import { BookFromPanelUseCase } from "@/application/use-cases/booking/book-from-panel";
 import { CreateAppointmentUseCase } from "@/application/use-cases/booking/create-appointment";
 import { BookingConfirmationUseCase } from "@/application/use-cases/booking/booking-confirmation";
 import { AssistantPauseUseCase } from "@/application/use-cases/assistant/assistant-pause";
@@ -80,6 +81,7 @@ export function getUseCases() {
     getCatalog: new GetCatalogUseCase(deps),
     getAvailableSlots,
     createAppointment,
+    bookFromPanel: new BookFromPanelUseCase(deps),
     bookingConfirmation,
     /** Lo que escriben al número automático: se reclama cada mensaje y lo atiende el asistente elegido. */
     incomingMessages: new HandleIncomingMessageUseCase({

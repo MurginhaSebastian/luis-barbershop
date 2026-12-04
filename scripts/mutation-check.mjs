@@ -92,6 +92,7 @@ const mutants = [
   ["Webhook: un eco de nuestra propia API pausa el chat", "src/app/api/whatsapp/route.ts", "if (!byApi && phone &&", "if (phone &&"],
   ["Asistente: habla aunque Luis tenga el chat en pausa", "src/infrastructure/assistant/groq-assistant.ts", 'if (await this.deps.pause.active(phone)) return { kind: "ignored" };', ""],
   ["Asistente: el reintento tras 429 habla aunque Luis haya atendido", "src/infrastructure/assistant/groq-assistant.ts", "if (await this.deps.pause.active(phone)) return;", ""],
+  ["Panel: una reserva manual nace pendiente en vez de confirmada", "src/core/entities/appointment.ts", "return Appointment.restore({ ...input, slot, status: AppointmentStatus.CONFIRMED });", "return Appointment.restore({ ...input, slot, status: AppointmentStatus.PENDING });"],
 ];
 
 const runTests = () => spawnSync("npx vitest run", { shell: true, stdio: "ignore" }).status;
