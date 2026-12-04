@@ -50,6 +50,7 @@ export function quickReplyKind(text: string): QuickReplyKind | null {
   if (!/[\p{L}\p{N}]/u.test(t) || /^[^\p{L}\p{N}]*\p{L}[^\p{L}\p{N}]*$/u.test(t)) return "nonsense";
   // Letras repetidas ("holaaa", "buenass") cuentan como una.
   const words = t.replace(/(\p{L})\1+/gu, "$1").split(/[^\p{L}]+/u).filter(Boolean);
-  if (words.length > 0 && words.every((w) => GREETING_WORDS.has(w)) && !/\p{N}/u.test(t)) return "greeting";
+  const greeting = words.filter((word) => word !== "luis");
+  if (greeting.length > 0 && greeting.every((w) => GREETING_WORDS.has(w)) && !/\p{N}/u.test(t)) return "greeting";
   return null;
 }

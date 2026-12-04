@@ -33,6 +33,17 @@ test("el prompt habla de tú tras reservar y limita las sugerencias de un estilo
   expect(withUrl).toContain("¿Quisiste decir <A>?");
   expect(withUrl).toContain("No entendí qué servicio buscas, ¿me lo dices de otra forma?");
 });
+
+test("el prompt conserva el hilo y ayuda a aclarar mensajes incompletos", () => {
+  const prompt = systemPrompt("51900000000");
+  expect(prompt).toContain("aprovecha lo que sí entendiste");
+  expect(prompt).toContain("pregunta solo por el dato dudoso");
+  expect(prompt).toContain("«llego de 20» significa «llego en 20 minutos»");
+  expect(prompt).toContain("«corte regular» y «el simple»");
+  expect(prompt).toContain("una hora suelta pertenece a la cita existente");
+  expect(prompt).toContain("el cierre no es una hora de inicio");
+});
+
 const ME = "51900000001";
 const message = (text: string) => ({ id: "wamid.1", from: ME, text });
 const call = (id: string, name: string, args: unknown = {}) => ({ id, type: "function", function: { name, arguments: JSON.stringify(args) } });
@@ -274,8 +285,9 @@ describe("límite de uso por celular", () => {
 
 describe("respuestas fijas", () => {
   test.each([
-    ["hola", "¡Hola! Soy el asistente automático de reservas de D'luiss Barber Shop. Atendemos lun–sáb 9:00–13:00 y 14:00–20:00; dom cerrado. Escríbeme qué servicio y horario buscas (ej: 'Fade mañana a las 5 pm') y te ayudo al instante."],
-    ["👍", "No logré entenderte. Escríbeme en texto qué corte deseas y para qué día y hora quieres tu cita."],
+    ["hola", "¡Hola! Soy el asistente de D'luiss Barber Shop. ¿En qué te ayudo?"],
+    ["Luis, buen día", "¡Hola! Soy el asistente de D'luiss Barber Shop. ¿En qué te ayudo?"],
+    ["👍", "No entendí ese mensaje. ¿Me cuentas con palabras en qué te ayudo?"],
     ["quiero hablar con Luis", humanHandoffText("51900000000")],
   ])("%s: sin Groq, se guarda en el historial", async (text, reply) => {
     const t = makeAssistant([]);
@@ -285,6 +297,22 @@ describe("respuestas fijas", () => {
     expect(t.history).toEqual([
       { role: "user", content: text },
       { role: "assistant", content: reply },
+    ]);
+  });
+
+  test("omite los ejemplos espontáneos y conserva lo entendido", async () => {
+    const t = makeAssistant([
+      groq({ content: "¿Qué servicio te gustaría hacer? (por ejemplo, Clásico, Fade, manicure, etc.)" }),
+      groq({ content: "Entiendo que llegas en 20 minutos. ¿Qué servicio te vas a hacer (por ejemplo, Fade o barba)?" }),
+      groq({ content: "¿Quisiste decir Clásico o Fade?" }),
+    ]);
+    await t.assistant.handleMessage(message("Estás libre"));
+    await t.assistant.handleMessage(message("Mano llego de 20"));
+    await t.assistant.handleMessage(message("una acicalada"));
+    expect(t.sendText.mock.calls.map(([, reply]) => reply)).toEqual([
+      "¿Qué servicio te gustaría hacer?",
+      "Entiendo que llegas en 20 minutos. ¿Qué servicio te vas a hacer?",
+      "¿Quisiste decir Clásico o Fade?",
     ]);
   });
 
@@ -407,7 +435,7 @@ describe("multimedia", () => {
     const t = makeAssistant([]);
     expect(await t.assistant.handleMessage({ ...message(""), media: true })).toEqual({ kind: "answered" });
     expect(t.fetchImpl).not.toHaveBeenCalled();
-    expect(t.sendText).toHaveBeenCalledWith(ME, expect.stringContaining("solo leo mensajes de texto"));
+    expect(t.sendText).toHaveBeenCalledWith(ME, "Por ahora solo leo texto. ¿Me cuentas por aquí en qué te ayudo?");
     expect(t.history).toEqual([]);
   });
 });
@@ -443,11 +471,11 @@ describe("prompt apto para la caché de Groq", () => {
 });
 
 describe("contexto", () => {
-  test("pasa los últimos 6 turnos de las 2 últimas horas, y el siguiente mensaje los recibe", async () => {
+  test("pasa los últimos 10 turnos de las 2 últimas horas, y el siguiente mensaje los recibe", async () => {
     const t = makeAssistant([groq({ content: "¿Para qué día?" }), groq({ content: "¿A qué hora?" })]);
     await t.assistant.handleMessage(message("Quiero corte y barba"));
     await t.assistant.handleMessage(message("mañana"));
-    expect(t.conversations.recent).toHaveBeenCalledWith(ME, new Date(NOW.getTime() - 2 * 3600_000), 6);
+    expect(t.conversations.recent).toHaveBeenCalledWith(ME, new Date(NOW.getTime() - 2 * 3600_000), 10);
     const second = t.bodies()[1].messages;
     expect(second.slice(1).map((m: { content: string }) => m.content)).toEqual(["Quiero corte y barba", "¿Para qué día?", `mañana\n\n${contextBlock(NOW, "Pedro")}`]);
   });

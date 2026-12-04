@@ -8,6 +8,9 @@ const LEADING_JUNK = /^(?:[\s?]|\.{2,}|…)+/;
 /** Instrucciones de formato copiadas del prompt: "(una por línea)", "(ver slots)", "(startTime)". */
 const FORMAT_HINT = /[ \t]*\([^()\n]*\b(?:por l[ií]nea|slots?|starttimes?|herramientas?)\b[^()\n]*\)/gi;
 
+/** El modelo a veces añade ejemplos a la pregunta por el servicio aunque nadie los pidió. */
+const SERVICE_EXAMPLES = /(¿qu[eé] servicio\b[^?¿()\r\n]*?\??)[ \t]*\((?:por ejemplo|p\.[ \t]*ej\.|ejemplo|ej\.)[^()\r\n]*\)/gi;
+
 /** Caracteres invisibles y asteriscos de negrita sin texto: basura del modelo. */
 const INVISIBLE = /[\u200b-\u200d\u2060\ufeff]/g;
 const EMPTY_BOLD = /(^|\s)\*{1,2}(?=\s*[?!.,]|\s*$)/gm;
@@ -18,6 +21,7 @@ export function cleanModelText(text: string): string {
     .replace(INVISIBLE, "")
     .replace(EMPTY_BOLD, "$1")
     .replace(FORMAT_HINT, "")
+    .replace(SERVICE_EXAMPLES, "$1")
     .split("\n")
     .map((line) => (line.trim() === "" ? "" : line))
     .filter((line) => line === "" || (CONTENT.test(line) && !QUESTION_RUN.test(line + " ") && !(FILLER_LINE.test(line) && line.length <= 40)))

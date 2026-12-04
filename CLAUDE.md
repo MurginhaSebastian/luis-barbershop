@@ -333,7 +333,7 @@ si `npm run lint` se queja de un import entre capas, se corrige el diseño, no l
   devuelve además `customerName`, `durationMinutes` y `price`; `afterMutation` arma el texto cálido ("¡Listo, Pedro! Tu
   cita de Fade con Luis para el … quedó separada (S/ 35). Te escribiré 35 minutos antes.") sin mandar a escribir a Luis.
   El aviso "no puedo responderte" tampoco lo menciona en un chat compartido.
-- Contexto: `assistant_messages` (migración 0010), los últimos 6 turnos de las 2 últimas horas por celular, ordenados
+- Contexto: `assistant_messages` (migración 0010), los últimos 10 turnos de las 2 últimas horas por celular, ordenados
   por secuencia, no por hora. Al escribir se borra lo de más de 24 h de cualquier celular: ese historial más largo
   sirve para contar el uso (`countUserTurns`).
 - Barreras de ahorro de tokens (límite gratuito de Groq por minuto): el texto del cliente se recorta a 250 caracteres
