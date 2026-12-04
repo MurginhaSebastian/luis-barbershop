@@ -110,8 +110,9 @@ function scriptedWorld(mine: Mine, calls: Call[]) {
 }
 
 const stats = { tokens: 0, rate429: 0 };
-/** fetch real que cuenta tokens y 429. No reintenta aquí: el asistente tiene 12 s en total; se reintenta el caso. */
+/** Cuenta tokens y conserva el cupo del bot desde el primer 429. */
 async function groqFetch(input: Parameters<typeof fetch>[0], init?: RequestInit): Promise<Response> {
+  if (stats.rate429 > 0) return new Response("Cupo agotado durante la evaluación", { status: 429 });
   const res = await fetch(input, init);
   if (res.status === 429) stats.rate429++;
   else if (res.ok) stats.tokens += (await res.clone().json().catch(() => null))?.usage?.total_tokens ?? 0;
@@ -345,25 +346,30 @@ const SCENARIOS: Scenario[] = [
 ];
 
 const results: [string, string][] = [];
-afterEach(() => sleep(PAUSE_MS));
+afterEach(() => (stats.rate429 === 0 ? sleep(PAUSE_MS) : undefined));
 afterAll(() => {
   const count = (p: string) => results.filter(([, r]) => r.startsWith(p)).length;
   console.log(
-    ["", "Caso | resultado", ...results.map(([n, r]) => `${n} | ${r}`), `ok ${count("ok")} / fallo ${count("fallo")} / sin respuesta ${count("sin respuesta")} · tokens ${stats.tokens} · 429: ${stats.rate429}`].join("\n"),
+    ["", "Caso | resultado", ...results.map(([n, r]) => `${n} | ${r}`), `ok ${count("ok")} / fallo ${count("fallo")} / sin respuesta ${count("sin respuesta")} / cupo agotado ${count("cupo")} · tokens ${stats.tokens} · 429: ${stats.rate429}`].join("\n"),
   );
 });
 
 describe.skipIf(!process.env.GROQ_API_KEY)("asistente de IA contra Groq real", () => {
-  test.each(SCENARIOS)("$name", async (s) => {
+  test.for(SCENARIOS)("$name", async (s, context) => {
+    if (stats.rate429 > 0) context.skip();
     let r = await run(s);
-    // Límite por minuto del plan gratis (429) o tiempo agotado: se espera y se repite el caso hasta 3 veces.
-    for (let retry = 0; r.viaFallback && retry < 3; retry++) {
+    // Un reintento por fallo transitorio mientras Groq no haya devuelto un 429.
+    if (r.viaFallback && stats.rate429 === 0) {
       await sleep(25_000);
       r = await run(s);
     }
+    if (stats.rate429 > 0) {
+      results.push([s.name, "cupo de Groq (429): evaluación detenida"]);
+      throw new Error("Groq devolvió 429. Se detiene la evaluación para conservar el cupo del bot.");
+    }
     if (r.viaFallback) {
       results.push([s.name, `sin respuesta de Groq (${r.why.slice(0, 700)})`]);
-      return;
+      throw new Error(`Sin respuesta de Groq: ${r.why || r.reply}`);
     }
     const failure = s.check(r);
     results.push([s.name, failure ? `fallo (${failure}) → "${r.reply.replace(/\s+/g, " ").slice(0, 160)}"` : `ok → "${r.reply.replace(/\s+/g, " ").slice(0, 400)}"`]);

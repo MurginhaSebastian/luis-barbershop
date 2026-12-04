@@ -633,17 +633,39 @@ test.describe("reserva manual en el panel (/panel/reservar)", () => {
     await expect(page).toHaveURL(/\/panel\/entrar$/);
 
     await login(page);
+    const bookingLink = page.getByRole("navigation", { name: "Secciones del panel" }).getByRole("link", { name: "Reservar", exact: true });
+    await bookingLink.click();
+    await expect(page).toHaveURL(/\/panel\/reservar$/);
+    await expect(bookingLink).toHaveAttribute("aria-current", "page");
+    await page.getByRole("link", { name: "Agenda", exact: true }).click();
     await page.getByRole("link", { name: "Nueva cita" }).click();
     await expect(page).toHaveURL(/\/panel\/reservar/);
     await expect(page.getByRole("heading", { name: "Reservar", level: 1 })).toBeVisible();
 
     const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
     expect(violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 
+    const fade = page.getByRole("button", { name: /^Fade / });
+    await expect(fade).toHaveAttribute("aria-pressed", "false");
+    await fade.click();
+    await page.getByRole("group", { name: "Elegir profesional" }).getByRole("button", { name: /Barbero invitado/ }).click();
+    const futureDay = page.getByRole("list", { name: "Elegir día" }).locator("button:not(:disabled)").nth(2);
+    await futureDay.click();
+    await expect(futureDay).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByText("Verificando agenda…")).toBeHidden();
+    await page.getByRole("button", { name: "11:00", exact: true }).click();
     await page.getByLabel("Nombre del cliente").fill("Cliente Manual");
+    await page.getByLabel("Celular (opcional)").fill("912 345 678");
     await page.getByRole("button", { name: "Guardar cita confirmada" }).click();
     await expect(page.getByText("Cita confirmada")).toBeVisible();
-    expect(await statuses()).toEqual(["CONFIRMED"]);
+    const booked = await withE2eDatabase(async (db) => (await db.query(`
+      SELECT a.status, b.name AS barber, c.phone,
+             to_char(a.starts_at AT TIME ZONE 'America/Lima', 'HH24:MI') AS time,
+             EXISTS (SELECT 1 FROM appointment_services s WHERE s.appointment_id = a.id AND s.name = 'Fade') AS fade
+      FROM appointments a JOIN barbers b ON a.barber_id = b.id JOIN customers c ON a.customer_id = c.id
+    `)).rows);
+    expect(booked).toEqual([{ status: "CONFIRMED", barber: "Barbero invitado", phone: "51912345678", time: "11:00", fade: true }]);
 
     await page.getByRole("link", { name: "Ver en la agenda" }).click();
     await expect(page.getByRole("heading", { name: "Agenda", level: 1 })).toBeVisible();
