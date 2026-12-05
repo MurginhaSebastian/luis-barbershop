@@ -23,6 +23,7 @@ vi.mock("@/infrastructure/container", () => ({
   getWhatsAppConfig: () => mocks.config,
   getMessageBatcher: () => mocks.batcher,
   getUseCases: () => ({
+    wasSentByApi: async (id: string) => id === "wamid.durable",
     incomingMessages: { execute: mocks.handleMessage, claim: mocks.claim },
     assistantPause: { luisAttends: mocks.luisAttends },
     managePush: { notifyConfirmed: mocks.notifyConfirmed, notifyCancelled: mocks.notifyCancelled },
@@ -158,13 +159,14 @@ describe("ecos de Luis (smb_message_echoes)", () => {
 
   test("un eco de Luis con destinatario pausa ese chat", async () => {
     expect((await post(echo())).status).toBe(200);
-    expect(mocks.luisAttends).toHaveBeenCalledWith("51900000001");
+    expect(mocks.luisAttends).toHaveBeenCalledWith("51900000001", expect.any(String));
     expect(mocks.handleMessage).not.toHaveBeenCalled();
   });
 
   test("se ignoran el eco de nuestra API, el que no trae destinatario y el de otro phone_number_id", async () => {
     mocks.apiIds.add("wamid.API");
     await post(echo({ id: "wamid.API" }));
+    await post(echo({ id: "wamid.durable" }));
     await post(echo({ to: "" }));
     await post(echo({ phoneNumberId: "OTRO" }));
     expect(mocks.luisAttends).not.toHaveBeenCalled();

@@ -136,6 +136,35 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
+describe("conversaciones del local", () => {
+  test("una confirmación usa exactamente las 17:30 de Lima aunque Groq no esté disponible", async () => {
+    const t = makeAssistant([]);
+    t.history.push({ role: "assistant", content: "¿Confirmas esta reserva?\nServicio: Fade\nProfesional: Luis\nFecha: 2026-11-17 a las 17:30\nNombre: Willy" });
+    await t.assistant.handleMessage(message("Confirmo\nSí"));
+    await t.assistant.handleMessage(message("Sí"));
+    expect(t.fetchImpl).not.toHaveBeenCalled();
+    expect(t.executeTool).toHaveBeenCalledTimes(1);
+    expect(t.executeTool.mock.calls[0][0].arguments).toMatchObject({ startTime: "2026-11-17T17:30:00-05:00", barberId: "b1", customerName: "Willy" });
+  });
+
+  test("Lucho para corte consulta la agenda del dueño", async () => {
+    const t = makeAssistant([], [{ id: "b1", name: "Luis", isOwner: true }], [{ ...FADE, name: "Clásico" }]);
+    t.executeTool.mockResolvedValueOnce({ ok: true, data: { slots: [{ time: "16:00" }, { time: "16:30" }, { time: "17:00" }] } });
+    await t.assistant.handleMessage(message("Lucho, ¿estás para corte?"));
+    expect(t.fetchImpl).not.toHaveBeenCalled();
+    expect(t.executeTool.mock.calls[0][0].arguments).toMatchObject({ barberId: "b1", serviceIds: ["s1"] });
+    expect(t.sendText.mock.calls[0][1]).toContain("16:00, 16:30");
+    expect(t.sendText.mock.calls[0][1]).not.toContain("17:00");
+  });
+
+  test("corregir la hora conserva la reserva", async () => {
+    const t = makeAssistant([]);
+    await t.assistant.handleMessage(message("No, no es para las 12:30 es para las 17:30"));
+    expect(t.executeTool).not.toHaveBeenCalled();
+    expect(t.sendText.mock.calls[0][1]).toContain("Conservo tu cita");
+  });
+});
+
 describe("varias rondas de herramientas", () => {
   test("catálogo → huecos → reservar → respuesta, siempre con el celular de quien escribe", async () => {
     const t = makeAssistant([
@@ -146,10 +175,10 @@ describe("varias rondas de herramientas", () => {
     expect(await t.assistant.handleMessage(message("Corte mañana a las 5 pm, soy Sebastián"))).toEqual({ kind: "answered" });
 
     expect(t.executeTool.mock.calls.map(([c]) => c.name)).toEqual(["listar_catalogo_y_mis_citas", "consultar_huecos_dinamicos", "reservar_cita"]);
-    for (const [, context] of t.executeTool.mock.calls) expect(context).toEqual({ verifiedPhone: ME, now: NOW });
+    for (const [, context] of t.executeTool.mock.calls) expect(context).toMatchObject({ verifiedPhone: ME, now: NOW });
     // Tras reservar no hay otra llamada al modelo: el mensaje sale de los datos de la herramienta.
     const reply = t.sendText.mock.calls[0][1];
-    expect(reply).toBe("¡Listo, Sebastián! Tu cita de Fade con Luis para el mar, 17 nov, 17:00 quedó separada (S/ 35). Te escribiré 35 minutos antes.");
+    expect(reply).toBe("¡Listo, Sebastián! Tu cita de Fade con Luis para el mar, 17 nov, 17:00 quedó separada. Te escribiré 35 minutos antes.");
     expect(reply).not.toContain("45 min");
     expect(reply).not.toContain("¿Te ayudo con algo más?");
     expect(reply).not.toContain("escribe a Luis");
@@ -382,7 +411,7 @@ describe("pausa: Luis atiende el chat", () => {
     paused();
     const t = makeAssistant([]);
     await t.assistant.handleMessage(message("Confirmo mi cita KRT482"));
-    expect(t.fallback.handleMessage).toHaveBeenCalled();
+    expect(t.fallback.handleMessage).not.toHaveBeenCalled();
   });
 });
 
@@ -475,7 +504,7 @@ describe("contexto", () => {
     const t = makeAssistant([groq({ content: "¿Para qué día?" }), groq({ content: "¿A qué hora?" })]);
     await t.assistant.handleMessage(message("Quiero corte y barba"));
     await t.assistant.handleMessage(message("mañana"));
-    expect(t.conversations.recent).toHaveBeenCalledWith(ME, new Date(NOW.getTime() - 2 * 3600_000), 10);
+    expect(t.conversations.recent).toHaveBeenCalledWith(ME, new Date(NOW.getTime() - 3 * 3600_000), 10);
     const second = t.bodies()[1].messages;
     expect(second.slice(1).map((m: { content: string }) => m.content)).toEqual(["Quiero corte y barba", "¿Para qué día?", `mañana\n\n${contextBlock(NOW, "Pedro")}`]);
   });
@@ -542,7 +571,7 @@ describe("contexto", () => {
     expect(content).toContain("¿Te estás refiriendo al área de Barbería o al área de Spa y estilista?");
     expect(content).toContain("foto de referencia");
     expect(content).toContain("yo solo agendo citas");
-    expect(content).toContain("3 a 5 horas concretas");
+    expect(content).toContain("hasta dos horas concretas");
     expect(content).toContain("al ofrecer horas normales no repitas el HORARIO");
     expect(content).toContain("¿Qué servicio te vas a hacer?");
     expect(content).toContain("Nunca muestres ids");
@@ -764,7 +793,7 @@ describe("si Groq falla", () => {
       expect(t.retries).toHaveLength(1);
 
       await t.retries[0]();
-      expect(t.sleep).toHaveBeenCalledWith(60_000);
+      expect(t.sleep).toHaveBeenCalledWith(90_000);
       expect(t.retries).toHaveLength(1);
       expect(t.sendText).toHaveBeenCalledTimes(1);
       expect(t.push.notifyRateLimit).toHaveBeenCalledTimes(1);
@@ -865,7 +894,7 @@ describe("si Groq falla", () => {
     ]);
     expect(await t.assistant.handleMessage(message("reserva mañana 5 pm"))).toEqual({ kind: "answered" });
     expect(t.fallback.handleMessage).not.toHaveBeenCalled();
-    expect(t.sendText.mock.calls[0][1]).toMatch(/^¡Listo, Sebastián! Tu cita de Fade con Luis para el mar, 17 nov, 17:00 quedó separada \(S\/ 35\)\./);
+    expect(t.sendText.mock.calls[0][1]).toMatch(/^¡Listo, Sebastián! Tu cita de Fade con Luis para el mar, 17 nov, 17:00 quedó separada\./);
   });
 
   test.each([

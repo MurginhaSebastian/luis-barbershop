@@ -31,7 +31,7 @@ const plain = (text: string) =>
     .replace(/\p{M}/gu, "");
 
 // "dueño" y "encargado" solo cuentan con un verbo de contacto: "¿el dueño atiende hoy?" es una consulta normal.
-const ASK_FOR_PERSON = /\b(hablar|conversar|comunicar\w*|contactar\w*)\b.{0,30}\b(luis|barbero|dueno|persona|alguien|humano|encargado)\b/;
+const ASK_FOR_PERSON = /\b(hablar|conversar|comunicar\w*|contactar\w*)\b.{0,30}\b(luis|lucho|barbero|dueno|persona|alguien|humano|encargado)\b/;
 const HUMAN = /\b(humano|persona real|reclamos?|quejas?)\b/;
 // Trato de confianza ("vecino", "jefe"): solo, es un saludo.
 const GREETING_WORDS = new Set(
@@ -50,7 +50,7 @@ export function quickReplyKind(text: string): QuickReplyKind | null {
   if (!/[\p{L}\p{N}]/u.test(t) || /^[^\p{L}\p{N}]*\p{L}[^\p{L}\p{N}]*$/u.test(t)) return "nonsense";
   // Letras repetidas ("holaaa", "buenass") cuentan como una.
   const words = t.replace(/(\p{L})\1+/gu, "$1").split(/[^\p{L}]+/u).filter(Boolean);
-  const greeting = words.filter((word) => word !== "luis");
+  const greeting = words.filter((word) => word !== "luis" && word !== "lucho");
   if (greeting.length > 0 && greeting.every((w) => GREETING_WORDS.has(w)) && !/\p{N}/u.test(t)) return "greeting";
   return null;
 }

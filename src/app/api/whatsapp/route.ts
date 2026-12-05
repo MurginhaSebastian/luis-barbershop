@@ -36,6 +36,7 @@ const notification = z.object({
               )
               .optional(),
             // Coexistencia: lo que Luis escribe desde su app (y lo que envía nuestra API) llega como eco.
+            statuses: z.array(z.object({ status: z.string(), errors: z.array(z.object({ code: z.number() })).optional() })).optional(),
             message_echoes: z
               .array(z.object({ id: z.string().min(1).max(200), type: z.string().max(50).optional(), to: z.string().max(40).optional() }))
               .optional(),
@@ -101,17 +102,21 @@ export async function POST(request: Request) {
       return text ? [{ batchable: m.type === "text" && !codeInMessage(text), message: { id: m.id, from: m.from, text } }] : [];
     });
 
-  const { incomingMessages, managePush, assistantPause } = getUseCases();
+  const { incomingMessages, managePush, assistantPause, wasSentByApi } = getUseCases();
   const batcher = getMessageBatcher();
   try {
+    for (const status of changes.flatMap((change) => change.value.statuses ?? [])) {
+      console.info("entrega WhatsApp", status.status, status.errors?.map((error) => error.code) ?? []);
+    }
     // Un eco que no envió nuestra API es Luis escribiendo a mano: el asistente se calla en ese chat.
     for (const echo of changes.filter((change) => change.field === "smb_message_echoes").flatMap((change) => change.value.message_echoes ?? [])) {
       const phone = echo.to?.replace(/\D/g, "");
-      const byApi = sentByApi(echo.id);
+      const byApi = sentByApi(echo.id) || await wasSentByApi(echo.id);
       console.info(`eco de WhatsApp: tipo=${echo.type ?? "?"} api=${byApi} cliente=${phone ? `…${phone.slice(-3)}` : "sin número"}`);
-      if (!byApi && phone && /^\d{8,15}$/.test(phone)) await assistantPause.luisAttends(phone);
+      if (!byApi && phone && /^\d{8,15}$/.test(phone)) await assistantPause.luisAttends(phone, echo.id);
     }
     for (const { message, batchable } of messages) {
+      console.info("entrada WhatsApp", batchable ? "texto" : "directa", "…" + message.from.slice(-3));
       if (batcher && batchable) {
         // Se reclama antes del 200 (un repetido de Meta no entra) y se atiende después, junto a los que lleguen
         // seguidos. Si el lote falla Meta ya no reintenta: se registra.

@@ -9,6 +9,6 @@ export interface AssistantPause {
 export interface IAssistantPauseRepository {
   find(phone: string): Promise<AssistantPause | null>;
   /** Inserta o sobrescribe la pausa de ese celular. */
-  save(phone: string, pause: AssistantPause): Promise<void>;
+  save(phone: string, pause: AssistantPause, echoId?: string): Promise<void>;
   remove(phone: string): Promise<void>;
 }

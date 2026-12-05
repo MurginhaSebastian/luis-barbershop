@@ -18,13 +18,16 @@ function build() {
 }
 
 describe("AssistantPauseUseCase", () => {
-  test("luisAttends pausa 1 h con motivo luis, y cada llamada reinicia la hora", async () => {
+  test("luisAttends pausa 3 h con motivo luis, y cada llamada reinicia la hora", async () => {
     const t = build();
     await t.pause.luisAttends(PHONE);
-    expect(t.rows.get(PHONE)).toEqual({ until: min(60), reason: "luis" });
+    expect(t.rows.get(PHONE)).toEqual({ until: min(180), reason: "luis" });
+    expect(await t.pause.active("51900000002")).toBeNull();
     t.clock.now = min(45);
     await t.pause.luisAttends(PHONE);
-    expect(t.rows.get(PHONE)?.until).toEqual(min(105));
+    expect(t.rows.get(PHONE)?.until).toEqual(min(225));
+    t.clock.now = min(225);
+    expect(await t.pause.active(PHONE)).toBeNull();
   });
 
   test("handoff pausa 30 min con motivo handoff", async () => {
@@ -33,13 +36,13 @@ describe("AssistantPauseUseCase", () => {
     expect(t.rows.get(PHONE)).toEqual({ until: min(30), reason: "handoff" });
   });
 
-  test("un handoff seguido de luisAttends queda en 1 h, y un handoff no acorta la pausa de Luis", async () => {
+  test("un handoff seguido de luisAttends queda en 3 h, y un handoff no acorta la pausa de Luis", async () => {
     const t = build();
     await t.pause.handoff(PHONE);
     await t.pause.luisAttends(PHONE);
-    expect(t.rows.get(PHONE)).toEqual({ until: min(60), reason: "luis" });
+    expect(t.rows.get(PHONE)).toEqual({ until: min(180), reason: "luis" });
     await t.pause.handoff(PHONE);
-    expect(t.rows.get(PHONE)).toEqual({ until: min(60), reason: "luis" });
+    expect(t.rows.get(PHONE)).toEqual({ until: min(180), reason: "luis" });
   });
 
   test("una pausa vencida devuelve null; vigente, la pausa", async () => {

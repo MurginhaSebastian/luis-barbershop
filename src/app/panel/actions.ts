@@ -67,7 +67,7 @@ export async function changeStatusAction(id: string, status: AppointmentStatus):
 
 const pauseChange = z.object({ phone: z.string().regex(/^\d{8,15}$/), paused: z.boolean() });
 
-/** "Atender yo" (1 h) o "Reactivar asistente" desde el panel de chats. */
+/** "Atender yo" (3 h) o "Reactivar asistente" desde el panel de chats. */
 export async function setAssistantPauseAction(phone: string, paused: boolean): Promise<{ error?: string }> {
   await requirePanelSession();
   const parsed = pauseChange.safeParse({ phone, paused });

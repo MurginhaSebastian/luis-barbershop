@@ -139,11 +139,12 @@ function makeWorld() {
     });
     appointments.set(key, Appointment.restore({ ...a, status }));
   };
-  const executor = () => {
+  const executor = (moveIfCurrent?: (original: Appointment, target: TimeSlot) => Promise<boolean>) => {
     const availability = new GetAvailableSlotsUseCase(deps);
     return new BotToolExecutor({
       ...deps,
       availability,
+      moveIfCurrent,
       booking: new CreateAppointmentUseCase(deps),
       confirmation: new BookingConfirmationUseCase(deps),
       push,
@@ -298,6 +299,24 @@ describe("lo que manda el modelo no es de fiar", () => {
 describe("reservar_cita", () => {
   const reserve = (startTime: string, extra: Record<string, unknown> = {}) =>
     call("reservar_cita", { customerName: "Pedro", serviceIds: [CORTE], barberId: LUIS, startTime, ...extra });
+
+  test("reprogramar conserva la cita hasta aceptar la hora propuesta", async () => {
+    w.book(id(31), ME, lima("11:00"));
+    const moveIfCurrent = vi.fn(async () => true);
+    const executor = w.executor(moveIfCurrent);
+    expect(await executor.changeTime(me(), "12:00")).toContain("de las 11:00 a las 12:00");
+    expect(moveIfCurrent).not.toHaveBeenCalled();
+    expect(await executor.changeTime(me(), "12:00", "2026-11-12 11:00")).toContain("reprogramada");
+    expect(moveIfCurrent.mock.calls).toHaveLength(1);
+    expect(w.appointments.size).toBe(1);
+  });
+
+  test("preparar la confirmación muestra la hora local sin crear una cita", async () => {
+    const args = { customerName: "Willy", serviceIds: [CORTE], barberId: LUIS, startTime: "2026-11-12T16:00:00Z" };
+    const result = await call("reservar_cita", args, { ...me(), prepareBooking: true });
+    expect(result).toMatchObject({ ok: false, error: "BOOKING_OFFER", message: expect.stringContaining("2026-11-12 a las 11:00") });
+    expect(w.appointments.size).toBe(0);
+  });
 
   test("una hora devuelta por consultar_huecos_dinamicos se puede reservar tal cual, con el celular del chat", async () => {
     const free = await call("consultar_huecos_dinamicos", { serviceIds: [CORTE], date: "2026-11-12", barberId: LUIS });

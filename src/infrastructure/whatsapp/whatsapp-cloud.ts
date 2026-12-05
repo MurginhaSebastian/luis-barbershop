@@ -37,6 +37,7 @@ export class WhatsAppCloudSender implements IMessagingService {
   constructor(
     private readonly config: Pick<WhatsAppConfig, "token" | "phoneNumberId" | "apiUrl">,
     private readonly fetchImpl: typeof fetch = fetch,
+    private readonly remember?: (id: string) => Promise<boolean>,
   ) {}
 
   sendText(toPhone: string, text: string): Promise<void> {
@@ -72,7 +73,14 @@ export class WhatsAppCloudSender implements IMessagingService {
     if (!response.ok) throw new Error(`WhatsApp respondió ${response.status}: ${(await response.text()).slice(0, 300)}`);
     const body = (await response.json().catch(() => null)) as { messages?: { id?: unknown }[] } | null;
     const id = body?.messages?.[0]?.id;
-    if (typeof id === "string") sentIds.set(id, Date.now());
+    if (typeof id === "string") {
+      sentIds.set(id, Date.now());
+      try {
+        await this.remember?.(id);
+      } catch {
+        console.error("WhatsApp aceptó el envío pero falló el registro de su identificador");
+      }
+    }
   }
 }
 

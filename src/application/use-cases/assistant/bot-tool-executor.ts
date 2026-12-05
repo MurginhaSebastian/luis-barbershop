@@ -28,9 +28,11 @@ export interface ToolCall {
 export interface ToolContext {
   verifiedPhone: string;
   now: Date;
+  prepareBooking?: boolean;
 }
 
 export type ToolError =
+  | "BOOKING_OFFER"
   | "UNKNOWN_TOOL"
   | "INVALID_ARGUMENTS"
   | "DOMAIN_ERROR"
@@ -62,6 +64,7 @@ export interface BotToolDeps {
   customers: ICustomerRepository;
   appointments: IAppointmentRepository;
   availability: Pick<GetAvailableSlotsUseCase, "execute" | "alternatives">;
+  moveIfCurrent?: (original: Appointment, target: TimeSlot) => Promise<boolean>;
   booking: Pick<CreateAppointmentUseCase, "execute">;
   confirmation: Pick<BookingConfirmationUseCase, "issue" | "confirm" | "cancel" | "notifyReleased">;
   push: Pick<ManagePushUseCase, "notifyNewBooking" | "notifyConfirmed" | "notifyCancelled">;
@@ -97,6 +100,24 @@ export class BotToolExecutor {
     }
   }
 
+  async changeTime(context: ToolContext, requested: string, originalStart?: string): Promise<string | null> {
+    const mine = (await this.activeAppointments(context)).filter((a) => a.slot.start > context.now);
+    if (!this.deps.moveIfCurrent || mine.length !== 1) return null;
+    const original = mine[0];
+    if (original.status === AppointmentStatus.AT_RISK) return null;
+    const date = shopDateOf(original.slot.start);
+    const oldTime = shopTime(original.slot.start);
+    if (originalStart && originalStart !== date + " " + oldTime) return "La cita cambió desde tu consulta. ¿Quieres revisar la hora actual?";
+    if (requested === oldTime) return "Tu cita ya está a las " + oldTime + ".";
+    const slots = await this.deps.availability.execute({ barberId: original.barberId, serviceIds: original.services.map((s) => s.serviceId), date });
+    const target = slots.find((s) => shopTime(s.start) === requested && s.start > context.now);
+    if (!target || target.durationMinutes !== original.slot.durationMinutes) return "Esa hora no está disponible. Tu cita sigue a las " + oldTime + ".";
+    if (!originalStart) return "¿Cambio tu cita del " + date + " de las " + oldTime + " a las " + requested + " con el mismo profesional?";
+    return await this.deps.moveIfCurrent(original, target)
+      ? "Tu cita quedó reprogramada para el " + date + " a las " + requested + "."
+      : "La agenda cambió. Conservé la reserva y Luis puede revisar la hora contigo.";
+  }
+
   private run(name: BotToolName, args: unknown, context: ToolContext): Promise<ToolResult> {
     switch (name) {
       case "listar_catalogo_y_mis_citas":
@@ -115,6 +136,27 @@ export class BotToolExecutor {
   /** Lo mismo que la reserva web (app/reservar/actions.ts): código si nace pendiente, y los mismos avisos. */
   private async book(args: Args<"reservar_cita">, context: ToolContext): Promise<ToolResult> {
     if (isGenericName(args.customerName)) return fail("CUSTOMER_NAME_REQUIRED", "Pregúntale su nombre antes de reservar.");
+    if (context.prepareBooking) {
+      const start = new Date(args.startTime);
+      const date = shopDateOf(start);
+      const [slots, services, barbers] = await Promise.all([
+        this.deps.availability.execute({ barberId: args.barberId ?? null, serviceIds: args.serviceIds, date }),
+        loadBookableServices(this.deps.services, args.serviceIds),
+        this.deps.barbers.findAllActive(),
+      ]);
+      if (!slots.some((slot) => slot.start.getTime() === start.getTime() && start > context.now)) {
+        return fail("DOMAIN_ERROR", "Esa hora ya no está libre. Consulta los horarios cercanos.");
+      }
+      const barber = args.barberId ? barbers.find((b) => b.id === args.barberId)?.name : "primer profesional disponible";
+      if (!barber) return fail("DOMAIN_ERROR", "El profesional ya no está disponible.");
+      return fail("BOOKING_OFFER", [
+        "¿Confirmas esta reserva?",
+        "Servicio: " + services.map((s) => s.name).join(" + "),
+        "Profesional: " + barber,
+        "Fecha: " + date + " a las " + shopTime(start),
+        "Nombre: " + args.customerName.replace(/\s+/g, " "),
+      ].join("\n"));
+    }
     const { appointment, displaced } = await this.deps.booking.execute({
       barberId: args.barberId ?? null,
       serviceIds: args.serviceIds,

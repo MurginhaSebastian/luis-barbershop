@@ -42,6 +42,7 @@ export function getUseCases() {
   const db = getDb();
   const vapid = readVapidKeys(process.env);
   const whatsapp = readWhatsAppConfig(process.env);
+  const processedMessages = new DrizzleProcessedMessageRepository(db);
   const deps = {
     barbers: new DrizzleBarberRepository(db),
     services: new DrizzleServiceRepository(db),
@@ -56,10 +57,10 @@ export function getUseCases() {
     pushSender: vapid ? new WebPushSender(vapid) : null,
     confirmations: new DrizzleConfirmationRepository(db),
     assistantPauses: new DrizzleAssistantPauseRepository(db),
-    processedMessages: new DrizzleProcessedMessageRepository(db),
+    processedMessages,
     siteUrl: process.env.SITE_URL?.replace(/\/$/, ""),
     rebookByChat: aiAssistantEnabled(process.env) && whatsapp !== null,
-    messaging: whatsapp ? devReplies(new WhatsAppCloudSender(whatsapp)) : null,
+    messaging: whatsapp ? devReplies(new WhatsAppCloudSender(whatsapp, fetch, (id) => processedMessages.claim("out:" + id))) : null,
     confirmationNumber: whatsapp?.displayNumber ?? null,
     now: () => new Date(),
     randomBytes: (length: number) => crypto.getRandomValues(new Uint8Array(length)),
@@ -73,11 +74,13 @@ export function getUseCases() {
   const botTools = new BotToolExecutor({
     ...deps,
     availability: getAvailableSlots,
+    moveIfCurrent: (original, target) => deps.appointments.moveIfCurrent(original, target),
     booking: createAppointment,
     confirmation: bookingConfirmation,
     push: managePush,
   });
   return {
+    wasSentByApi: (id: string) => processedMessages.contains("out:" + id),
     getCatalog: new GetCatalogUseCase(deps),
     getAvailableSlots,
     createAppointment,

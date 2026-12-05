@@ -1,6 +1,7 @@
 import { and, asc, eq, gt, inArray, isNull, lt, sql } from "drizzle-orm";
 import type { IAppointmentRepository } from "@/application/ports/repositories/appointment-repository";
 import { Appointment, AppointmentStatus } from "@/core/entities/appointment";
+import { BORN_CONFIRMED_UNDER_MINUTES } from "@/core/scheduling/booking-policy";
 import { TimeSlot } from "@/core/entities/time-slot";
 import { SlotUnavailableError } from "@/core/errors/domain-errors";
 import type { Db } from "../client";
@@ -119,6 +120,29 @@ export class DrizzleAppointmentRepository implements IAppointmentRepository {
       });
     } catch (error) {
       if (isOverlapViolation(error)) throw new SlotUnavailableError();
+      throw error;
+    }
+  }
+
+  async moveIfCurrent(original: Appointment, target: TimeSlot): Promise<boolean> {
+    try {
+      return await this.db.transaction(async (tx) => {
+        await lockBarber(tx, original.barberId);
+        const overlaps = await tx.select({ id: appointments.id }).from(appointments).where(and(
+          eq(appointments.barberId, original.barberId), inArray(appointments.status, ["AT_RISK", "PENDING", "CONFIRMED"]),
+          lt(appointments.startsAt, target.end), gt(appointments.endsAt, target.start),
+        ));
+        if (overlaps.some(({ id }) => id !== original.id)) return false;
+        const changed = await tx.update(appointments).set({
+          startsAt: target.start, endsAt: target.end, reminderSentAt: null,
+          ...(original.status === AppointmentStatus.PENDING && target.start.getTime() - Date.now() < BORN_CONFIRMED_UNDER_MINUTES * 60_000
+            ? { status: AppointmentStatus.CONFIRMED, ...confirmedNow(AppointmentStatus.CONFIRMED) } : {}),
+        }).where(and(eq(appointments.id, original.id), eq(appointments.startsAt, original.slot.start),
+          eq(appointments.status, original.status), gt(appointments.startsAt, sql`now()`))).returning({ id: appointments.id });
+        return changed.length === 1;
+      });
+    } catch (error) {
+      if (isOverlapViolation(error)) return false;
       throw error;
     }
   }

@@ -19,6 +19,8 @@ interface Batch {
 export class MessageBatcher {
   private readonly batches = new Map<string, Batch>();
 
+  private readonly inFlight = new Map<string, Promise<unknown>>();
+
   constructor(
     private readonly options: {
       delayMs: number;
@@ -53,11 +55,17 @@ export class MessageBatcher {
     clearTimeout(batch.deadline);
     // Cada texto se recorta y, si el conjunto no cabe, se conserva el final: la petición suele venir al último.
     const text = batch.messages.map((m) => m.text.slice(0, MAX_CHARS)).join("\n").slice(-MAX_CHARS);
+    const previous = this.inFlight.get(from);
+    const work = (previous ?? Promise.resolve()).catch(() => undefined)
+      .then(() => this.options.flush({ id: batch.messages.at(-1)!.id, from, text }));
+    this.inFlight.set(from, work);
     try {
-      await this.options.flush({ id: batch.messages.at(-1)!.id, from, text });
+      await work;
       for (const w of batch.waiters) w.resolve();
     } catch (error) {
       for (const w of batch.waiters) w.reject(error);
+    } finally {
+      if (this.inFlight.get(from) === work) this.inFlight.delete(from);
     }
   }
 }

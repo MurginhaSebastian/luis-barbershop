@@ -159,6 +159,23 @@ describe.skipIf(!baseUrl)("repositorios Drizzle (Postgres)", () => {
     expect((await deps.appointments.findById(first.id))?.status).toBe(AppointmentStatus.CONFIRMED);
   });
 
+  test("mover una cita ocupada o modificada conserva la hora vigente", async () => {
+    const booked = await book(utc("15:00"));
+    const second = await book(utc("16:00"), "900000002");
+    const start = new Date(Date.now() + 7 * 86400_000);
+    const repository = new DrizzleAppointmentRepository(db);
+    const original = Appointment.restore({ ...booked, slot: TimeSlot.ofMinutes(start, 30) });
+    const occupied = TimeSlot.ofMinutes(new Date(start.getTime() + 3600_000), 30);
+    await deps.appointments.save(original);
+    await deps.appointments.save(Appointment.restore({ ...second, slot: occupied }));
+    expect(await repository.moveIfCurrent(original, occupied)).toBe(false);
+    expect((await deps.appointments.findById(original.id))?.slot.start).toEqual(start);
+    const available = TimeSlot.ofMinutes(new Date(start.getTime() + 7200_000), 30);
+    expect(await repository.moveIfCurrent(original, available)).toBe(true);
+    expect(await repository.moveIfCurrent(original, original.slot)).toBe(false);
+    expect((await deps.appointments.findById(original.id))?.slot.start).toEqual(available.start);
+  });
+
   test("el aviso de -35 min se marca una sola vez, y solo si sigue pendiente", async () => {
     const booked = await book(utc("15:00"));
     const other = await book(utc("16:00"), "900000002");

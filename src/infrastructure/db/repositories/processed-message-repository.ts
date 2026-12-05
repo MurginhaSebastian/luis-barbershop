@@ -16,6 +16,12 @@ export class DrizzleProcessedMessageRepository implements IProcessedMessageRepos
     return rows.length > 0;
   }
 
+  async contains(messageId: string): Promise<boolean> {
+    const rows = await this.db.select({ id: processedMessages.messageId }).from(processedMessages)
+      .where(eq(processedMessages.messageId, messageId)).limit(1);
+    return rows.length > 0;
+  }
+
   async release(messageId: string): Promise<void> {
     await this.db.delete(processedMessages).where(eq(processedMessages.messageId, messageId));
   }
