@@ -115,7 +115,7 @@ export class DrizzleAppointmentRepository implements IAppointmentRepository {
         const changed = await tx
           .update(appointments)
           .set({ status: next.status, ...confirmedNow(next.status) })
-          .where(and(eq(appointments.id, next.id), eq(appointments.status, expected), eq(appointments.barberId, next.barberId), eq(appointments.startsAt, next.slot.start)))
+          .where(and(eq(appointments.id, next.id), eq(appointments.status, expected), eq(appointments.barberId, next.barberId), eq(sql<Date>`date_trunc('milliseconds', ${appointments.startsAt})`, next.slot.start)))
           .returning({ id: appointments.id });
         return changed.length > 0;
       });
@@ -138,7 +138,7 @@ export class DrizzleAppointmentRepository implements IAppointmentRepository {
           barberId, startsAt: target.start, endsAt: target.end, reminderSentAt: null,
           ...(original.status === AppointmentStatus.PENDING && target.start.getTime() - Date.now() < BORN_CONFIRMED_UNDER_MINUTES * 60_000
             ? { status: AppointmentStatus.CONFIRMED, ...confirmedNow(AppointmentStatus.CONFIRMED) } : {}),
-        }).where(and(eq(appointments.id, original.id), eq(appointments.startsAt, original.slot.start),
+        }).where(and(eq(appointments.id, original.id), eq(sql<Date>`date_trunc('milliseconds', ${appointments.startsAt})`, original.slot.start),
           eq(appointments.barberId, original.barberId), eq(appointments.status, original.status), gt(appointments.startsAt, sql`now()`))).returning({ id: appointments.id });
         if (changed.length !== 1) return false;
         await tx.update(bookingConfirmations).set({ confirmBy: confirmationDeadline(target.start) })
