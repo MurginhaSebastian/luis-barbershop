@@ -28,7 +28,7 @@ export const DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b";
 /** Respaldo ante 429/5xx del principal: otro cupo de tokens por minuto en Groq. */
 export const FALLBACK_GROQ_MODEL = "openai/gpt-oss-20b";
 const MAX_TOOL_ROUNDS = 3;
-const HISTORY_TURNS = 10;
+const HISTORY_TURNS = 8;
 const HISTORY_WINDOW_MS = 3 * 60 * 60_000;
 /** El texto del cliente se recorta antes de guardarlo y de mandarlo: cuida el límite de tokens por minuto. */
 /** Lo que se guarda para poder contar el uso por celular (el modelo solo lee las últimas 3 h). */
@@ -245,21 +245,23 @@ export class GroqAssistant implements AiAssistantPort {
 
   async handleMessage(message: IncomingMessage): Promise<MessageOutcome> {
     const phone = normalizePhone(message.from);
-    if ((await this.deps.pause.active(phone))?.reason === "luis") return { kind: "ignored" };
-    // "Confirmo mi cita KRT482" o el botón del recordatorio: el camino exacto, sin modelo (también en pausa).
-    if (codeInMessage(message.text)) return this.deps.fallback.handleMessage(message);
-
-    // Si entra un mensaje nuevo mientras esperaba el reintento de uno anterior, aquel ya no debe responder.
+    const now = this.deps.now();
+    const pause = await this.deps.pause.active(phone);
     pendingRetries.delete(phone);
-    // Luis atiende este chat: ni respuesta, ni Groq, ni historial.
-    if (await this.deps.pause.active(phone)) return { kind: "ignored" };
+
+    // Los botones de asistencia siguen funcionando durante una derivación automática.
+    if (pause?.reason !== "luis" && codeInMessage(message.text)) return this.deps.fallback.handleMessage(message);
+    if (pause) {
+      await this.recordIncoming(phone, message.media ? "[Archivo o audio]" : message.text.slice(0, MAX_INPUT_CHARS), now);
+      console.info("WhatsApp en pausa", { reason: pause.reason, phone: mask(phone) });
+      return { kind: "ignored" };
+    }
     // Foto, audio…: respuesta fija, sin modelo ni historial.
     if (message.media) {
       await this.sendIfActive(phone, MEDIA_REPLY);
       return { kind: "answered" };
     }
     const text = message.text.slice(0, MAX_INPUT_CHARS);
-    const now = this.deps.now();
     const { whatsapp } = (await this.deps.siteSettings.get()).contact;
     // Respuestas fijas, sin Groq. Se guardan en el historial (Luis las ve en Chats) y cuentan para el límite.
     const shared = !!whatsapp && sharesChat(whatsapp, this.deps.botNumber);
@@ -663,13 +665,22 @@ export class GroqAssistant implements AiAssistantPort {
   }
 
   /** Responde y guarda el turno. Si ya cambió una cita, un fallo aquí no se relanza: un reintento podría repetirla. */
+  private async recordIncoming(phone: string, text: string, now: Date): Promise<void> {
+    await this.deps.conversations.append(phone, [{ role: "user", content: text }], now, new Date(now.getTime() - KEEP_WINDOW_MS));
+  }
+
   private async deliver(phone: string, text: string, reply: string, now: Date, mutated: boolean) {
-    if (!reply || await this.deps.pause.active(phone)) return;
+    if (!reply || await this.deps.pause.active(phone)) {
+      await this.recordIncoming(phone, text, now);
+      return;
+    }
     try {
       await this.deps.messaging.sendText(phone, reply);
     } catch (error) {
+      await this.recordIncoming(phone, text, now);
       if (!mutated) throw error;
       console.error("asistente de IA: la respuesta no salió tras cambiar una cita", { error: String(error), phone: mask(phone) });
+      return;
     }
     try {
       const turns = [

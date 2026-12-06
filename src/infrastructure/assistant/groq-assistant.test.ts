@@ -395,15 +395,14 @@ describe("pausa: Luis atiende el chat", () => {
   const paused = () => (pauseState.current = { until: new Date(NOW.getTime() + 30 * 60_000), reason: "luis" });
 
   test.each([["un texto", message("quiero un fade")], ["una foto", { ...message(""), media: true as const }], ["un saludo", message("hola")]])(
-    "%s: se ignora sin respuesta, sin Groq y sin historial",
+    "%s: se conserva en Chats sin respuesta y sin Groq",
     async (_, incoming) => {
       paused();
       const t = makeAssistant([]);
       expect(await t.assistant.handleMessage(incoming)).toEqual({ kind: "ignored" });
       expect(t.sendText).not.toHaveBeenCalled();
       expect(t.fetchImpl).not.toHaveBeenCalled();
-      expect(t.history).toEqual([]);
-      expect(t.conversations.append).not.toHaveBeenCalled();
+      expect(t.history).toEqual([{ role: "user", content: "media" in incoming ? "[Archivo o audio]" : incoming.text }]);
     },
   );
 
@@ -504,7 +503,7 @@ describe("contexto", () => {
     const t = makeAssistant([groq({ content: "¿Para qué día?" }), groq({ content: "¿A qué hora?" })]);
     await t.assistant.handleMessage(message("Quiero corte y barba"));
     await t.assistant.handleMessage(message("mañana"));
-    expect(t.conversations.recent).toHaveBeenCalledWith(ME, new Date(NOW.getTime() - 3 * 3600_000), 10);
+    expect(t.conversations.recent).toHaveBeenCalledWith(ME, new Date(NOW.getTime() - 3 * 3600_000), 8);
     const second = t.bodies()[1].messages;
     expect(second.slice(1).map((m: { content: string }) => m.content)).toEqual(["Quiero corte y barba", "¿Para qué día?", `mañana\n\n${contextBlock(NOW, "Pedro")}`]);
   });
@@ -936,5 +935,6 @@ describe("si Groq falla", () => {
     const t = makeAssistant([groq({ content: "Hola" })]);
     t.sendText.mockRejectedValueOnce(new Error("WhatsApp caído"));
     await expect(t.assistant.handleMessage(message("quiero info"))).rejects.toThrow("WhatsApp caído");
+    expect(t.history).toEqual([{ role: "user", content: "quiero info" }]);
   });
 });
