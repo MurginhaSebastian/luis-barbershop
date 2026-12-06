@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { whatsappHours } from "@/application/shop-time";
 import type { IMessagingService } from "@/application/ports/messaging";
 
 export interface WhatsAppConfig {
@@ -41,7 +42,7 @@ export class WhatsAppCloudSender implements IMessagingService {
   ) {}
 
   sendText(toPhone: string, text: string): Promise<void> {
-    return this.send({ to: `+${toPhone}`, type: "text", text: { body: text } });
+    return this.send({ to: `+${toPhone}`, type: "text", text: { body: whatsappHours(text) } });
   }
 
   sendTemplate(toPhone: string, template: string, parameters: readonly string[], replies: readonly string[] = []): Promise<void> {
@@ -57,7 +58,7 @@ export class WhatsAppCloudSender implements IMessagingService {
       template: {
         name: template,
         language: { code: TEMPLATE_LANGUAGE[template] ?? "es" },
-        components: [{ type: "body", parameters: parameters.map((text) => ({ type: "text", text })) }, ...buttons],
+        components: [{ type: "body", parameters: parameters.map((text) => ({ type: "text", text: whatsappHours(text) })) }, ...buttons],
       },
     });
   }

@@ -2,10 +2,11 @@ import { and, asc, eq, gt, inArray, isNull, lt, sql } from "drizzle-orm";
 import type { IAppointmentRepository } from "@/application/ports/repositories/appointment-repository";
 import { Appointment, AppointmentStatus } from "@/core/entities/appointment";
 import { BORN_CONFIRMED_UNDER_MINUTES } from "@/core/scheduling/booking-policy";
+import { confirmationDeadline } from "@/core/entities/confirmation";
 import { TimeSlot } from "@/core/entities/time-slot";
 import { SlotUnavailableError } from "@/core/errors/domain-errors";
 import type { Db } from "../client";
-import { appointmentProducts, appointments, appointmentServices } from "../schema";
+import { appointmentProducts, appointments, appointmentServices, bookingConfirmations } from "../schema";
 
 const EXCLUSION_VIOLATION = "23P01";
 
@@ -114,7 +115,7 @@ export class DrizzleAppointmentRepository implements IAppointmentRepository {
         const changed = await tx
           .update(appointments)
           .set({ status: next.status, ...confirmedNow(next.status) })
-          .where(and(eq(appointments.id, next.id), eq(appointments.status, expected)))
+          .where(and(eq(appointments.id, next.id), eq(appointments.status, expected), eq(appointments.barberId, next.barberId), eq(appointments.startsAt, next.slot.start)))
           .returning({ id: appointments.id });
         return changed.length > 0;
       });
@@ -124,22 +125,25 @@ export class DrizzleAppointmentRepository implements IAppointmentRepository {
     }
   }
 
-  async moveIfCurrent(original: Appointment, target: TimeSlot): Promise<boolean> {
+  async moveIfCurrent(original: Appointment, target: TimeSlot, barberId = original.barberId): Promise<boolean> {
     try {
       return await this.db.transaction(async (tx) => {
-        await lockBarber(tx, original.barberId);
+        for (const id of [...new Set([original.barberId, barberId])].sort()) await lockBarber(tx, id);
         const overlaps = await tx.select({ id: appointments.id }).from(appointments).where(and(
-          eq(appointments.barberId, original.barberId), inArray(appointments.status, ["AT_RISK", "PENDING", "CONFIRMED"]),
+          eq(appointments.barberId, barberId), inArray(appointments.status, ["AT_RISK", "PENDING", "CONFIRMED"]),
           lt(appointments.startsAt, target.end), gt(appointments.endsAt, target.start),
         ));
         if (overlaps.some(({ id }) => id !== original.id)) return false;
         const changed = await tx.update(appointments).set({
-          startsAt: target.start, endsAt: target.end, reminderSentAt: null,
+          barberId, startsAt: target.start, endsAt: target.end, reminderSentAt: null,
           ...(original.status === AppointmentStatus.PENDING && target.start.getTime() - Date.now() < BORN_CONFIRMED_UNDER_MINUTES * 60_000
             ? { status: AppointmentStatus.CONFIRMED, ...confirmedNow(AppointmentStatus.CONFIRMED) } : {}),
         }).where(and(eq(appointments.id, original.id), eq(appointments.startsAt, original.slot.start),
-          eq(appointments.status, original.status), gt(appointments.startsAt, sql`now()`))).returning({ id: appointments.id });
-        return changed.length === 1;
+          eq(appointments.barberId, original.barberId), eq(appointments.status, original.status), gt(appointments.startsAt, sql`now()`))).returning({ id: appointments.id });
+        if (changed.length !== 1) return false;
+        await tx.update(bookingConfirmations).set({ confirmBy: confirmationDeadline(target.start) })
+          .where(eq(bookingConfirmations.appointmentId, original.id));
+        return true;
       });
     } catch (error) {
       if (isOverlapViolation(error)) return false;

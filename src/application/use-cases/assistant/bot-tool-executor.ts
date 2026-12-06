@@ -29,9 +29,11 @@ export interface ToolContext {
   verifiedPhone: string;
   now: Date;
   prepareBooking?: boolean;
+  prepareCancellation?: boolean;
 }
 
 export type ToolError =
+  | "APPOINTMENT_PROPOSAL"
   | "BOOKING_OFFER"
   | "UNKNOWN_TOOL"
   | "INVALID_ARGUMENTS"
@@ -64,11 +66,20 @@ export interface BotToolDeps {
   customers: ICustomerRepository;
   appointments: IAppointmentRepository;
   availability: Pick<GetAvailableSlotsUseCase, "execute" | "alternatives">;
-  moveIfCurrent?: (original: Appointment, target: TimeSlot) => Promise<boolean>;
+  moveIfCurrent?: (original: Appointment, target: TimeSlot, barberId?: string) => Promise<boolean>;
   booking: Pick<CreateAppointmentUseCase, "execute">;
   confirmation: Pick<BookingConfirmationUseCase, "issue" | "confirm" | "cancel" | "notifyReleased">;
   push: Pick<ManagePushUseCase, "notifyNewBooking" | "notifyConfirmed" | "notifyCancelled">;
 }
+
+type AppointmentAction = { kind: "cancel" } | { kind: "edit"; start: string; barberId: string };
+export type AppointmentProposal = AppointmentAction & {
+  appointmentId: string;
+  originalStart: string;
+  originalBarber: string;
+  originalStatus: AppointmentStatus;
+  expiresAt: number;
+};
 
 type Args<T extends BotToolName> = z.infer<(typeof BOT_TOOLS)[T]["schema"]>;
 
@@ -100,22 +111,65 @@ export class BotToolExecutor {
     }
   }
 
-  async changeTime(context: ToolContext, requested: string, originalStart?: string): Promise<string | null> {
-    const mine = (await this.activeAppointments(context)).filter((a) => a.slot.start > context.now);
-    if (!this.deps.moveIfCurrent || mine.length !== 1) return null;
-    const original = mine[0];
-    if (original.status === AppointmentStatus.AT_RISK) return null;
-    const date = shopDateOf(original.slot.start);
-    const oldTime = shopTime(original.slot.start);
-    if (originalStart && originalStart !== date + " " + oldTime) return "La cita cambió desde tu consulta. ¿Quieres revisar la hora actual?";
-    if (requested === oldTime) return "Tu cita ya está a las " + oldTime + ".";
-    const slots = await this.deps.availability.execute({ barberId: original.barberId, serviceIds: original.services.map((s) => s.serviceId), date });
-    const target = slots.find((s) => shopTime(s.start) === requested && s.start > context.now);
-    if (!target || target.durationMinutes !== original.slot.durationMinutes) return "Esa hora no está disponible. Tu cita sigue a las " + oldTime + ".";
-    if (!originalStart) return "¿Cambio tu cita del " + date + " de las " + oldTime + " a las " + requested + " con el mismo profesional?";
-    return await this.deps.moveIfCurrent(original, target)
-      ? "Tu cita quedó reprogramada para el " + date + " a las " + requested + "."
-      : "La agenda cambió. Conservé la reserva y Luis puede revisar la hora contigo.";
+  async confirmEdit(context: ToolContext, proposal: AppointmentProposal): Promise<ToolResult> {
+    if (proposal.expiresAt <= context.now.getTime()) return fail("DOMAIN_ERROR", "La propuesta venció. Indícame el cambio que deseas.");
+    const found = await this.target(context, proposal.appointmentId, [ACTIVE], fail("APPOINTMENT_NOT_FOUND", "No encontré esa cita."));
+    if ("result" in found) return found.result;
+    const original = found.appointment;
+    if (original.slot.start <= context.now || original.slot.start.toISOString() !== proposal.originalStart ||
+        original.barberId !== proposal.originalBarber || original.status !== proposal.originalStatus) {
+      return fail("APPOINTMENT_NOT_ACTIVE", "La cita cambió desde la propuesta. Revisa la cita vigente antes de confirmar.");
+    }
+    if (proposal.kind === "cancel") return this.cancel({ appointmentId: original.id }, context, original);
+    const start = new Date(proposal.start);
+    const slot = await this.editSlot(original, proposal.barberId, start, context.now);
+    if (!slot || !await this.deps.moveIfCurrent?.(original, slot, proposal.barberId)) {
+      return fail("DOMAIN_ERROR", "Ese horario ya no está disponible. Tu cita original sigue vigente.");
+    }
+    const barber = await this.deps.barbers.findById(proposal.barberId);
+    return done({ reply: "Listo, tu cita quedó reprogramada para el " + shopDateTime(start) + " con " + (barber?.name ?? "el profesional elegido") + "." }, 0);
+  }
+
+  private async editSlot(original: Appointment, barberId: string, start: Date, now: Date) {
+    if (start <= now) return undefined;
+    try {
+      const slots = await this.deps.availability.execute({
+        barberId, serviceIds: original.services.map((service) => service.serviceId), date: shopDateOf(start),
+      });
+      return slots.find((slot) => slot.start.getTime() === start.getTime() && slot.durationMinutes === original.slot.durationMinutes);
+    } catch (error) {
+      if (error instanceof DomainError) return undefined;
+      throw error;
+    }
+  }
+
+  private async prepareEdit(args: Args<"modificar_cita">, context: ToolContext): Promise<ToolResult> {
+    const found = await this.target(context, args.appointmentId, [ACTIVE], fail("APPOINTMENT_NOT_FOUND", "No encontré una cita activa para este número."));
+    if ("result" in found) return found.result;
+    const original = found.appointment;
+    if (original.slot.start <= context.now || original.status === AppointmentStatus.AT_RISK) {
+      return fail("APPOINTMENT_NOT_ACTIVE", "Luis debe revisar esta cita antes de cambiarla.");
+    }
+    const barberId = args.barberId ?? original.barberId;
+    const start = new Date((args.date ?? shopDateOf(original.slot.start)) + "T" + (args.time ?? shopTime(original.slot.start)) + ":00-05:00");
+    if (barberId === original.barberId && start.getTime() === original.slot.start.getTime()) {
+      return fail("INVALID_ARGUMENTS", "¿Qué barbero, día u hora quieres cambiar?");
+    }
+    const slot = await this.editSlot(original, barberId, start, context.now);
+    const barber = slot && await this.deps.barbers.findById(barberId);
+    if (!barber) return fail("DOMAIN_ERROR", "Ese horario no está disponible. Tu cita original sigue vigente.");
+    return this.proposal(original, {
+      kind: "edit", start: start.toISOString(), barberId,
+    }, context.now, "¿Confirmas cambiar tu cita de " + original.services.map((service) => service.name).join(" + ") +
+      " para el " + shopDateTime(start) + " con " + barber.name + "?");
+  }
+
+  private proposal(original: Appointment, action: AppointmentAction, now: Date, reply: string): ToolResult {
+    const proposal: AppointmentProposal = {
+      ...action, appointmentId: original.id, originalStart: original.slot.start.toISOString(),
+      originalBarber: original.barberId, originalStatus: original.status, expiresAt: now.getTime() + 30 * 60_000,
+    };
+    return fail("APPOINTMENT_PROPOSAL", reply, proposal);
   }
 
   private run(name: BotToolName, args: unknown, context: ToolContext): Promise<ToolResult> {
@@ -128,6 +182,8 @@ export class BotToolExecutor {
         return this.book(args as Args<typeof name>, context);
       case "confirmar_asistencia":
         return this.confirm(args as Args<typeof name>, context);
+      case "modificar_cita":
+        return this.prepareEdit(args as Args<typeof name>, context);
       case "cancelar_cita":
         return this.cancel(args as Args<typeof name>, context);
     }
@@ -208,9 +264,15 @@ export class BotToolExecutor {
     return fail("APPOINTMENT_NOT_ACTIVE", "Esa cita ya no está activa.");
   }
 
-  private async cancel(args: Args<"cancelar_cita">, context: ToolContext): Promise<ToolResult> {
-    const target = await this.target(context, args.appointmentId, [ACTIVE], fail("NO_ACTIVE_APPOINTMENTS", "Este número no tiene citas activas."));
+  private async cancel(args: Args<"cancelar_cita">, context: ToolContext, snapshot?: Appointment): Promise<ToolResult> {
+    const target = snapshot ? { appointment: snapshot } : await this.target(context, args.appointmentId, [ACTIVE], fail("NO_ACTIVE_APPOINTMENTS", "Este número no tiene citas activas."));
     if ("result" in target) return target.result;
+    if (context.prepareCancellation) {
+      const original = target.appointment;
+      if (original.slot.start <= context.now) return fail("APPOINTMENT_NOT_ACTIVE", "Esa cita ya pasó.");
+      return this.proposal(original, { kind: "cancel" }, context.now,
+        "¿Confirmas cancelar tu cita del " + shopDateTime(original.slot.start) + "?");
+    }
     const outcome = await this.deps.confirmation.cancel(target.appointment);
     if (outcome.kind === "cancelled") {
       const failed = await notices([() => this.deps.push.notifyCancelled(outcome.appointment)]);

@@ -11,7 +11,7 @@ import { DEFAULT_SITE_SETTINGS } from "@/core/entities/site";
 import { BookingConfirmationUseCase } from "../booking/booking-confirmation";
 import { CreateAppointmentUseCase } from "../booking/create-appointment";
 import { GetAvailableSlotsUseCase } from "../booking/get-available-slots";
-import { BotToolExecutor, type ToolContext } from "./bot-tool-executor";
+import { BotToolExecutor, type AppointmentProposal, type ToolContext } from "./bot-tool-executor";
 import { botToolDefinitions } from "./bot-tools";
 
 // Datos ficticios. Jueves 2026-11-12, la barbería abre de 10:00 a 13:00 en Lima.
@@ -304,11 +304,28 @@ describe("reservar_cita", () => {
     w.book(id(31), ME, lima("11:00"));
     const moveIfCurrent = vi.fn(async () => true);
     const executor = w.executor(moveIfCurrent);
-    expect(await executor.changeTime(me(), "12:00")).toContain("de las 11:00 a las 12:00");
+    const result = await executor.executeTool({ name: "modificar_cita", arguments: { barberId: ANA } }, me());
+    expect(result).toMatchObject({ ok: false, error: "APPOINTMENT_PROPOSAL", message: expect.stringContaining("11:00 con Ana") });
     expect(moveIfCurrent).not.toHaveBeenCalled();
-    expect(await executor.changeTime(me(), "12:00", "2026-11-12 11:00")).toContain("reprogramada");
+    const proposal = result.data as AppointmentProposal;
+    expect(await executor.confirmEdit({ ...me(), verifiedPhone: OTHER }, proposal)).toMatchObject({ ok: false, error: "APPOINTMENT_NOT_FOUND" });
+    expect(await executor.confirmEdit({ ...me(), now: new Date(proposal.expiresAt) }, proposal)).toMatchObject({ ok: false, error: "DOMAIN_ERROR" });
+    expect(await executor.confirmEdit(me(), proposal)).toMatchObject({ ok: true, data: { reply: expect.stringContaining("reprogramada") } });
     expect(moveIfCurrent.mock.calls).toHaveLength(1);
     expect(w.appointments.size).toBe(1);
+  });
+
+  test("pedir cancelar prepara una propuesta y solo el dueño puede confirmarla", async () => {
+    const appointmentId = id(31);
+    w.book(appointmentId, ME, lima("11:00"));
+    const result = await call("cancelar_cita", { appointmentId }, { ...me(), prepareCancellation: true });
+    expect(result).toMatchObject({ ok: false, error: "APPOINTMENT_PROPOSAL" });
+    expect(statusOf(appointmentId)).toBe(AppointmentStatus.PENDING);
+    const proposal = result.data as AppointmentProposal;
+    expect(await bot.confirmEdit({ ...me(), verifiedPhone: OTHER }, proposal)).toMatchObject({ ok: false });
+    expect(await bot.confirmEdit(me(), proposal)).toMatchObject({ ok: true });
+    expect(statusOf(appointmentId)).toBe(AppointmentStatus.CANCELLED);
+    expect(await bot.confirmEdit(me(), proposal)).toMatchObject({ ok: false });
   });
 
   test("preparar la confirmación muestra la hora local sin crear una cita", async () => {

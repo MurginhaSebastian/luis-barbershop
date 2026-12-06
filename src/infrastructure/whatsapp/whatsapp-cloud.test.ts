@@ -24,13 +24,19 @@ describe("WhatsAppCloudSender", () => {
     });
   });
 
+  test("texto para clientes: medianoche, mediodía y horas de tarde", async () => {
+    const { fetchImpl, sender: s } = sender();
+    await s.sendText("51900000001", "00:00, 12:00, 17:00 o 21:00");
+    expect(sentBody(fetchImpl).text.body).toBe("12:00 a. m., 12:00 p. m., 5:00 p. m. o 9:00 p. m.");
+  });
+
   test("plantilla: en el idioma con que se registró en Meta, con sus parámetros en orden", async () => {
     const { fetchImpl, sender: s } = sender();
     await s.sendTemplate("51900000001", "cita_vencida", ["Pedro", "lun 16 nov, 10:00"]);
     expect(sentBody(fetchImpl).template).toEqual({
       name: "cita_vencida",
       language: { code: "es_PE" },
-      components: [{ type: "body", parameters: [{ type: "text", text: "Pedro" }, { type: "text", text: "lun 16 nov, 10:00" }] }],
+      components: [{ type: "body", parameters: [{ type: "text", text: "Pedro" }, { type: "text", text: "lun 16 nov, 10:00 a. m." }] }],
     });
   });
 

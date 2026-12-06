@@ -27,3 +27,11 @@ const offset = `${SHOP_UTC_OFFSET_MINUTES < 0 ? "-" : "+"}${[Math.floor(Math.abs
 export function shopIso(date: Date): string {
   return `${new Date(date.getTime() + SHOP_UTC_OFFSET_MINUTES * MINUTE_MS).toISOString().slice(0, 19)}${offset}`;
 }
+
+/** Formato visible de WhatsApp. La agenda, las fechas ISO y las herramientas conservan sus horas canónicas. */
+export function whatsappHours(text: string): string {
+  return text.replace(/(?<![\w:+-])([01]?\d|2[0-3]):([0-5]\d)(?![\w:]|\s*[ap]\.?\s*m\b)/gi, (_, hour: string, minute: string) => {
+    const h = Number(hour);
+    return (h % 12 || 12) + ":" + minute + (h < 12 ? " a. m." : " p. m.");
+  });
+}

@@ -173,7 +173,15 @@ describe.skipIf(!baseUrl)("repositorios Drizzle (Postgres)", () => {
     const available = TimeSlot.ofMinutes(new Date(start.getTime() + 7200_000), 30);
     expect(await repository.moveIfCurrent(original, available)).toBe(true);
     expect(await repository.moveIfCurrent(original, original.slot)).toBe(false);
-    expect((await deps.appointments.findById(original.id))?.slot.start).toEqual(available.start);
+    const moved = await deps.appointments.findById(original.id);
+    expect(moved?.slot.start).toEqual(available.start);
+    const otherBarber = "00000000-0000-4000-8000-000000000002";
+    await db.insert(schema.barbers).values({ id: otherBarber, name: "Barbero B" });
+    expect(await repository.moveIfCurrent(moved!, available, otherBarber)).toBe(true);
+    expect(await repository.moveIfCurrent(moved!, available, otherBarber)).toBe(false);
+    expect(await deps.appointments.findById(original.id)).toMatchObject({
+      id: original.id, barberId: otherBarber, services: original.services, products: original.products,
+    });
   });
 
   test("el aviso de -35 min se marca una sola vez, y solo si sigue pendiente", async () => {

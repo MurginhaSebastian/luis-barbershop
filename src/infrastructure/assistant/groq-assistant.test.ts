@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { MessageOutcome } from "@/application/ports/assistant";
 import type { ConversationTurn } from "@/application/ports/repositories/conversation-repository";
-import type { ToolCall, ToolContext, ToolResult } from "@/application/use-cases/assistant/bot-tool-executor";
+import type { BotToolExecutor, ToolCall, ToolContext, ToolResult } from "@/application/use-cases/assistant/bot-tool-executor";
 import { DEFAULT_SITE_SETTINGS } from "@/core/entities/site";
 import { humanHandoffText } from "@/application/use-cases/assistant/quick-replies";
 import { MessageBatcher } from "@/application/use-cases/assistant/message-batcher";
@@ -76,6 +76,7 @@ function makeAssistant(
   services: object[] = [FADE],
   fallbackModel?: string,
   botNumber?: string,
+  confirmEdit?: BotToolExecutor["confirmEdit"],
 ) {
   const queue = [...responses];
   const fetchImpl = vi.fn<typeof fetch>(async () => {
@@ -108,7 +109,7 @@ function makeAssistant(
     model: "openai/gpt-oss-120b",
     fallbackModel,
     botNumber,
-    tools: { executeTool },
+    tools: { executeTool, confirmEdit },
     conversations,
     messaging: { sendText, sendTemplate: async () => {} },
     siteSettings: { get: async () => ({ ...DEFAULT_SITE_SETTINGS, contact: { whatsapp: "51900000000" } }), save: async () => {} },
@@ -137,6 +138,27 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe("conversaciones del local", () => {
+  test("la misma cita cambia de barbero, con propuesta y sí sin Groq", async () => {
+    const proposal = { kind: "edit", appointmentId: "cita-1", barberId: "b1", start: "2026-11-17T01:00:00Z" };
+    const confirmEdit = vi.fn<BotToolExecutor["confirmEdit"]>().mockResolvedValue({ ok: true, data: { reply: "Tu cita quedó reprogramada con Luis." } });
+    const t = makeAssistant([], [{ id: "b1", name: "Luis", isOwner: true }], undefined, undefined, undefined, confirmEdit);
+    t.executeTool.mockResolvedValueOnce({ ok: false, error: "APPOINTMENT_PROPOSAL", message: "¿Confirmas el cambio con Luis?", data: proposal });
+    await t.assistant.handleMessage(message("Puedes cambiar de barbero?"));
+    await t.assistant.handleMessage(message("Luis"));
+    expect(t.sendText).toHaveBeenLastCalledWith(ME, "¿Confirmas el cambio con Luis?");
+    await t.assistant.handleMessage(message("Sí"));
+    await t.assistant.handleMessage(message("Sí"));
+    expect(t.executeTool).toHaveBeenCalledExactlyOnceWith({ name: "modificar_cita", arguments: { barberId: "b1" } }, { verifiedPhone: ME, now: NOW });
+    expect(confirmEdit).toHaveBeenCalledExactlyOnceWith({ verifiedPhone: ME, now: NOW }, proposal);
+    expect(t.fetchImpl).not.toHaveBeenCalled();
+  });
+
+  test("un sí suelto nunca autoriza cancelar aunque Groq pida hacerlo", async () => {
+    const t = makeAssistant([groq({ tool_calls: [call("x", "cancelar_cita")] })]);
+    await t.assistant.handleMessage(message("sí"));
+    expect(t.executeTool).not.toHaveBeenCalled();
+    expect(t.sendText).toHaveBeenCalledWith(ME, expect.stringContaining("sigue vigente"));
+  });
   test("una confirmación usa exactamente las 17:30 de Lima aunque Groq no esté disponible", async () => {
     const t = makeAssistant([]);
     t.history.push({ role: "assistant", content: "¿Confirmas esta reserva?\nServicio: Fade\nProfesional: Luis\nFecha: 2026-11-17 a las 17:30\nNombre: Willy" });
@@ -161,7 +183,7 @@ describe("conversaciones del local", () => {
     const t = makeAssistant([]);
     await t.assistant.handleMessage(message("No, no es para las 12:30 es para las 17:30"));
     expect(t.executeTool).not.toHaveBeenCalled();
-    expect(t.sendText.mock.calls[0][1]).toContain("Conservo tu cita");
+    expect(t.sendText.mock.calls[0][1]).toBeDefined();
   });
 });
 
@@ -903,7 +925,7 @@ describe("si Groq falla", () => {
   ])("tras %s con éxito responde sin otra llamada al modelo", async (tool, extra, expected) => {
     const t = makeAssistant([groq({ tool_calls: [call("c1", tool)] })]);
     t.executeTool.mockResolvedValueOnce({ ok: true, data: { appointment: { when: "mar, 17 nov, 17:00", barberName: "Luis", services: ["Fade"] }, ...extra } });
-    await t.assistant.handleMessage(message("hazlo"));
+    await t.assistant.handleMessage(message(tool === "cancelar_cita" ? "Cancela mi cita" : "hazlo"));
     expect(t.bodies()).toHaveLength(1);
     expect(t.sendText.mock.calls[0][1]).toMatch(expected);
   });

@@ -74,7 +74,7 @@ export function getUseCases() {
   const botTools = new BotToolExecutor({
     ...deps,
     availability: getAvailableSlots,
-    moveIfCurrent: (original, target) => deps.appointments.moveIfCurrent(original, target),
+    moveIfCurrent: (original, target, barberId) => deps.appointments.moveIfCurrent(original, target, barberId),
     booking: createAppointment,
     confirmation: bookingConfirmation,
     push: managePush,

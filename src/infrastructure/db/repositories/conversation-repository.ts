@@ -1,5 +1,5 @@
 import { and, asc, count, desc, eq, gte, lt } from "drizzle-orm";
-import type { ConversationTurn, IConversationRepository } from "@/application/ports/repositories/conversation-repository";
+import { readProposalTurn, type ConversationTurn, type IConversationRepository } from "@/application/ports/repositories/conversation-repository";
 import type { Db } from "../client";
 import { assistantMessages } from "../schema";
 
@@ -22,7 +22,7 @@ export class DrizzleConversationRepository implements IConversationRepository {
       .from(assistantMessages)
       .where(gte(assistantMessages.createdAt, since))
       .orderBy(asc(assistantMessages.id));
-    return rows.map((r) => ({ ...r, role: r.role === "assistant" ? ("assistant" as const) : ("user" as const) }));
+    return rows.map((r) => ({ ...r, content: r.role === "assistant" ? readProposalTurn(r.content).text : r.content, role: r.role === "assistant" ? ("assistant" as const) : ("user" as const) }));
   }
 
   async countUserTurns(phone: string, since: Date): Promise<number> {

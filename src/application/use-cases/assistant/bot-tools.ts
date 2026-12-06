@@ -36,6 +36,15 @@ export const BOT_TOOLS = {
     description: "Confirma que el cliente vendrá.",
     schema: z.object({ appointmentId }),
   },
+  modificar_cita: {
+    description: "Prepara editar una cita existente. Omite el día, hora o barbero que el cliente quiera conservar.",
+    schema: z.object({
+      appointmentId,
+      barberId: z.uuid().optional(),
+      date: z.iso.date().optional(),
+      time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
+    }),
+  },
   cancelar_cita: {
     description: "Cancela una cita del cliente.",
     schema: z.object({ appointmentId }),

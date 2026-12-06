@@ -6,7 +6,7 @@ import { SHOP_NAME } from "@/core/entities/site";
 import { z } from "zod";
 import type { AiAssistantPort, IncomingMessage, MessageOutcome } from "@/application/ports/assistant";
 import type { IMessagingService } from "@/application/ports/messaging";
-import type { IConversationRepository } from "@/application/ports/repositories/conversation-repository";
+import { proposalTurn, readProposalTurn, type IConversationRepository } from "@/application/ports/repositories/conversation-repository";
 import type { IBarberRepository } from "@/application/ports/repositories/barber-repository";
 import type { ICustomerRepository } from "@/application/ports/repositories/customer-repository";
 import type { AssistantPauseUseCase } from "@/application/use-cases/assistant/assistant-pause";
@@ -14,7 +14,7 @@ import type { ManagePushUseCase } from "@/application/use-cases/push/manage-push
 import type { IServiceRepository } from "@/application/ports/repositories/service-repository";
 import type { IScheduleRepository } from "@/application/ports/repositories/schedule-repository";
 import type { ISiteSettingsRepository } from "@/application/ports/repositories/site-settings-repository";
-import { type BotToolExecutor, isGenericName, type ToolResult } from "@/application/use-cases/assistant/bot-tool-executor";
+import { type BotToolExecutor, isGenericName, type ToolResult, type AppointmentProposal } from "@/application/use-cases/assistant/bot-tool-executor";
 import { botToolDefinitions, isBotTool } from "@/application/use-cases/assistant/bot-tools";
 import { codeInMessage } from "@/core/entities/confirmation";
 import { normalizePhone } from "@/core/entities/customer";
@@ -53,13 +53,17 @@ export const BUSY_HANDOFF_REPLY = "Para atenderte mejor, ya le avisé a Luis. Te
 export const RATE_LIMIT_REPLY = "En un momento te vuelvo a responder, o Luis lo hará en persona.";
 const NONSENSE_REPLY = "No entendí ese mensaje. ¿Me cuentas con palabras en qué te ayudo?";
 const MUTATING = new Set(["reservar_cita", "confirmar_asistencia", "cancelar_cita"]);
+const EDIT_INTENT = /\b(?:cambi(?:a|alo|ar|ame|o|arlo)|modific\w*|reprogram\w*|misma hora|quise decir|no (?:es|era) (?:para |a )?las?|era (?:a |para )?las?)\b/i;
+const CANCEL_INTENT = /^(?:(?:hola|mejor|por favor|si|quiero|puedes|podrias)\b[\s,]*)*(?:cancel(?:a|ar|ame|arla|ala|o)|anul(?:a|ar|ame|ala|o))\b/i;
+const EDIT_BARBER_QUESTION = "¿Con qué barbero quieres tu cita?";
+const normalizeText = (text: string) => text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").trim();
 
 export interface GroqAssistantDeps {
   apiKey: string;
   model: string;
   /** Modelo para reintentar una vez ante 429 o 5xx; sin él (o igual al principal) no hay reintento. */
   fallbackModel?: string;
-  tools: Pick<BotToolExecutor, "executeTool"> & Partial<Pick<BotToolExecutor, "changeTime">>;
+  tools: Pick<BotToolExecutor, "executeTool"> & Partial<Pick<BotToolExecutor, "confirmEdit">>;
   conversations: IConversationRepository;
   messaging: IMessagingService;
   siteSettings: ISiteSettingsRepository;
@@ -228,7 +232,8 @@ export function systemPrompt(
     "14. Sigue el hilo de los mensajes recientes, incluso si llegan por partes. Si algo no queda claro, aprovecha lo que sí entendiste y pregunta solo por el dato dudoso. Si nada queda claro, di «No entendí bien, ¿me lo dices de otra forma?». No vuelvas a saludar ni pidas todos los datos otra vez. Si ya pediste un dato y el cliente aporta otro, reconoce lo nuevo y aclara cómo le ayuda darte solo lo que falta. «corte regular» y «el simple» son maneras de pedir un corte básico, no estilos fuera de catálogo: usa el equivalente activo si es claro o pregunta si quiso decir el candidato más probable.",
     "15. «¿Estás libre?» sin día se refiere a hoy. Si hablan de llegar, «llego de 20» significa «llego en 20 minutos» y «¿la haces?» pregunta si puedes atenderlo. Conserva la hora aproximada y usa la hora de Lima del CONTEXTO. Si ya hablaban de la noche, «8:20» significa 20:20; si no puedes inferirlo, aclara la hora. Un aviso de llegada no confirma ni crea una cita; consulta disponibilidad antes de ofrecer atención.",
     "16. Si la hora pedida cae fuera del horario, acláralo antes de pedir el servicio: el cierre no es una hora de inicio. Busca primero una alternativa en un tramo abierto de ese mismo día y, si no hay, el siguiente día abierto. Para ofrecer una hora concreta, verifica con la herramienta que el servicio quepa antes del cierre.",
-    "Lucho es Luis. Si preguntan si está para corte, consulta hoy con Luis. Uñas y tinte son consultas del local. Conserva la hora indicada y deriva si la agenda de la especialista no está publicada. Ante una corrección de hora conserva la reserva y deriva el cambio a Luis.",
+    "Para cambiar una cita, usa modificar_cita. Conserva lo que el cliente no cambió. Si hay varias citas, consulta cuál es. Si una hora sin a. m./p. m. es ambigua, pregunta. El servidor presenta y confirma propuestas. Usa cancelar_cita solo si el cliente pide cancelar explícitamente. Nunca canceles para editar ni simules una confirmación.",
+    "Lucho es Luis. Si preguntan si está para corte, consulta hoy con Luis. Uñas y tinte son consultas del local. Conserva la hora indicada y deriva si la agenda de la especialista no está publicada. Ante una corrección de hora utiliza modificar_cita.",
     "17. «Ya separé mi cita», «fui en persona» o «¿cómo se llama mi barbero?» son consultas sobre una cita existente. Consulta las citas del número que escribe. Mientras esté buscando esa cita, una hora suelta pertenece a la cita existente: no consultes huecos ni reserves salvo que pida otra cita claramente. Si la cita no aparece, di que no la encuentras en este número, conserva los datos que dio y ofrece ayuda de Luis. No adivines quién es el barbero, no pidas su nombre si lo olvidó y no afirmes haber avisado a Luis.",
   ].join("\n");
 }
@@ -385,13 +390,31 @@ export class GroqAssistant implements AiAssistantPort {
   private async quickReply(phone: string, text: string, now: Date, whatsapp: string | undefined): Promise<{ reply: string; human?: true; mutated?: boolean } | null> {
     const plain = text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").trim();
     const context = { verifiedPhone: phone, now };
-    if (/\b(?:no (?:es|era) (?:(?:para|a) )?las?|(?:era|quise decir) (?:para )?(?:las? )?\d|cambiar (?:la |mi )?hora)\b/.test(plain)) {
-      const requested = [...plain.matchAll(/\b(?:[01]?\d|2[0-3]):[0-5]\d\b/g)].at(-1)?.[0];
-      if (requested && !/\b(?:am|pm|manana|otro dia)\b/.test(plain)) {
-        const proposal = await this.deps.tools.changeTime?.(context, requested.padStart(5, "0"));
-        if (proposal) return { reply: proposal };
+    if (this.deps.tools.confirmEdit && EDIT_INTENT.test(plain)) {
+      const hour = [...plain.matchAll(/\b(?:a|para) las? (\d{1,2})(?::([0-5]\d))?\b(?![:\d])/g)].at(-1);
+      if (hour && Number(hour[1]) >= 1 && Number(hour[1]) <= 12 && !/\b(?:[ap]\.?\s*m\.?|tarde|noche|madrugada|de la manana|mediodia)\b/.test(plain)) {
+        const time = Number(hour[1]) + ":" + (hour[2] ?? "00");
+        return { reply: "¿Te refieres a las " + time + " a. m. o a las " + time + " p. m.?" };
       }
-      return { reply: "Conservo tu cita. " + (whatsapp ? "Para cambiar la hora, Luis te ayuda " + reachLuis(whatsapp, this.deps.botNumber) + "." : "¿Me indicas la hora correcta para que la revise el equipo?"), human: true };
+      if (/\b(?:cambiar|cambia|cambiame) (?:de |el )?barbero[?.! ]*$/.test(plain)) {
+        return { reply: EDIT_BARBER_QUESTION };
+      }
+    }
+    if (this.deps.tools.confirmEdit && (EDIT_INTENT.test(plain) || /^[\p{L}]+$/u.test(plain))) {
+      const last = (await this.deps.conversations.recent(phone, new Date(now.getTime() - HISTORY_WINDOW_MS), 1)).at(-1);
+      if ((last?.role === "assistant" && last.content === EDIT_BARBER_QUESTION || EDIT_INTENT.test(plain)) &&
+          !/\d|\b(?:hoy|manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b/.test(plain) &&
+          !/\b(?:hora|horario|dia)\b/.test(plain.replace("misma hora", ""))) {
+        const barbers = await this.deps.barbers.findAllActive();
+        const words: string[] = plain.match(/[\p{L}]+/gu) ?? [];
+        const barber = barbers.find((b) => words.includes(normalizeText(b.name)) || (b.isOwner && words.includes("lucho")));
+        if (barber) {
+          const result = await this.deps.tools.executeTool({ name: "modificar_cita", arguments: { barberId: barber.id } }, context);
+          if (!result.ok && result.error !== "MULTIPLE_APPOINTMENTS_FOUND") {
+            return { reply: result.error === "APPOINTMENT_PROPOSAL" ? proposalTurn(result.message, result.data as AppointmentProposal) : result.message };
+          }
+        }
+      }
     }
     const selectedTime = /^(?:a las? )?(\d{1,2})(?::(\d{2}))?(?:\s+con (?:luis|lucho))?[.! ]*$/.exec(plain);
     if (selectedTime) {
@@ -412,11 +435,14 @@ export class GroqAssistant implements AiAssistantPort {
     }
     if (/^(?:(?:si|confirmo|confirmado|de acuerdo|ok|dale|bacan|👍)[\s.,!¡]*)+$/u.test(plain)) {
       const last = (await this.deps.conversations.recent(phone, new Date(now.getTime() - HISTORY_WINDOW_MS), 1)).at(-1);
-      const change = last?.role === "assistant" && /^¿Cambio tu cita del (\d{4}-\d{2}-\d{2}) de las (\d{2}:\d{2}) a las (\d{2}:\d{2}) con el mismo profesional\?$/.exec(last.content);
-      if (change && this.deps.tools.changeTime) {
+      const proposal = last?.role === "assistant" ? readProposalTurn(last.content).proposal : undefined;
+      if (proposal && this.deps.tools.confirmEdit) {
         if (await this.deps.pause.active(phone)) return null;
-        const reply = await this.deps.tools.changeTime(context, change[3], change[1] + " " + change[2]);
-        return { reply: reply ?? "Necesito que Luis verifique la cita antes de cambiarla.", mutated: reply?.includes("quedó reprogramada"), human: reply ? undefined : true };
+        const result = await this.deps.tools.confirmEdit(context, proposal);
+        if (!result.ok) return { reply: result.message };
+        return { mutated: true, reply: proposal.kind === "cancel"
+          ? afterMutation({ tool: "cancelar_cita", data: result.data })
+          : (result.data as { reply: string }).reply };
       }
       const offer = last?.role === "assistant" && /^¿Confirmas esta reserva\?\nServicio: (.+)\nProfesional: (.+)\nFecha: (\d{4}-\d{2}-\d{2}) a las (\d{2}:\d{2})\nNombre: (.+)$/u.exec(last.content);
       if (offer) {
@@ -434,7 +460,7 @@ export class GroqAssistant implements AiAssistantPort {
         } }, context);
         return { mutated: result.ok, reply: result.ok ? afterMutation({ tool: "reservar_cita", data: result.data }) : result.message };
       }
-      if (last?.role === "assistant" && /quedó (?:separada|confirmada|reprogramada)/i.test(last.content)) return { reply: last.content };
+      if (last?.role === "assistant" && /quedó (?:separada|confirmada|reprogramada|cancelada)/i.test(last.content)) return { reply: last.content };
     }
     if (/\b(?:estoy en camino|ya voy para alla|ya separe|luis me dijo que|separe personalmente)\b/.test(plain.replace(/\s+/g, " "))) {
       const result = await this.deps.tools.executeTool({ name: "listar_catalogo_y_mis_citas", arguments: {} }, context);
@@ -501,11 +527,19 @@ export class GroqAssistant implements AiAssistantPort {
   private async converse(phone: string, text: string, now: Date, contact: string | undefined, done: Mutation[], looked: Mutation[]): Promise<string> {
     const aliases = new IdAliases();
     const history = await this.deps.conversations.recent(phone, new Date(now.getTime() - HISTORY_WINDOW_MS), HISTORY_TURNS);
+    const previous = history.at(-1);
+    const previousUser = history.findLast((turn) => turn.role === "user");
+    const editing = EDIT_INTENT.test(normalizeText(text)) || (previous?.role === "assistant" && (
+      previous.content === EDIT_BARBER_QUESTION || readProposalTurn(previous.content).proposal?.kind === "edit" ||
+      (!!previousUser && EDIT_INTENT.test(normalizeText(previousUser.content)) && /[¿?]/.test(previous.content))
+    ));
+    const visibleHistory = history.map((turn) => turn.role === "assistant" ? { ...turn, content: readProposalTurn(turn.content).text } : turn);
     const { line, owner } = await this.catalogLine(aliases);
     const name = await this.customerName(phone);
     const messages: ChatMessage[] = [
       { role: "system", content: systemPrompt(contact, line, await this.hoursLine(), this.deps.botNumber, owner, this.deps.siteUrl) },
-      ...history.filter((turn, index) => turn.role !== "assistant" || !history.slice(index + 1).some((later) => later.role === turn.role && later.content === turn.content)),
+      ...visibleHistory.filter((turn, index) => turn.role !== "assistant" ||
+        !visibleHistory.slice(index + 1).some((later) => later.role === turn.role && later.content === turn.content)),
       // Solo en la petición: no se guarda en el historial. Las rondas de herramientas se añaden detrás, sin tocarlo.
       { role: "user", content: `${text}\n\n${contextBlock(now, name)}` },
     ];
@@ -521,7 +555,7 @@ export class GroqAssistant implements AiAssistantPort {
       const calls = answer.tool_calls ?? [];
       if (calls.length === 0 || !withTools) {
         const text = cleanModelText(answer.content ?? "");
-        if (calls.length > 0 || !text) throw new AssistantUnavailableError("sin respuesta en texto");
+        if (calls.length > 0 || !text || readProposalTurn(text).proposal) throw new AssistantUnavailableError("sin respuesta en texto");
         // WhatsApp marca la negrita con un solo asterisco.
         return aliases.strip(text).replace(/\*\*(.+?)\*\*/g, "*$1*");
       }
@@ -533,13 +567,17 @@ export class GroqAssistant implements AiAssistantPort {
       const doneBefore = done.length;
       for (const call of calls) {
         if (await this.deps.pause.active(phone)) return "";
-        if (call.function.name === "cancelar_cita" && /\b(?:era|quise decir|cambi\w*|reprogram\w*)\b/i.test(text)) {
-          return "Tu cita sigue vigente. ¿A qué hora quieres cambiarla?";
+        if (call.function.name === "cancelar_cita" && (editing || !(CANCEL_INTENT.test(normalizeText(text)) || (previous?.content.includes("varias citas") && !!previousUser && CANCEL_INTENT.test(normalizeText(previousUser.content)))))) {
+          return "Tu cita sigue vigente. ¿Qué te gustaría cambiar?";
+        }
+        if (call.function.name === "reservar_cita" && editing) {
+          return "Tu cita sigue vigente. ¿Qué barbero, día u hora quieres cambiar?";
         }
         const key = `${call.function.name}\0${call.function.arguments?.trim() ?? ""}`;
         const result = seen.get(key) ?? (await this.runTool(call.function.name, call.function.arguments, phone, now, aliases));
         if (!seen.has(key)) {
           seen.set(key, result);
+          if (!result.ok && result.error === "APPOINTMENT_PROPOSAL") return proposalTurn(result.message, result.data as AppointmentProposal);
           if (!result.ok && result.error === "BOOKING_OFFER") return result.message;
           if (result.ok) (MUTATING.has(call.function.name) ? done : looked).push({ tool: call.function.name, data: result.data });
         }
@@ -588,7 +626,7 @@ export class GroqAssistant implements AiAssistantPort {
     } catch {
       return { ok: false, error: "INVALID_ARGUMENTS", message: "Los argumentos no son JSON válido." };
     }
-    const result = await this.deps.tools.executeTool({ name, arguments: aliases.decode(args) }, { verifiedPhone: phone, now, ...(name === "reservar_cita" && { prepareBooking: true }) });
+    const result = await this.deps.tools.executeTool({ name, arguments: aliases.decode(args) }, { verifiedPhone: phone, now, ...(name === "reservar_cita" && { prepareBooking: true }), ...(name === "cancelar_cita" && { prepareCancellation: true }) });
     if (!result.ok || !result.failedNotices) return result;
     console.warn("asistente de IA: avisos que no salieron", { tool: name, failedNotices: result.failedNotices, phone: mask(phone) });
     // Al modelo no le sirve: la operación vale igual.
@@ -675,7 +713,7 @@ export class GroqAssistant implements AiAssistantPort {
       return;
     }
     try {
-      await this.deps.messaging.sendText(phone, reply);
+      await this.deps.messaging.sendText(phone, readProposalTurn(reply).text);
     } catch (error) {
       await this.recordIncoming(phone, text, now);
       if (!mutated) throw error;
