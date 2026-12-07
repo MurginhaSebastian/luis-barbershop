@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { MessageOutcome } from "@/application/ports/assistant";
 import type { ConversationTurn } from "@/application/ports/repositories/conversation-repository";
+import { CONSULTATION_CUT_ID } from "@/core/entities/catalog";
 import type { BotToolExecutor, ToolCall, ToolContext, ToolResult } from "@/application/use-cases/assistant/bot-tool-executor";
 import { DEFAULT_SITE_SETTINGS } from "@/core/entities/site";
 import { humanHandoffText } from "@/application/use-cases/assistant/quick-replies";
@@ -22,7 +23,7 @@ test("el prompt habla de tú tras reservar y limita las sugerencias de un estilo
   const prompt = systemPrompt("51900000000");
   expect(prompt).toContain("te escribiremos por WhatsApp para que confirmes");
   expect(prompt).not.toContain("le escribiremos");
-  expect(prompt).toContain("pregunta si quiere reservar un corte del CATÁLOGO, sin listar servicios ni dar precios");
+  expect(prompt).toContain("llama invitar_a_barberia");
   const withUrl = systemPrompt("51900000000", "", "", null, undefined, "https://dluissbarbershop.com/");
   expect(withUrl).toContain("https://dluissbarbershop.com/#servicios");
   expect(withUrl).toContain("1 o 2 frases cortas");
@@ -113,7 +114,7 @@ function makeAssistant(
     conversations,
     messaging: { sendText, sendTemplate: async () => {} },
     siteSettings: { get: async () => ({ ...DEFAULT_SITE_SETTINGS, contact: { whatsapp: "51900000000" } }), save: async () => {} },
-    services: { findAllActive: async () => services } as never,
+    services: { findAllActive: async () => services, findByIds: async (ids: string[]) => services.filter((s) => "id" in s && ids.includes(String(s.id))) } as never,
     barbers: { findAllActive: async () => barbers } as never,
     schedule: { findBusinessHours: async (d: number) => (d === 0 ? [] : [{ openMinute: 540, closeMinute: 780 }, { openMinute: 840, closeMinute: 1200 }]) },
     pause,
@@ -138,6 +139,35 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe("conversaciones del local", () => {
+  test("el catálogo se enlaza una vez y el corte no encontrado se deriva al local sin reservar", async () => {
+    const t = makeAssistant([]);
+    await t.assistant.handleMessage(message("¿Qué servicios tienen?"));
+    await t.assistant.handleMessage(message("catálogo"));
+    await t.assistant.handleMessage(message("No encuentro mi corte"));
+    expect(t.sendText).toHaveBeenNthCalledWith(1, ME, expect.stringContaining("/#servicios"));
+    expect(t.sendText.mock.calls[1][1]).not.toContain("https");
+    expect(t.sendText).toHaveBeenLastCalledWith(ME, expect.stringContaining("Acércate a la barbería"));
+    expect(t.executeTool).not.toHaveBeenCalled();
+    expect(t.fetchImpl).not.toHaveBeenCalled();
+  });
+  test("70 minutos quedan en la agenda y WhatsApp confirma solo el horario", async () => {
+    const t = makeAssistant(
+      [groq({ tool_calls: [call("c1", "reservar_cita", {
+        serviceIds: [CONSULTATION_CUT_ID], customerName: "Pedro", startTime: "2026-11-17T17:00:00-05:00",
+      })] })], undefined, [{ ...FADE, id: CONSULTATION_CUT_ID, name: "Corte a consultar" }],
+    );
+    t.executeTool.mockResolvedValueOnce({ ok: false, error: "BOOKING_OFFER",
+      message: "¿Confirmas esta reserva?\nServicio: Corte a consultar\nProfesional: primer profesional disponible\nFecha: 2026-11-17 a las 17:00\nNombre: Pedro",
+    }).mockResolvedValueOnce({ ok: true, data: { consultation: true, appointment: { when: "martes a las 17:00" } } });
+    await t.assistant.handleMessage(message("No encuentro mi corte"));
+    await t.assistant.handleMessage(message("Quiero reservar mañana a las 5 p. m."));
+    expect(t.sendText).toHaveBeenLastCalledWith(ME, "¿Confirmas tu corte para el 2026-11-17 a las 17:00?");
+    await t.assistant.handleMessage(message("Sí"));
+    expect(t.executeTool.mock.calls[1][1]).toMatchObject({ allowConsultation: true });
+    expect(t.sendText).toHaveBeenLastCalledWith(ME, "Listo, te esperamos el martes a las 17:00.");
+    expect(t.fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
   test("la misma cita cambia de barbero, con propuesta y sí sin Groq", async () => {
     const proposal = { kind: "edit", appointmentId: "cita-1", barberId: "b1", start: "2026-11-17T01:00:00Z" };
     const confirmEdit = vi.fn<BotToolExecutor["confirmEdit"]>().mockResolvedValue({ ok: true, data: { reply: "Tu cita quedó reprogramada con Luis." } });
@@ -590,8 +620,8 @@ describe("contexto", () => {
     const content = t.bodies()[0].messages[0].content as string;
     expect(content).toContain("HORARIO: lun–sáb 9:00–13:00 y 14:00–20:00; dom cerrado.");
     expect(content).toContain("¿Te estás refiriendo al área de Barbería o al área de Spa y estilista?");
-    expect(content).toContain("foto de referencia");
-    expect(content).toContain("yo solo agendo citas");
+    expect(content).toContain("pasar por el local con una foto");
+    expect(content).toContain("llama invitar_a_barberia");
     expect(content).toContain("hasta dos horas concretas");
     expect(content).toContain("al ofrecer horas normales no repitas el HORARIO");
     expect(content).toContain("¿Qué servicio te vas a hacer?");

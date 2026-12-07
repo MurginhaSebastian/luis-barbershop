@@ -1,8 +1,8 @@
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, ne } from "drizzle-orm";
 import type { IBarberRepository } from "@/application/ports/repositories/barber-repository";
 import type { IProductRepository } from "@/application/ports/repositories/product-repository";
 import type { IServiceRepository } from "@/application/ports/repositories/service-repository";
-import type { Barber, Product, Service } from "@/core/entities/catalog";
+import { CONSULTATION_CUT_ID, type Barber, type Product, type Service } from "@/core/entities/catalog";
 import type { Db } from "../client";
 import { barbers, products, services } from "../schema";
 
@@ -15,11 +15,11 @@ export class DrizzleServiceRepository implements IServiceRepository {
   }
 
   async findAllActive(): Promise<Service[]> {
-    return this.db.select().from(services).where(eq(services.active, true)).orderBy(services.name);
+    return this.db.select().from(services).where(and(eq(services.active, true), ne(services.id, CONSULTATION_CUT_ID))).orderBy(services.name);
   }
 
   async findAll(): Promise<Service[]> {
-    return this.db.select().from(services).orderBy(services.name);
+    return this.db.select().from(services).where(ne(services.id, CONSULTATION_CUT_ID)).orderBy(services.name);
   }
 
   async save(service: Service): Promise<void> {

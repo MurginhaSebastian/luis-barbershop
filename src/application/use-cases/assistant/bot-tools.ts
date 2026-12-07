@@ -36,6 +36,10 @@ export const BOT_TOOLS = {
     description: "Confirma que el cliente vendrá.",
     schema: z.object({ appointmentId }),
   },
+  invitar_a_barberia: {
+    description: "Invita al cliente a pasar por la barbería si el corte que pide no figura en la web.",
+    schema: z.object({}),
+  },
   modificar_cita: {
     description: "Prepara editar una cita existente. Omite el día, hora o barbero que el cliente quiera conservar.",
     schema: z.object({

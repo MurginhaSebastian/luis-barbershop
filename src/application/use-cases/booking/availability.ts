@@ -1,4 +1,4 @@
-import { type Barber, coversArea, type Service, type ServiceArea } from "@/core/entities/catalog";
+import { CONSULTATION_CUT_ID, type Barber, coversArea, type Service, type ServiceArea } from "@/core/entities/catalog";
 import type { TimeSlot } from "@/core/entities/time-slot";
 import { InvalidAppointmentError, NotFoundError } from "@/core/errors/domain-errors";
 import { availableSlots, shopDayRange, shopWeekday } from "@/core/scheduling/availability";
@@ -16,13 +16,13 @@ export interface AvailabilityDeps {
 }
 
 /** Servicios pedidos (sin repetir), en el orden pedido; todos deben existir y estar activos. */
-export async function loadBookableServices(repo: IServiceRepository, ids: readonly string[]): Promise<Service[]> {
+export async function loadBookableServices(repo: IServiceRepository, ids: readonly string[], allowConsultation = false): Promise<Service[]> {
   const unique = [...new Set(ids)];
   if (unique.length === 0) throw new InvalidAppointmentError("Elige al menos un servicio.");
   const found = await repo.findByIds(unique);
   return unique.map((id) => {
     const service = found.find((s) => s.id === id);
-    if (!service?.active) throw new NotFoundError("Servicio");
+    if (!service?.active || (id === CONSULTATION_CUT_ID && (!allowConsultation || unique.length !== 1))) throw new NotFoundError("Servicio");
     return service;
   });
 }

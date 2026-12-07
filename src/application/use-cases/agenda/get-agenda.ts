@@ -1,3 +1,4 @@
+import { CONSULTATION_CUT_ID } from "@/core/entities/catalog";
 import type { IAppointmentRepository } from "@/application/ports/repositories/appointment-repository";
 import type { IBarberRepository } from "@/application/ports/repositories/barber-repository";
 import type { IConfirmationRepository } from "@/application/ports/repositories/confirmation-repository";
@@ -19,6 +20,7 @@ export interface AgendaItem {
   services: string[];
   products: string[];
   totalCents: number;
+  priceOnSite?: true;
   /** Si está pendiente de confirmar por WhatsApp: hasta cuándo (ISO). Después queda en riesgo. */
   confirmBy?: string;
 }
@@ -111,6 +113,7 @@ export class GetAgendaUseCase {
           services: a.services.map((s) => s.name),
           products: a.products.map((p) => `${p.quantity} × ${p.name}`),
           totalCents: a.totalCents,
+          ...(a.services.some((service) => service.serviceId === CONSULTATION_CUT_ID) && { priceOnSite: true }),
           ...(a.status === AppointmentStatus.PENDING && {
             confirmBy: confirmations.find((c) => c.appointmentId === a.id)?.confirmBy.toISOString(),
           }),

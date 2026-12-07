@@ -1,3 +1,6 @@
+export const CONSULTATION_CUT_ID = "00000000-0000-4000-8000-000000000070";
+export const CONSULTATION_CUT_NAME = "Corte a consultar";
+
 import type { TimeSlot } from "./time-slot";
 
 export type ServiceArea = "barberia" | "spa";

@@ -5,7 +5,7 @@ import type { ICustomerRepository } from "@/application/ports/repositories/custo
 import type { IServiceRepository } from "@/application/ports/repositories/service-repository";
 import { shopDateTime, shopIso, shopTime } from "@/application/shop-time";
 import { type Appointment, AppointmentStatus, totalDuration } from "@/core/entities/appointment";
-import { ownerLast } from "@/core/entities/catalog";
+import { CONSULTATION_CUT_ID, ownerLast } from "@/core/entities/catalog";
 import { normalizePhone } from "@/core/entities/customer";
 import { shopDateOf } from "@/core/scheduling/availability";
 import { CUSTOMER_CANCEL_MIN_MINUTES } from "@/core/scheduling/booking-policy";
@@ -29,11 +29,13 @@ export interface ToolContext {
   verifiedPhone: string;
   now: Date;
   prepareBooking?: boolean;
+  allowConsultation?: boolean;
   prepareCancellation?: boolean;
 }
 
 export type ToolError =
   | "APPOINTMENT_PROPOSAL"
+  | "CONSULTATION_INVITE"
   | "BOOKING_OFFER"
   | "UNKNOWN_TOOL"
   | "INVALID_ARGUMENTS"
@@ -82,6 +84,8 @@ export type AppointmentProposal = AppointmentAction & {
 };
 
 type Args<T extends BotToolName> = z.infer<(typeof BOT_TOOLS)[T]["schema"]>;
+
+export const CONSULTATION_INVITE = "Acércate a la barbería con una foto del corte y lo vemos contigo. Si prefieres, te puedo reservar una hora.";
 
 const ACTIVE: readonly AppointmentStatus[] = [AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED, AppointmentStatus.AT_RISK];
 
@@ -135,6 +139,7 @@ export class BotToolExecutor {
     try {
       const slots = await this.deps.availability.execute({
         barberId, serviceIds: original.services.map((service) => service.serviceId), date: shopDateOf(start),
+        ...(original.services.some((service) => service.serviceId === CONSULTATION_CUT_ID) && { allowConsultation: true }),
       });
       return slots.find((slot) => slot.start.getTime() === start.getTime() && slot.durationMinutes === original.slot.durationMinutes);
     } catch (error) {
@@ -177,7 +182,9 @@ export class BotToolExecutor {
       case "listar_catalogo_y_mis_citas":
         return this.catalogAndMine(context);
       case "consultar_huecos_dinamicos":
-        return this.freeSlots(args as Args<typeof name>);
+        return this.freeSlots(args as Args<typeof name>, context);
+      case "invitar_a_barberia":
+        return Promise.resolve(fail("CONSULTATION_INVITE", CONSULTATION_INVITE));
       case "reservar_cita":
         return this.book(args as Args<typeof name>, context);
       case "confirmar_asistencia":
@@ -192,12 +199,13 @@ export class BotToolExecutor {
   /** Lo mismo que la reserva web (app/reservar/actions.ts): código si nace pendiente, y los mismos avisos. */
   private async book(args: Args<"reservar_cita">, context: ToolContext): Promise<ToolResult> {
     if (isGenericName(args.customerName)) return fail("CUSTOMER_NAME_REQUIRED", "Pregúntale su nombre antes de reservar.");
+    const allowConsultation = context.allowConsultation ?? false;
     if (context.prepareBooking) {
       const start = new Date(args.startTime);
       const date = shopDateOf(start);
       const [slots, services, barbers] = await Promise.all([
-        this.deps.availability.execute({ barberId: args.barberId ?? null, serviceIds: args.serviceIds, date }),
-        loadBookableServices(this.deps.services, args.serviceIds),
+        this.deps.availability.execute({ barberId: args.barberId ?? null, serviceIds: args.serviceIds, date, allowConsultation }),
+        loadBookableServices(this.deps.services, args.serviceIds, allowConsultation),
         this.deps.barbers.findAllActive(),
       ]);
       if (!slots.some((slot) => slot.start.getTime() === start.getTime() && start > context.now)) {
@@ -216,6 +224,7 @@ export class BotToolExecutor {
     const { appointment, displaced } = await this.deps.booking.execute({
       barberId: args.barberId ?? null,
       serviceIds: args.serviceIds,
+      ...(allowConsultation && { allowConsultation }),
       customer: { name: args.customerName, phone: context.verifiedPhone },
       start: new Date(args.startTime),
     });
@@ -230,9 +239,12 @@ export class BotToolExecutor {
       appointment.status === AppointmentStatus.CONFIRMED
         ? "Quedó confirmada: faltan menos de 2 horas."
         : "Te escribiré 35 minutos antes por WhatsApp para que la confirmes.";
+    const consultation = appointment.services.some((service) => service.serviceId === CONSULTATION_CUT_ID);
     const price = appointment.services.reduce((sum, s) => sum + s.priceCents, 0);
     return done(
-      { appointment: view, next, customerName: appointment.customerName, durationMinutes: totalDuration(appointment.services), price: `S/ ${(price / 100).toFixed(price % 100 ? 2 : 0)}` },
+      { appointment: view, next, customerName: appointment.customerName, ...(consultation
+        ? { consultation: true }
+        : { durationMinutes: totalDuration(appointment.services), price: `S/ ${(price / 100).toFixed(price % 100 ? 2 : 0)}` }) },
       failed,
     );
   }
@@ -327,6 +339,7 @@ export class BotToolExecutor {
         barberId: appointment.barberId,
         serviceIds: appointment.services.map((s) => s.serviceId),
         date: shopDateOf(appointment.slot.start),
+        ...(appointment.services.some((service) => service.serviceId === CONSULTATION_CUT_ID) && { allowConsultation: true }),
       });
       return slots.filter((s) => s.start > now).slice(0, 3).map(slotView);
     } catch (error) {
@@ -357,13 +370,13 @@ export class BotToolExecutor {
     };
   }
 
-  private async freeSlots(args: { serviceIds: string[]; date: string; barberId?: string | null; franja?: "manana" | "tarde" }): Promise<ToolResult> {
-    const services = await loadBookableServices(this.deps.services, args.serviceIds);
-    const query = { barberId: args.barberId ?? null, serviceIds: args.serviceIds, date: args.date };
+  private async freeSlots(args: { serviceIds: string[]; date: string; barberId?: string | null; franja?: "manana" | "tarde" }, context: ToolContext): Promise<ToolResult> {
+    const services = await loadBookableServices(this.deps.services, args.serviceIds, context.allowConsultation);
+    const query = { barberId: args.barberId ?? null, serviceIds: args.serviceIds, date: args.date, ...(context.allowConsultation && { allowConsultation: true }) };
     const all = await this.deps.availability.execute(query);
     // La franja se filtra aquí y no en el prompt: el modelo mezclaba horas de la mañana con las de la tarde.
     const slots = args.franja ? all.filter((s) => (Number(shopTime(s.start).slice(0, 2)) >= AFTERNOON_FROM_HOUR) === (args.franja === "tarde")) : all;
-    const base = { date: args.date, totalDurationMinutes: totalDuration(services), slots: slots.map(slotView) };
+    const base = { date: args.date, ...(args.serviceIds.includes(CONSULTATION_CUT_ID) ? {} : { totalDurationMinutes: totalDuration(services) }), slots: slots.map(slotView) };
     if (slots.length > 0) return { ok: true, data: base };
     // Ese día sí hay horas, pero no en la franja pedida: se dicen aparte.
     if (all.length > 0) return { ok: true, data: { ...base, noSlotsInFranja: true, otherSlots: all.slice(0, 3).map(slotView) } };

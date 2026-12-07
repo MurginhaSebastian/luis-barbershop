@@ -8,6 +8,7 @@ export interface GetAvailableSlotsInput {
   /** null = sin preferencia: horas en las que algún barbero está libre. */
   barberId: string | null;
   serviceIds: readonly string[];
+  allowConsultation?: boolean;
   /** Día en el calendario de la barbería, "YYYY-MM-DD". */
   date: string;
 }
@@ -27,14 +28,14 @@ export class GetAvailableSlotsUseCase {
   constructor(private readonly deps: AvailabilityDeps) {}
 
   async execute(input: GetAvailableSlotsInput): Promise<TimeSlot[]> {
-    const services = await loadBookableServices(this.deps.services, input.serviceIds);
+    const services = await loadBookableServices(this.deps.services, input.serviceIds, input.allowConsultation);
     const byBarber = await findFreeSlotsByBarber(this.deps, input.barberId, input.date, totalDuration(services), bookingArea(services));
     return unionSlots(byBarber);
   }
 
   /** Qué ofrecer cuando no quedan horas: otros barberos ese día y el próximo día con horas dentro de la ventana. */
   async alternatives(input: GetAvailableSlotsInput): Promise<SlotAlternatives> {
-    const services = await loadBookableServices(this.deps.services, input.serviceIds);
+    const services = await loadBookableServices(this.deps.services, input.serviceIds, input.allowConsultation);
     const duration = totalDuration(services);
     const area = bookingArea(services);
 

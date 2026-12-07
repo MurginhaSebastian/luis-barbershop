@@ -79,7 +79,7 @@ export function AppointmentDialog(props: { item?: AgendaItem; anchor?: HTMLEleme
             </p>
           )}
           <p className="mt-1 text-body-md text-light-muted">
-            {item.services.join(", ")} con {item.barberName} · <span className="font-semibold tabular-nums text-on-light-card">{formatPrice(item.totalCents)}</span>
+            {item.services.join(", ")} con {item.barberName} · <span className="font-semibold tabular-nums text-on-light-card">{item.priceOnSite ? "Por cotizar" : formatPrice(item.totalCents)}</span>
           </p>
           {item.products.length > 0 && <p className="text-body-md text-light-muted">Para llevar: {item.products.join(", ")}</p>}
           {item.status === "PENDING" && item.confirmBy && (

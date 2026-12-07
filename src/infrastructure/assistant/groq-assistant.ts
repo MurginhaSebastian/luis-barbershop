@@ -1,5 +1,5 @@
 import { shopDateOf } from "@/core/scheduling/availability";
-import { AREA_LABEL, ownerLast, type ServiceArea } from "@/core/entities/catalog";
+import { CONSULTATION_CUT_ID, CONSULTATION_CUT_NAME, AREA_LABEL, ownerLast, type ServiceArea } from "@/core/entities/catalog";
 import { describeWeeklyHours } from "@/core/scheduling/describe-weekly-hours";
 import { describeUpcomingDays } from "@/core/scheduling/upcoming-days";
 import { SHOP_NAME } from "@/core/entities/site";
@@ -14,7 +14,7 @@ import type { ManagePushUseCase } from "@/application/use-cases/push/manage-push
 import type { IServiceRepository } from "@/application/ports/repositories/service-repository";
 import type { IScheduleRepository } from "@/application/ports/repositories/schedule-repository";
 import type { ISiteSettingsRepository } from "@/application/ports/repositories/site-settings-repository";
-import { type BotToolExecutor, isGenericName, type ToolResult, type AppointmentProposal } from "@/application/use-cases/assistant/bot-tool-executor";
+import { type BotToolExecutor, CONSULTATION_INVITE, isGenericName, type ToolResult, type AppointmentProposal } from "@/application/use-cases/assistant/bot-tool-executor";
 import { botToolDefinitions, isBotTool } from "@/application/use-cases/assistant/bot-tools";
 import { codeInMessage } from "@/core/entities/confirmation";
 import { normalizePhone } from "@/core/entities/customer";
@@ -52,6 +52,11 @@ export const HANDOFF_REPLY = "¡Claro! Ya le avisé a Luis. Te atenderá en unos
 export const BUSY_HANDOFF_REPLY = "Para atenderte mejor, ya le avisé a Luis. Te responderá en unos momentos por este mismo chat.";
 export const RATE_LIMIT_REPLY = "En un momento te vuelvo a responder, o Luis lo hará en persona.";
 const NONSENSE_REPLY = "No entendí ese mensaje. ¿Me cuentas con palabras en qué te ayudo?";
+const CATALOG_FALLBACK = "https://dluissbarbershop.com/#servicios";
+const CATALOG_INTRO = "Puedes elegir tu servicio en la web:";
+const catalogLink = (url?: string) => url ? url.replace(/\/$/, "") + "/#servicios" : CATALOG_FALLBACK;
+const BOOK_CUT = /\b(?:reserv\w*|agend\w*|separ\w*|dame (?:una )?hora|quiero (?:una )?cita)\b/i;
+
 const MUTATING = new Set(["reservar_cita", "confirmar_asistencia", "cancelar_cita"]);
 const EDIT_INTENT = /\b(?:cambi(?:a|alo|ar|ame|o|arlo)|modific\w*|reprogram\w*|misma hora|quise decir|no (?:es|era) (?:para |a )?las?|era (?:a |para )?las?)\b/i;
 const CANCEL_INTENT = /^(?:(?:hola|mejor|por favor|si|quiero|puedes|podrias)\b[\s,]*)*(?:cancel(?:a|ar|ame|arla|ala|o)|anul(?:a|ar|ame|ala|o))\b/i;
@@ -200,13 +205,8 @@ export function systemPrompt(
     : sharesChat(contact, botNumber)
       ? "dile que Luis le responderá por este mismo chat, sin dar ningún número"
       : `dale el WhatsApp de Luis: +${contact}`;
-  const servicesUrl = siteUrl ? `${siteUrl.replace(/\/$/, "")}/#servicios` : "";
-  const seeServices = servicesUrl
-    ? `pregunta si quiere reservar un corte del catálogo pasándole ${servicesUrl} para que vea la sección de servicios y vuelva al chat tocando el botón del servicio o diciéndote cuál quiere`
-    : "pregunta si quiere reservar un corte del CATÁLOGO";
-  const askCatalog = servicesUrl
-    ? `Si preguntan qué servicios tienen ("¿qué servicios tienen?", "carta", "catálogo"), no los listes: pásale ${servicesUrl} para que vea la sección de servicios y vuelva al chat tocando el botón del servicio o diciéndote cuál quiere.`
-    : "Si preguntan qué servicios tienen, di solo los nombres del CATÁLOGO sin precios ni duración.";
+  const servicesUrl = catalogLink(siteUrl);
+  const askCatalog = `Si el cliente no ha elegido un servicio, comparte ${servicesUrl} una vez. Si el mensaje de la web o el cliente ya indica un servicio del catálogo, sigue con lo que falta. No listes el catálogo.`;
   return [
     "Asistente virtual de reservas de " + SHOP_NAME + ", barbería en Trujillo (Perú), por WhatsApp. Fecha, hora y PRÓXIMOS DÍAS: en el CONTEXTO del último mensaje.",
     ...(catalog ? [catalog] : []),
@@ -225,10 +225,10 @@ export function systemPrompt(
         : "al preguntar preferencia no lo nombres; lo listas solo si preguntan qué barberos hay, al final") +
       "); si lo piden, consulta sus horas con su barberId. Sin barbero pedido, consulta sin barberId. Si no hay horas y trae alternatives, ofrécelas en esa respuesta (otro barbero o el próximo día libre) y deja elegir; nunca digas solo que está lleno. Si acepta otro barbero, reserva con su barberId.",
     "9. Áreas: ante \"quiero un corte\", \"corte\", \"tinte\" o \"mechas\" sin indicar hombre/mujer ni área, el servicio existe en las dos áreas: no listes servicios ni tipos de corte y pregunta SOLO, con estas palabras exactas: \"¿Te estás refiriendo al área de Barbería o al área de Spa y estilista?\"; si solo existe en una (pestañas, fade, barba), no preguntes el área. No mezcles áreas en una cita; ofrece profesionales de esa área.",
-    `10. Jerga y sinónimos (emparéjalos con el CATÁLOGO; si está claro cuál es, sigue sin preguntar): desvanecido, degradado o taper = Fade; corte normal, recorte, rebajar/bajar/recortar el pelo o cortito = Clásico; rapar, al cero o pasar la máquina = el corte más cercano del CATÁLOGO; perfilar, arreglar o recortar la barba = el servicio de barba; ondas, rulos o permanente = Ondulaciones; alisar o planchita = Laceado o Planchado; uñas = Manicure o Pedicure; rayitos, platinado o decolorado = Mechas o tinte. Expresiones vagas de barbería ("una acicalada", "una arregladita", "ponerme guapo") NO preguntan el área: sugiere 1 o 2 servicios de Barbería del CATÁLOGO en una sola pregunta exacta: "¿Quisiste decir <A>?" o "¿Quisiste decir <A> o <B>?", sin precios. Un estilo concreto que no está en el CATÁLOGO (pompadour, samurái…): no digas que otro servicio se adapta ni des precio o duración; responde con estas palabras: "Ese estilo no está en nuestro catálogo y yo solo agendo citas. Ven al local con una foto de referencia y lo conversas con el barbero." y ${seeServices}, sin listar servicios ni dar precios. Si no se parece a ningún servicio ni estilo, di: "No entendí qué servicio buscas, ¿me lo dices de otra forma?".`,
+    `10. Jerga y sinónimos (emparéjalos con el CATÁLOGO; si está claro cuál es, sigue sin preguntar): desvanecido, degradado o taper = Fade; corte normal, recorte, rebajar/bajar/recortar el pelo o cortito = Clásico; rapar, al cero o pasar la máquina = el corte más cercano del CATÁLOGO; perfilar, arreglar o recortar la barba = el servicio de barba; ondas, rulos o permanente = Ondulaciones; alisar o planchita = Laceado o Planchado; uñas = Manicure o Pedicure; rayitos, platinado o decolorado = Mechas o tinte. Expresiones vagas de barbería ("una acicalada", "una arregladita", "ponerme guapo") NO preguntan el área: sugiere 1 o 2 servicios de Barbería del CATÁLOGO en una sola pregunta exacta: "¿Quisiste decir <A>?" o "¿Quisiste decir <A> o <B>?", sin precios. Si pide un corte fuera del catálogo o no lo encuentra, llama invitar_a_barberia. Primero invítalo a pasar por el local con una foto. Con la opción interna CORTE habilitada solo después de que pida reservar, úsala para consultar y preparar el horario sin mencionar duración ni precio; di «corte». Si no se parece a ningún servicio ni estilo, di: "No entendí qué servicio buscas, ¿me lo dices de otra forma?".`,
     "11. Atiendes todos los días. Indica el HORARIO si te lo preguntan o para explicar que está cerrado. Si piden un día cerrado, ofrece el siguiente día abierto; al ofrecer horas normales no repitas el HORARIO. Con servicio y día pero sin hora exacta elegida, consulta horas sin preguntar antes el barbero y ofrece siempre de hasta dos horas concretas que encajen con lo pedido (mañana, tarde = desde las 15:00; no elijas una sola hora por tu cuenta).",
     "12. Vecino, causa, hermano, jefe, maestro, pata, amigo o compadre son trato cordial: atiende sin preferencia de barbero salvo que nombre a uno. Eres un asistente automático: no finjas ser Luis.",
-    `13. Trato de recepcionista amable y breve: 1 o 2 frases cortas, en español, texto plano de WhatsApp (sin markdown ni viñetas); usa el nombre del CLIENTE si lo hay; máximo 1 emoji. No listes el catálogo ni des precio o duración salvo que el cliente pregunte cuánto cuesta o cuánto demora ("¿cuánto cuesta?", "¿cuánto demora?"): entonces contesta solo eso. ${askCatalog} Si falta el servicio (también al preguntar por un barbero), pregunta solo "¿Qué servicio te vas a hacer?", sin ejemplos ni precios. Horas en 24 h. Nunca muestres ids ni nombres de campos o herramientas (b1, slots, startTime).`,
+    `13. Trato de recepcionista amable y breve: 1 o 2 frases cortas, en español, texto plano de WhatsApp (sin markdown ni viñetas); usa el nombre del CLIENTE si lo hay; máximo 1 emoji. No listes el catálogo ni des precio o duración salvo que el cliente pregunte cuánto cuesta o cuánto demora ("¿cuánto cuesta?", "¿cuánto demora?"): entonces contesta solo eso. ${askCatalog} Si ya enviaste la web y falta el servicio, pregunta solo "¿Qué servicio te vas a hacer?". Horas en 24 h. Nunca muestres ids ni nombres de campos o herramientas (b1, slots, startTime).`,
     "14. Sigue el hilo de los mensajes recientes, incluso si llegan por partes. Si algo no queda claro, aprovecha lo que sí entendiste y pregunta solo por el dato dudoso. Si nada queda claro, di «No entendí bien, ¿me lo dices de otra forma?». No vuelvas a saludar ni pidas todos los datos otra vez. Si ya pediste un dato y el cliente aporta otro, reconoce lo nuevo y aclara cómo le ayuda darte solo lo que falta. «corte regular» y «el simple» son maneras de pedir un corte básico, no estilos fuera de catálogo: usa el equivalente activo si es claro o pregunta si quiso decir el candidato más probable.",
     "15. «¿Estás libre?» sin día se refiere a hoy. Si hablan de llegar, «llego de 20» significa «llego en 20 minutos» y «¿la haces?» pregunta si puedes atenderlo. Conserva la hora aproximada y usa la hora de Lima del CONTEXTO. Si ya hablaban de la noche, «8:20» significa 20:20; si no puedes inferirlo, aclara la hora. Un aviso de llegada no confirma ni crea una cita; consulta disponibilidad antes de ofrecer atención.",
     "16. Si la hora pedida cae fuera del horario, acláralo antes de pedir el servicio: el cierre no es una hora de inicio. Busca primero una alternativa en un tramo abierto de ese mismo día y, si no hay, el siguiente día abierto. Para ofrecer una hora concreta, verifica con la herramienta que el servicio quepa antes del cierre.",
@@ -390,6 +390,17 @@ export class GroqAssistant implements AiAssistantPort {
   private async quickReply(phone: string, text: string, now: Date, whatsapp: string | undefined): Promise<{ reply: string; human?: true; mutated?: boolean } | null> {
     const plain = text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").trim();
     const context = { verifiedPhone: phone, now };
+    if (/^(?:hola[, ]+)?(?:que servicios (?:tienen|hay|ofrecen)|(?:ver |el )?catalogo|carta|(?:quiero |quisiera )?reservar (?:una )?cita)[?.! ]*$/.test(plain.replace(/^¿/, ""))) {
+      const recent = await this.deps.conversations.recent(phone, new Date(now.getTime() - HISTORY_WINDOW_MS), HISTORY_TURNS);
+      if (!BOOK_CUT.test(plain) || !recent.some((turn) => turn.role === "assistant" && turn.content === CONSULTATION_INVITE)) {
+        return { reply: recent.some((turn) => turn.role === "assistant" && turn.content.startsWith(CATALOG_INTRO))
+          ? "Si no encuentras el corte que buscas, dime cuál es."
+          : CATALOG_INTRO + " " + catalogLink(this.deps.siteUrl) };
+      }
+    }
+    if (/\b(?:no (?:lo )?(?:encuentro|encontre|veo)|no (?:sale|aparece|esta))\b/.test(plain) && /\b(?:corte|estilo|peinado)\b/.test(plain)) {
+      return { reply: CONSULTATION_INVITE };
+    }
     if (this.deps.tools.confirmEdit && EDIT_INTENT.test(plain)) {
       const hour = [...plain.matchAll(/\b(?:a|para) las? (\d{1,2})(?::([0-5]\d))?\b(?![:\d])/g)].at(-1);
       if (hour && Number(hour[1]) >= 1 && Number(hour[1]) <= 12 && !/\b(?:[ap]\.?\s*m\.?|tarde|noche|madrugada|de la manana|mediodia)\b/.test(plain)) {
@@ -447,7 +458,10 @@ export class GroqAssistant implements AiAssistantPort {
       const offer = last?.role === "assistant" && /^¿Confirmas esta reserva\?\nServicio: (.+)\nProfesional: (.+)\nFecha: (\d{4}-\d{2}-\d{2}) a las (\d{2}:\d{2})\nNombre: (.+)$/u.exec(last.content);
       if (offer) {
         const [, names, professional, day, time, customerName] = offer;
-        const services = await this.deps.services.findAllActive();
+        const consultation = names === CONSULTATION_CUT_NAME;
+        const services = consultation
+          ? await this.deps.services.findByIds([CONSULTATION_CUT_ID])
+          : await this.deps.services.findAllActive();
         const barbers = await this.deps.barbers.findAllActive();
         const selected = names.split(" + ").map((name) => services.filter((s) => s.name === name));
         const matches = barbers.filter((b) => b.name === professional);
@@ -457,7 +471,7 @@ export class GroqAssistant implements AiAssistantPort {
         if (await this.deps.pause.active(phone)) return null;
         const result = await this.deps.tools.executeTool({ name: "reservar_cita", arguments: {
           customerName, serviceIds: selected.map(([s]) => s.id), barberId: matches[0]?.id ?? null, startTime: day + "T" + time + ":00-05:00",
-        } }, context);
+        } }, { ...context, ...(consultation && { allowConsultation: true }) });
         return { mutated: result.ok, reply: result.ok ? afterMutation({ tool: "reservar_cita", data: result.data }) : result.message };
       }
       if (last?.role === "assistant" && /quedó (?:separada|confirmada|reprogramada|cancelada)/i.test(last.content)) return { reply: last.content };
@@ -534,10 +548,16 @@ export class GroqAssistant implements AiAssistantPort {
       (!!previousUser && EDIT_INTENT.test(normalizeText(previousUser.content)) && /[¿?]/.test(previous.content))
     ));
     const visibleHistory = history.map((turn) => turn.role === "assistant" ? { ...turn, content: readProposalTurn(turn.content).text } : turn);
+    const invitation = history.findLastIndex((turn) => turn.role === "assistant" && turn.content === CONSULTATION_INVITE);
+    const allowConsultation = invitation >= 0 && (
+      BOOK_CUT.test(normalizeText(text)) ||
+      history.slice(invitation + 1).some((turn) => turn.role === "user" && BOOK_CUT.test(normalizeText(turn.content)))
+    );
     const { line, owner } = await this.catalogLine(aliases);
+    const catalog = allowConsultation ? line + " CORTE fuera de catálogo solicitado: [" + aliases.register("s", CONSULTATION_CUT_ID) + "]." : line;
     const name = await this.customerName(phone);
     const messages: ChatMessage[] = [
-      { role: "system", content: systemPrompt(contact, line, await this.hoursLine(), this.deps.botNumber, owner, this.deps.siteUrl) },
+      { role: "system", content: systemPrompt(contact, catalog, await this.hoursLine(), this.deps.botNumber, owner, this.deps.siteUrl) },
       ...visibleHistory.filter((turn, index) => turn.role !== "assistant" ||
         !visibleHistory.slice(index + 1).some((later) => later.role === turn.role && later.content === turn.content)),
       // Solo en la petición: no se guarda en el historial. Las rondas de herramientas se añaden detrás, sin tocarlo.
@@ -574,10 +594,11 @@ export class GroqAssistant implements AiAssistantPort {
           return "Tu cita sigue vigente. ¿Qué barbero, día u hora quieres cambiar?";
         }
         const key = `${call.function.name}\0${call.function.arguments?.trim() ?? ""}`;
-        const result = seen.get(key) ?? (await this.runTool(call.function.name, call.function.arguments, phone, now, aliases));
+        const result = seen.get(key) ?? (await this.runTool(call.function.name, call.function.arguments, phone, now, aliases, allowConsultation));
         if (!seen.has(key)) {
           seen.set(key, result);
           if (!result.ok && result.error === "APPOINTMENT_PROPOSAL") return proposalTurn(result.message, result.data as AppointmentProposal);
+          if (!result.ok && result.error === "CONSULTATION_INVITE") return result.message;
           if (!result.ok && result.error === "BOOKING_OFFER") return result.message;
           if (result.ok) (MUTATING.has(call.function.name) ? done : looked).push({ tool: call.function.name, data: result.data });
         }
@@ -618,7 +639,7 @@ export class GroqAssistant implements AiAssistantPort {
     return { line: `CATÁLOGO. Servicios: ${s || "ninguno"}. Barberos: ${b || "ninguno"}.`, owner: barbers.find((x) => x.isOwner)?.name };
   }
 
-  private async runTool(name: string, rawArgs: string | null | undefined, phone: string, now: Date, aliases: IdAliases): Promise<ToolResult> {
+  private async runTool(name: string, rawArgs: string | null | undefined, phone: string, now: Date, aliases: IdAliases, allowConsultation: boolean): Promise<ToolResult> {
     let args: unknown;
     try {
       // La herramienta sin parámetros suele llegar con "".
@@ -626,7 +647,7 @@ export class GroqAssistant implements AiAssistantPort {
     } catch {
       return { ok: false, error: "INVALID_ARGUMENTS", message: "Los argumentos no son JSON válido." };
     }
-    const result = await this.deps.tools.executeTool({ name, arguments: aliases.decode(args) }, { verifiedPhone: phone, now, ...(name === "reservar_cita" && { prepareBooking: true }), ...(name === "cancelar_cita" && { prepareCancellation: true }) });
+    const result = await this.deps.tools.executeTool({ name, arguments: aliases.decode(args) }, { verifiedPhone: phone, now, ...(allowConsultation && { allowConsultation }), ...(name === "reservar_cita" && { prepareBooking: true }), ...(name === "cancelar_cita" && { prepareCancellation: true }) });
     if (!result.ok || !result.failedNotices) return result;
     console.warn("asistente de IA: avisos que no salieron", { tool: name, failedNotices: result.failedNotices, phone: mask(phone) });
     // Al modelo no le sirve: la operación vale igual.
@@ -713,7 +734,9 @@ export class GroqAssistant implements AiAssistantPort {
       return;
     }
     try {
-      await this.deps.messaging.sendText(phone, readProposalTurn(reply).text);
+      const visible = readProposalTurn(reply).text;
+      const consultationDate = /^¿Confirmas esta reserva\?\nServicio: Corte a consultar\nProfesional: .+\nFecha: (.+)\nNombre: .+$/u.exec(visible)?.[1];
+      await this.deps.messaging.sendText(phone, consultationDate ? "¿Confirmas tu corte para el " + consultationDate + "?" : visible);
     } catch (error) {
       await this.recordIncoming(phone, text, now);
       if (!mutated) throw error;
@@ -770,8 +793,10 @@ function afterMutation(mutation: Mutation): string {
     next?: string;
     note?: string;
     customerName?: string;
+    consultation?: boolean;
   };
   const a = data.appointment;
+  if (mutation.tool === "reservar_cita" && data.consultation && a?.when) return "Listo, te esperamos el " + a.when + ".";
   const what = [a?.services?.length && `de ${a.services.join(" + ")}`, a?.barberName && `con ${a.barberName}`, a?.when && `para el ${a.when}`].filter(Boolean).join(" ");
   const cita = `tu cita${what && ` ${what}`}`;
   const name = data.customerName ? `, ${data.customerName}` : "";

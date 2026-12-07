@@ -1,3 +1,4 @@
+import { CONSULTATION_CUT_ID } from "@/core/entities/catalog";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
@@ -97,6 +98,23 @@ describe.skipIf(!baseUrl)("repositorios Drizzle (Postgres)", () => {
         start,
       })
     ).appointment;
+
+  test("un corte a consultar usa setenta minutos y queda fuera del catálogo", async () => {
+    await db.insert(schema.services).values({ id: CONSULTATION_CUT_ID, name: "Corte a consultar", durationMinutes: 70, priceCents: 0 });
+    const availability = new GetAvailableSlotsUseCase(deps);
+    const query = { barberId: BARBER, serviceIds: [CONSULTATION_CUT_ID], date: DATE };
+    expect((await deps.services.findAllActive()).some((service) => service.id === CONSULTATION_CUT_ID)).toBe(false);
+    await expect(availability.execute(query)).rejects.toThrow();
+    const slots = await availability.execute({ ...query, allowConsultation: true });
+    expect(slots.every((slot) => slot.durationMinutes === 70)).toBe(true);
+    expect(slots.some((slot) => slot.start.getTime() === utc("16:00").getTime())).toBe(false);
+    const { appointment } = await new CreateAppointmentUseCase(deps).execute({
+      barberId: BARBER, serviceIds: [CONSULTATION_CUT_ID], allowConsultation: true,
+      customer: { name: "Cliente Prueba", phone: "900000001" }, start: utc("15:00"),
+    });
+    expect(appointment.slot.durationMinutes).toBe(70);
+    expect(appointment.services[0].name).toBe("Corte a consultar");
+  });
 
   test("reserva de punta a punta y la lee de vuelta con sus líneas", async () => {
     await db.insert(schema.scheduleBlocks).values({ barberId: null, startsAt: utc("16:30"), endsAt: utc("17:00") });

@@ -18,6 +18,7 @@ export interface CreateAppointmentInput {
   /** null = sin preferencia: se asigna el barbero libre con menos carga ese día. */
   barberId: string | null;
   serviceIds: readonly string[];
+  allowConsultation?: boolean;
   products?: readonly { productId: string; quantity: number }[];
   customer: { name: string; phone: string };
   start: Date;
@@ -38,7 +39,7 @@ export class CreateAppointmentUseCase {
   constructor(private readonly deps: CreateAppointmentDeps) {}
 
   async execute(input: CreateAppointmentInput): Promise<BookingResult> {
-    const services = await loadBookableServices(this.deps.services, input.serviceIds);
+    const services = await loadBookableServices(this.deps.services, input.serviceIds, input.allowConsultation);
     const bookedAt = this.deps.now();
 
     const { notBefore, notAfter } = bookingWindow(bookedAt);
