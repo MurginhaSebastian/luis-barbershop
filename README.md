@@ -10,7 +10,10 @@ la web desde un panel propio. Precios en soles, horario de Lima.
 **Para el cliente**
 - Portada con video, servicios de Barbería y Spa, tarjetas con fotos de productos, horario, mapa y estado de apertura.
 - Con la IA activa, los botones de reservar abren el WhatsApp del asistente. También se puede reservar en
-  `/reservar`. El asistente consulta horas, separa citas, conserva el contexto y deriva a Luis cuando hace falta.
+  `/reservar`. Si el cliente escribe sin elegir un servicio, el asistente le envía el enlace a la sección de servicios.
+  Cuando el cliente pide un corte que no encuentra en la web, lo invita primero a pasar por el local con una foto.
+  Si el cliente pide una cita, la agenda registra «Corte a consultar» y bloquea 70 minutos. WhatsApp confirma el
+  día y la hora de forma breve. El precio se acuerda en el local.
 - Reserva en 4 pasos, sin cuenta: servicios (uno o varios), barbero o "sin preferencia", día y hora libres,
   nombre y celular. Puede sumar productos para recogerlos en el local. La cita dura la suma de sus servicios y
   la siguiente puede empezar justo cuando termina, sin huecos muertos.

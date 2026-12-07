@@ -13,7 +13,7 @@ consultarlo con un experto. Estado al **4 de diciembre de 2026**. Las mediciones
 
 **Estado.**
 - En producción en Railway con HTTPS, PostgreSQL y un volumen persistente para las fotos.
-  El despliegue de `34fa182` del 4 de diciembre quedó verificado. [Web de producción](https://dluissbarbershop.com)
+  Railway aloja la web pública, el panel y el webhook de WhatsApp. [Web de producción](https://dluissbarbershop.com)
 - La reserva pública y la reserva manual desde el panel están disponibles. El asistente de Groq está
   configurado y el webhook respondió al desafío en producción. La conversación real por WhatsApp y las
   notificaciones en teléfonos físicos siguen pendientes de prueba.
@@ -34,6 +34,14 @@ datos reales (teléfonos, direcciones, clientes) ni contraseñas.
 | Revisión más reciente | 793 pruebas, lint, tipos y build en verde (4 de diciembre, `34fa182`) |
 
 ---
+
+### Atención por WhatsApp y cortes fuera del catálogo
+
+- Cuando falta el servicio, el asistente envía el enlace al catálogo web una vez en la conversación. Si el cliente
+  ya eligió un servicio, la reserva usa su duración habitual.
+- Cuando el cliente busca un corte fuera del catálogo, se le invita a acercarse con una foto. Si pide reservar,
+  se crea una cita «Corte a consultar» con un bloque interno de 70 minutos, que se conserva al reprogramarla.
+- La confirmación por WhatsApp indica el día y la hora. La agenda marca el precio como por cotizar en el local.
 
 ## 2. Alcance pedido (en orden cronológico)
 
