@@ -137,7 +137,7 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe("memoria persistente", () => {
-  test("utiliza las atenciones y el borrador, y confirma por estado después de otro turno", async () => {
+  function makeMemory() {
     let draft: BookingDraft | null = null;
     let pending: PendingAction | null = null;
     const memory: ConversationMemory = {
@@ -148,6 +148,12 @@ describe("memoria persistente", () => {
       clearPending: async () => { pending = null; },
       clearDraft: async () => { draft = null; },
     };
+    return { memory, draft: () => draft, pending: () => pending };
+  }
+
+  test.each(["sí", "dale", "confirmo"])("recupera la propuesta del estado y la aplica una vez con %s", async (affirmation) => {
+    const state = makeMemory();
+    const { memory } = state;
     const booking = { serviceIds: [FADE.id], customerName: "Pedro", startTime: "2026-11-17T17:00:00-05:00" };
     const t = makeAssistant([
       groq({ tool_calls: [call("book", "reservar_cita", booking)] }),
@@ -159,14 +165,42 @@ describe("memoria persistente", () => {
     await t.assistant.handleMessage(message("Fade mañana a las 5 pm"));
     expect(t.bodies()[0].messages.at(-1).content).toContain("HISTORIAL DEL CLIENTE: Última atención: Fade + Barba con Luis el 2026-10-29");
     expect(t.bodies()[0].messages.at(-1).content).toContain('"time":"17:00"');
-    expect(draft).toMatchObject({ serviceIds: [FADE.id], time: "17:00", customerName: "Pedro" });
+    expect(state.draft()).toMatchObject({ serviceIds: [FADE.id], time: "17:00", customerName: "Pedro" });
     await t.assistant.handleMessage(message("¿Dónde están?"));
-    await t.assistant.handleMessage(message("Sí"));
+    await t.assistant.handleMessage(message(affirmation));
     expect(t.executeTool.mock.calls[1][0]).toEqual({ name: "reservar_cita", arguments: booking });
     expect(t.fetchImpl).toHaveBeenCalledTimes(3);
     expect(t.bodies()[2].messages.at(-1).content).toContain("BORRADOR VIGENTE");
     expect(t.bodies()[2].messages.at(-1).content).toContain("PROPUESTA PENDIENTE DE CONFIRMACIÓN: reserva para 2026-11-17 a las 17:00");
-    expect(draft).toBeNull();
+    expect(state.draft()).toBeNull();
+    expect(state.pending()).toBeNull();
+    await t.assistant.handleMessage(message(affirmation));
+    expect(t.executeTool).toHaveBeenCalledTimes(2);
+  });
+  test("una hora nueva en un mensaje parcial invalida la propuesta anterior", async () => {
+    const state = makeMemory();
+    const booking = { serviceIds: [FADE.id], customerName: "Pedro", startTime: "2026-11-17T17:00:00-05:00" };
+    await state.memory.savePending(ME, { kind: "BOOKING_OFFER", booking, allowConsultation: false }, NOW);
+    await state.memory.mergeDraft(ME, { serviceIds: [FADE.id], date: "2026-11-17", time: "17:00" }, NOW);
+    const t = makeAssistant([groq({ content: "Reviso a las 6 p. m." }), groq({ content: "¿Qué día te sirve?" })],
+      undefined, undefined, undefined, undefined, undefined, state.memory);
+    await t.assistant.handleMessage(message("a las 6 pm"));
+    expect(t.bodies()[0].messages.at(-1).content).toContain('"time":"18:00"');
+    expect(t.bodies()[0].messages.at(-1).content).not.toContain("PROPUESTA PENDIENTE");
+    expect(state.pending()).toBeNull();
+    await t.assistant.handleMessage(message("sí"));
+    expect(t.executeTool).not.toHaveBeenCalled();
+  });
+
+  test("consultar horas sin un barbero en la llamada conserva la preferencia del borrador", async () => {
+    const state = makeMemory();
+    await state.memory.mergeDraft(ME, { barberId: "b1" }, NOW);
+    const t = makeAssistant([
+      groq({ tool_calls: [call("slots", "consultar_huecos_dinamicos", { serviceIds: [FADE.id], date: "2026-11-17" })] }),
+      groq({ content: "¿Te sirve a las 5 p. m.?" }),
+    ], undefined, undefined, undefined, undefined, undefined, state.memory);
+    await t.assistant.handleMessage(message("Fade mañana"));
+    expect(state.draft()).toMatchObject({ barberId: "b1", serviceIds: [FADE.id], date: "2026-11-17" });
   });
 });
 
@@ -575,6 +609,12 @@ describe("prompt apto para la caché de Groq", () => {
 });
 
 describe("contexto", () => {
+  test("marca el enlace ya enviado, incluso cuando el cliente vuelve a pedir servicios", async () => {
+    const t = makeAssistant([groq({ content: "¿Qué servicio te interesa?" })]);
+    t.history.push({ role: "assistant", content: "Mira https://dluissbarbershop.com/#servicios" });
+    await t.assistant.handleMessage(message("¿Qué servicios tienes?"));
+    expect(t.bodies()[0].messages.at(-1).content).toContain("CATÁLOGO WEB YA COMPARTIDO");
+  });
   test("pasa los últimos 10 turnos de las 2 últimas horas, y el siguiente mensaje los recibe", async () => {
     const t = makeAssistant([groq({ content: "¿Para qué día?" }), groq({ content: "¿A qué hora?" })]);
     await t.assistant.handleMessage(message("Quiero corte y barba"));
