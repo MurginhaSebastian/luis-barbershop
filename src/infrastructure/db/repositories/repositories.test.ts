@@ -110,15 +110,15 @@ describe.skipIf(!baseUrl)("repositorios Drizzle (Postgres)", () => {
     const now = new Date(NOW.getTime() + 10 * 60_000);
     await second.mergeDraft(phone, { customerName: "Pedro", time: "10:30" }, now);
     await first.savePending(phone, action, now);
-    expect(await second.draft(phone, now)).toEqual({ serviceIds: [CORTE], time: "10:30", customerName: "Pedro" });
+    expect(await second.read(phone, now)).toEqual({ draft: { serviceIds: [CORTE], time: "10:30", customerName: "Pedro" }, pending: action });
     expect(await second.takePending("51900000002", now)).toBeNull();
     const actions = await Promise.all([first.takePending(phone, now), second.takePending(phone, now)]);
     expect(actions.filter(Boolean)).toEqual([action]);
     await first.savePending(phone, action, now);
     expect(await second.takePending(phone, new Date(now.getTime() + 30 * 60_000))).toBe("expired");
-    expect(await second.draft(phone, new Date(now.getTime() + 45 * 60_000))).toBeNull();
+    expect(await second.read(phone, new Date(now.getTime() + 45 * 60_000))).toEqual({ draft: null, pending: null });
     await second.mergeDraft(phone, { date: DATE }, new Date(now.getTime() + 45 * 60_000));
-    expect(await first.draft(phone, new Date(now.getTime() + 46 * 60_000))).toEqual({ date: DATE });
+    expect((await first.read(phone, new Date(now.getTime() + 46 * 60_000))).draft).toEqual({ date: DATE });
   });
 
   test("historial de atención filtra por cliente y devuelve dos citas completadas", async () => {

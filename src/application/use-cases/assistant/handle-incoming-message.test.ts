@@ -41,3 +41,12 @@ test("un mensaje ya reclamado se atiende sin volver a reclamarlo, y si falla se 
   await expect(incoming.handleClaimed(message)).rejects.toThrow("caído");
   expect(await incoming.claim(message.id)).toBe(true);
 });
+
+test("un lote fallido libera todos sus IDs y conserva los de otros lotes", async () => {
+  const ids = ["wamid.1", "wamid.2", "wamid.3"];
+  for (const id of [...ids, "otro"]) expect(await incoming.claim(id)).toBe(true);
+  handleMessage.mockRejectedValueOnce(new Error("caído"));
+  await expect(incoming.handleClaimed({ ...message, id: ids[2] }, ids)).rejects.toThrow("caído");
+  for (const id of ids) expect(await incoming.claim(id)).toBe(true);
+  expect(await incoming.claim("otro")).toBe(false);
+});
