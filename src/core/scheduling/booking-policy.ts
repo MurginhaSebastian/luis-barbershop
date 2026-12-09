@@ -1,4 +1,5 @@
 export const SLOT_STEP_MINUTES = 30;
+export const AFTERNOON_FROM_HOUR = 13;
 /** Pocos minutos: el "cazador de huecos" puede tomar la hora de una cita en riesgo (faltan 15 min o menos). */
 export const MIN_ADVANCE_MINUTES = 5;
 /** Con menos antelación que esto no hay tiempo de pedir confirmación: la cita nace confirmada. */

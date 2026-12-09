@@ -508,15 +508,23 @@ export class GroqAssistant implements AiAssistantPort {
     );
     const { line, owner, services, barbers } = await this.catalogLine(aliases);
     const memory = this.deps.memory;
-    if (memory && !editing && !CANCEL_INTENT.test(normalizeText(text))) {
-      const patch = draftFromText(text, now, services, barbers);
-      if (Object.keys(patch).length) await memory.mergeDraft(phone, patch, now);
-    }
     const [completed, remembered] = await Promise.all([
       this.deps.completedHistory?.(phone),
       memory?.read(phone, now),
     ]);
-    const draft = remembered?.draft;
+    let draft = remembered?.draft;
+    let pending = remembered?.pending;
+    if (memory && !editing && !CANCEL_INTENT.test(plain)) {
+      const patch = draftFromText(text, now, services, barbers);
+      if (Object.keys(patch).length) {
+        if (pending?.kind === "BOOKING_OFFER" && revisesBooking(patch, pending.booking)) {
+          await memory.clearPending(phone);
+          pending = null;
+        }
+        await memory.mergeDraft(phone, patch, now);
+        draft = { ...draft, ...patch };
+      }
+    }
     const visibleDraft = draft && {
       ...draft,
       ...(draft.serviceIds && { serviceIds: draft.serviceIds.map((id) => aliases.register("s", id)) }),
@@ -529,7 +537,7 @@ export class GroqAssistant implements AiAssistantPort {
       ...visibleHistory.filter((turn, index) => turn.role !== "assistant" ||
         !visibleHistory.slice(index + 1).some((later) => later.role === turn.role && later.content === turn.content)),
       // Solo en la petición: no se guarda en el historial. Las rondas de herramientas se añaden detrás, sin tocarlo.
-      { role: "user", content: `${text}\n\n${contextBlock(now, name, completed, visibleDraft, remembered?.pending)}` },
+      { role: "user", content: `${text}\n\n${contextBlock(now, name, completed, visibleDraft, pending)}` },
     ];
     const signal = AbortSignal.timeout(TIMEOUT_MS);
     // Si el principal da 429/5xx, el resto de las rondas de este mensaje va con el de respaldo.
@@ -635,7 +643,8 @@ export class GroqAssistant implements AiAssistantPort {
     if (result.ok && name === "consultar_huecos_dinamicos" && this.deps.memory) {
       const { data } = BOT_TOOLS.consultar_huecos_dinamicos.schema.safeParse(decoded);
       if (data) await this.deps.memory.mergeDraft(phone, {
-        serviceIds: data.serviceIds, barberId: data.barberId ?? null, date: data.date,
+        serviceIds: data.serviceIds, date: data.date,
+        ...(data.barberId !== undefined && { barberId: data.barberId }),
       }, now);
     }
     if (!result.ok || !result.failedNotices) return result;
@@ -748,6 +757,19 @@ export class GroqAssistant implements AiAssistantPort {
       console.error("asistente de IA: no se guardó el historial", { error: String(error), phone: mask(phone) });
     }
   }
+}
+
+function revisesBooking(patch: BookingDraft, offer: BookingOffer): boolean {
+  const start = new Date(offer.startTime);
+  return (
+    (patch.date !== undefined && patch.date !== shopDateOf(start)) ||
+    (patch.time !== undefined && patch.time !== shopTime(start)) ||
+    (patch.barberId !== undefined && patch.barberId !== (offer.barberId ?? null)) ||
+    (patch.customerName !== undefined && normalizeText(patch.customerName) !== normalizeText(offer.customerName)) ||
+    (patch.serviceIds !== undefined && (
+      patch.serviceIds.length !== offer.serviceIds.length || patch.serviceIds.some((id) => !offer.serviceIds.includes(id))
+    ))
+  );
 }
 
 function draftFromText(

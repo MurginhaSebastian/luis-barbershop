@@ -5,10 +5,10 @@ import type { ICustomerRepository } from "@/application/ports/repositories/custo
 import type { IServiceRepository } from "@/application/ports/repositories/service-repository";
 import { shopDateTime, shopIso, shopTime } from "@/application/shop-time";
 import { type Appointment, AppointmentStatus, totalDuration } from "@/core/entities/appointment";
-import { CONSULTATION_CUT_ID, ownerLast } from "@/core/entities/catalog";
+import { CONSULTATION_CUT_ID } from "@/core/entities/catalog";
 import { normalizePhone } from "@/core/entities/customer";
 import { shopDateOf } from "@/core/scheduling/availability";
-import { CUSTOMER_CANCEL_MIN_MINUTES } from "@/core/scheduling/booking-policy";
+import { AFTERNOON_FROM_HOUR, CUSTOMER_CANCEL_MIN_MINUTES } from "@/core/scheduling/booking-policy";
 import type { TimeSlot } from "@/core/entities/time-slot";
 import { DomainError } from "@/core/errors/domain-errors";
 import { loadBookableServices } from "../booking/availability";
@@ -180,7 +180,7 @@ export class BotToolExecutor {
   private run(name: BotToolName, args: unknown, context: ToolContext): Promise<ToolResult> {
     switch (name) {
       case "listar_catalogo_y_mis_citas":
-        return this.catalogAndMine(context);
+        return this.listActiveAppointments(context);
       case "consultar_huecos_dinamicos":
         return this.freeSlots(args as Args<typeof name>, context);
       case "invitar_a_barberia":
@@ -348,26 +348,8 @@ export class BotToolExecutor {
     }
   }
 
-  private async catalogAndMine(context: ToolContext): Promise<ToolResult> {
-    const [services, barbers, mine] = await Promise.all([
-      this.deps.services.findAllActive(),
-      this.deps.barbers.findAllActive(),
-      this.activeAppointments(context),
-    ]);
-    return {
-      ok: true,
-      data: {
-        services: services.map(({ id, name, durationMinutes, priceCents }) => ({
-          id,
-          name,
-          durationMinutes,
-          priceCents,
-          price: `S/ ${(priceCents / 100).toFixed(2)}`,
-        })),
-        barbers: ownerLast(barbers).map(({ id, name, isOwner }) => ({ id, name, ...(isOwner && { isOwner }) })),
-        myActiveAppointments: await this.views(mine),
-      },
-    };
+  private async listActiveAppointments(context: ToolContext): Promise<ToolResult> {
+    return { ok: true, data: { myActiveAppointments: await this.views(await this.activeAppointments(context)) } };
   }
 
   private async freeSlots(args: { serviceIds: string[]; date: string; barberId?: string | null; franja?: "manana" | "tarde" }, context: ToolContext): Promise<ToolResult> {
@@ -411,9 +393,6 @@ export class BotToolExecutor {
     }));
   }
 }
-
-/** Desde esta hora local, "tarde". */
-const AFTERNOON_FROM_HOUR = 13;
 
 const slotView = (slot: TimeSlot) => ({ startTime: shopIso(slot.start), time: shopTime(slot.start) });
 

@@ -52,7 +52,7 @@ const call = (id: string, name: string, args: unknown = {}) => ({ id, type: "fun
 const groq = (msg: Record<string, unknown>) => new Response(JSON.stringify({ choices: [{ message: msg }] }), { status: 200 });
 
 const RESULTS: Record<string, ToolResult> = {
-  listar_catalogo_y_mis_citas: { ok: true, data: { services: [{ id: "s1", name: "Corte" }], myActiveAppointments: [] } },
+  listar_catalogo_y_mis_citas: { ok: true, data: { myActiveAppointments: [] } },
   consultar_huecos_dinamicos: { ok: true, data: { totalDurationMinutes: 30, slots: [{ startTime: "2026-11-17T17:00:00-05:00" }] } },
   reservar_cita: {
     ok: true,

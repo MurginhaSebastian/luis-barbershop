@@ -169,7 +169,7 @@ beforeEach(() => {
 });
 
 describe("listar_catalogo_y_mis_citas", () => {
-  test("servicios y barberos activos con sus ids, y solo las citas activas de este número", async () => {
+  test("devuelve solo las citas vigentes del número, sin catálogo ni profesionales", async () => {
     w.book(id(31), ME, lima("11:00"));
     w.book(id(32), ME, lima("12:00"), AppointmentStatus.CANCELLED);
     w.book(id(33), OTHER, lima("10:00"));
@@ -177,14 +177,6 @@ describe("listar_catalogo_y_mis_citas", () => {
     expect(result).toEqual({
       ok: true,
       data: {
-        services: [
-          { id: CORTE, name: "Corte", durationMinutes: 30, priceCents: 3000, price: "S/ 30.00" },
-          { id: CEJAS, name: "Cejas", durationMinutes: 15, priceCents: 1000, price: "S/ 10.00" },
-        ],
-        barbers: [
-          { id: LUIS, name: "Luis" },
-          { id: ANA, name: "Ana" },
-        ],
         myActiveAppointments: [
           {
             id: id(31),
