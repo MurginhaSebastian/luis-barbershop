@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, inArray, isNull, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, lt, sql } from "drizzle-orm";
 import type { IAppointmentRepository } from "@/application/ports/repositories/appointment-repository";
 import { Appointment, AppointmentStatus } from "@/core/entities/appointment";
 import { BORN_CONFIRMED_UNDER_MINUTES } from "@/core/scheduling/booking-policy";
@@ -69,6 +69,13 @@ export class DrizzleAppointmentRepository implements IAppointmentRepository {
       .select()
       .from(appointments)
       .where(and(eq(appointments.customerId, customerId), gt(appointments.endsAt, from)));
+    return this.withLines(rows);
+  }
+
+  async findRecentCompleted(customerId: string): Promise<Appointment[]> {
+    const rows = await this.db.select().from(appointments)
+      .where(and(eq(appointments.customerId, customerId), eq(appointments.status, AppointmentStatus.COMPLETED)))
+      .orderBy(desc(appointments.startsAt), desc(appointments.id)).limit(2);
     return this.withLines(rows);
   }
 

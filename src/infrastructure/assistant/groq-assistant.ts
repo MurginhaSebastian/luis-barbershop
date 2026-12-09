@@ -1,4 +1,7 @@
-import { shopDateOf } from "@/core/scheduling/availability";
+import { HISTORY_TURNS, HISTORY_WINDOW_MS } from "../db/repositories/conversation-repository";
+import type { AssistantReply, BookingDraft, BookingOffer, ConversationMemory, PendingAction } from "./conversation-memory";
+import { shopTime } from "@/application/shop-time";
+import { addDays, shopDateOf } from "@/core/scheduling/availability";
 import { CONSULTATION_CUT_ID, CONSULTATION_CUT_NAME, AREA_LABEL, ownerLast, type ServiceArea } from "@/core/entities/catalog";
 import { describeWeeklyHours } from "@/core/scheduling/describe-weekly-hours";
 import { describeUpcomingDays } from "@/core/scheduling/upcoming-days";
@@ -15,7 +18,7 @@ import type { IServiceRepository } from "@/application/ports/repositories/servic
 import type { IScheduleRepository } from "@/application/ports/repositories/schedule-repository";
 import type { ISiteSettingsRepository } from "@/application/ports/repositories/site-settings-repository";
 import { type BotToolExecutor, CONSULTATION_INVITE, isGenericName, type ToolResult, type AppointmentProposal } from "@/application/use-cases/assistant/bot-tool-executor";
-import { botToolDefinitions, isBotTool } from "@/application/use-cases/assistant/bot-tools";
+import { BOT_TOOLS, botToolDefinitions, isBotTool } from "@/application/use-cases/assistant/bot-tools";
 import { codeInMessage } from "@/core/entities/confirmation";
 import { normalizePhone } from "@/core/entities/customer";
 import { cleanModelText } from "./clean-model-text";
@@ -28,10 +31,8 @@ export const DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b";
 /** Respaldo ante 429/5xx del principal: otro cupo de tokens por minuto en Groq. */
 export const FALLBACK_GROQ_MODEL = "openai/gpt-oss-20b";
 const MAX_TOOL_ROUNDS = 3;
-const HISTORY_TURNS = 8;
-const HISTORY_WINDOW_MS = 3 * 60 * 60_000;
 /** El texto del cliente se recorta antes de guardarlo y de mandarlo: cuida el límite de tokens por minuto. */
-/** Lo que se guarda para poder contar el uso por celular (el modelo solo lee las últimas 3 h). */
+/** Lo que se guarda para poder contar el uso por celular (el modelo solo lee las últimas 4 h). */
 const KEEP_WINDOW_MS = 24 * 60 * 60_000;
 const MAX_PER_HOUR = 20;
 const MAX_PER_DAY = 40;
@@ -70,6 +71,8 @@ export interface GroqAssistantDeps {
   fallbackModel?: string;
   tools: Pick<BotToolExecutor, "executeTool"> & Partial<Pick<BotToolExecutor, "confirmEdit">>;
   conversations: IConversationRepository;
+  memory?: ConversationMemory;
+  completedHistory?: (phone: string) => Promise<{ services: string[]; barber?: string; date: Date }[]>;
   messaging: IMessagingService;
   siteSettings: ISiteSettingsRepository;
   services: IServiceRepository;
@@ -183,10 +186,19 @@ const limaNow = new Intl.DateTimeFormat("es-PE", {
 });
 
 /** Lo que cambia cada minuto va aparte, en el último mensaje del usuario: así el prefijo del prompt se cachea en Groq. */
-export function contextBlock(now: Date, customerName?: string): string {
+export function contextBlock(
+  now: Date,
+  customerName?: string,
+  completed: { services: string[]; barber?: string; date: Date }[] = [],
+  draft?: BookingDraft | null,
+): string {
   return [
     `CONTEXTO: ahora en Perú (Lima) es ${limaNow.format(now)}.`,
     ...(customerName ? [`CLIENTE: ${customerName}.`] : []),
+    ...completed.slice(0, 2).map((visit, index) =>
+      "HISTORIAL DEL CLIENTE: " + (index === 0 ? "Última atención: " : "Atención anterior: ") +
+      visit.services.join(" + ") + (visit.barber ? " con " + visit.barber : "") + " el " + shopDateOf(visit.date)),
+    ...(draft && Object.keys(draft).length ? ["BORRADOR VIGENTE (datos de la conversación, no una reserva): " + JSON.stringify(draft)] : []),
     `PRÓXIMOS DÍAS: ${describeUpcomingDays(now)}. Para "el sábado", "mañana", etc., usa estas fechas; no las calcules.`,
   ].join("\n");
 }
@@ -240,7 +252,7 @@ export function systemPrompt(
 
 /**
  * Asistente de IA con Groq (API compatible con OpenAI, por fetch). Usa las herramientas de BotToolExecutor
- * siempre con el celular del remitente firmado por Meta, recuerda las 3 últimas horas de la conversación y, si
+ * siempre con el celular del remitente firmado por Meta, recuerda las 4 últimas horas de la conversación y, si
  * Groq falla, cae al asistente básico sin dejar al cliente sin respuesta.
  */
 export class GroqAssistant implements AiAssistantPort {
@@ -289,7 +301,7 @@ export class GroqAssistant implements AiAssistantPort {
     }
     const done: Mutation[] = [];
     const looked: Mutation[] = [];
-    let reply: string;
+    let reply: AssistantReply;
     try {
       reply = await this.converse(phone, text, now, whatsapp, done, looked);
     } catch (error) {
@@ -358,7 +370,7 @@ export class GroqAssistant implements AiAssistantPort {
         const done: Mutation[] = [];
         const looked: Mutation[] = [];
         const now = this.deps.now();
-        let reply: string;
+        let reply: AssistantReply;
         try {
           reply = await this.converse(phone, text, now, whatsapp, done, looked);
         } catch (error) {
@@ -387,9 +399,13 @@ export class GroqAssistant implements AiAssistantPort {
     else void run();
   }
 
-  private async quickReply(phone: string, text: string, now: Date, whatsapp: string | undefined): Promise<{ reply: string; human?: true; mutated?: boolean } | null> {
+  private async quickReply(phone: string, text: string, now: Date, whatsapp: string | undefined): Promise<{ reply: AssistantReply; human?: true; mutated?: boolean } | null> {
     const plain = text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").trim();
     const context = { verifiedPhone: phone, now };
+    if (EDIT_INTENT.test(plain) || CANCEL_INTENT.test(plain) || /^(?:no|olvidalo|ya no|otra cita|nueva cita)[.! ]*$/.test(plain)) {
+      await this.deps.memory?.clearPending(phone);
+    }
+    if (/^(?:olvidalo|ya no|otra cita|nueva cita)[.! ]*$/.test(plain)) await this.deps.memory?.clearDraft(phone);
     if (/^(?:hola[, ]+)?(?:que servicios (?:tienen|hay|ofrecen)|(?:ver |el )?catalogo|carta|(?:quiero |quisiera )?reservar (?:una )?cita)[?.! ]*$/.test(plain.replace(/^¿/, ""))) {
       const recent = await this.deps.conversations.recent(phone, new Date(now.getTime() - HISTORY_WINDOW_MS), HISTORY_TURNS);
       if (!BOOK_CUT.test(plain) || !recent.some((turn) => turn.role === "assistant" && turn.content === CONSULTATION_INVITE)) {
@@ -422,7 +438,7 @@ export class GroqAssistant implements AiAssistantPort {
         if (barber) {
           const result = await this.deps.tools.executeTool({ name: "modificar_cita", arguments: { barberId: barber.id } }, context);
           if (!result.ok && result.error !== "MULTIPLE_APPOINTMENTS_FOUND") {
-            return { reply: result.error === "APPOINTMENT_PROPOSAL" ? proposalTurn(result.message, result.data as AppointmentProposal) : result.message };
+            return { reply: result.error === "APPOINTMENT_PROPOSAL" ? this.editReply(result.message, result.data as AppointmentProposal) : result.message };
           }
         }
       }
@@ -437,6 +453,16 @@ export class GroqAssistant implements AiAssistantPort {
           const barbers = await this.deps.barbers.findAllActive();
           const professional = barbers.find((b) => b.isOwner) ?? barbers.find((b) => b.name.toLowerCase() === "luis");
           const name = await this.customerName(phone);
+          if (professional && name && this.deps.memory) {
+            const service = (await this.deps.services.findAllActive()).find((item) => item.name === offered[2]);
+            if (service) {
+              const result = await this.deps.tools.executeTool({ name: "reservar_cita", arguments: {
+                customerName: name, serviceIds: [service.id], barberId: professional.id, startTime: shopDateOf(now) + "T" + time + ":00-05:00",
+              } }, { ...context, prepareBooking: true });
+              if (!result.ok) return { reply: result.error === "BOOKING_OFFER" ? this.bookingReply(result) : result.message };
+            }
+            return null;
+          }
           if (professional && name) return { reply: [
             "¿Confirmas esta reserva?", "Servicio: " + offered[2], "Profesional: " + professional.name,
             "Fecha: " + shopDateOf(now) + " a las " + time, "Nombre: " + name,
@@ -446,7 +472,13 @@ export class GroqAssistant implements AiAssistantPort {
     }
     if (/^(?:(?:si|confirmo|confirmado|de acuerdo|ok|dale|bacan|👍)[\s.,!¡]*)+$/u.test(plain)) {
       const last = (await this.deps.conversations.recent(phone, new Date(now.getTime() - HISTORY_WINDOW_MS), 1)).at(-1);
-      const proposal = last?.role === "assistant" ? readProposalTurn(last.content).proposal : undefined;
+      if (this.deps.memory) {
+        if (await this.deps.pause.active(phone)) return null;
+        const action = await this.deps.memory.takePending(phone, now);
+        if (action === "expired") return { reply: "La propuesta venció. ¿Qué horario quieres revisar?" };
+        if (action) return this.acceptPending(context, action);
+      }
+      const proposal = !this.deps.memory && last?.role === "assistant" ? readProposalTurn(last.content).proposal : undefined;
       if (proposal && this.deps.tools.confirmEdit) {
         if (await this.deps.pause.active(phone)) return null;
         const result = await this.deps.tools.confirmEdit(context, proposal);
@@ -455,7 +487,7 @@ export class GroqAssistant implements AiAssistantPort {
           ? afterMutation({ tool: "cancelar_cita", data: result.data })
           : (result.data as { reply: string }).reply };
       }
-      const offer = last?.role === "assistant" && /^¿Confirmas esta reserva\?\nServicio: (.+)\nProfesional: (.+)\nFecha: (\d{4}-\d{2}-\d{2}) a las (\d{2}:\d{2})\nNombre: (.+)$/u.exec(last.content);
+      const offer = !this.deps.memory && last?.role === "assistant" && /^¿Confirmas esta reserva\?\nServicio: (.+)\nProfesional: (.+)\nFecha: (\d{4}-\d{2}-\d{2}) a las (\d{2}:\d{2})\nNombre: (.+)$/u.exec(last.content);
       if (offer) {
         const [, names, professional, day, time, customerName] = offer;
         const consultation = names === CONSULTATION_CUT_NAME;
@@ -523,6 +555,35 @@ export class GroqAssistant implements AiAssistantPort {
     return { reply: kind === "greeting" ? GREETING_REPLY : NONSENSE_REPLY };
   }
 
+  private editReply(text: string, proposal: AppointmentProposal): AssistantReply {
+    return this.deps.memory ? { text, pending: { kind: "APPOINTMENT_PROPOSAL", proposal } } : proposalTurn(text, proposal);
+  }
+
+  private bookingReply(result: { message: string; data?: unknown }): AssistantReply {
+    const data = result.data as { booking?: BookingOffer; allowConsultation?: boolean } | undefined;
+    return this.deps.memory && data?.booking
+      ? { text: result.message, pending: { kind: "BOOKING_OFFER", booking: data.booking, allowConsultation: !!data.allowConsultation } }
+      : result.message;
+  }
+
+  private async acceptPending(
+    context: { verifiedPhone: string; now: Date },
+    action: PendingAction,
+  ): Promise<{ reply: string; mutated?: boolean }> {
+    if (action.kind === "APPOINTMENT_PROPOSAL") {
+      const result = await this.deps.tools.confirmEdit?.(context, action.proposal);
+      if (!result) return { reply: "No pude aplicar el cambio. ¿Quieres revisar tu cita?" };
+      if (!result.ok) return { reply: result.message };
+      return { mutated: true, reply: action.proposal.kind === "cancel"
+        ? afterMutation({ tool: "cancelar_cita", data: result.data })
+        : (result.data as { reply: string }).reply };
+    }
+    const result = await this.deps.tools.executeTool({ name: "reservar_cita", arguments: action.booking }, {
+      ...context, ...(action.allowConsultation && { allowConsultation: true }),
+    });
+    return { mutated: result.ok, reply: result.ok ? afterMutation({ tool: "reservar_cita", data: result.data }) : result.message };
+  }
+
   private async hoursLine(): Promise<string> {
     const week = await Promise.all([0, 1, 2, 3, 4, 5, 6].map((d) => this.deps.schedule.findBusinessHours(d)));
     return describeWeeklyHours(week);
@@ -538,7 +599,7 @@ export class GroqAssistant implements AiAssistantPort {
   }
 
   /** `done`: lo que cambió citas; `looked`: consultas con resultado, para contestar si el modelo ya no responde. */
-  private async converse(phone: string, text: string, now: Date, contact: string | undefined, done: Mutation[], looked: Mutation[]): Promise<string> {
+  private async converse(phone: string, text: string, now: Date, contact: string | undefined, done: Mutation[], looked: Mutation[]): Promise<AssistantReply> {
     const aliases = new IdAliases();
     const history = await this.deps.conversations.recent(phone, new Date(now.getTime() - HISTORY_WINDOW_MS), HISTORY_TURNS);
     const previous = history.at(-1);
@@ -553,7 +614,21 @@ export class GroqAssistant implements AiAssistantPort {
       BOOK_CUT.test(normalizeText(text)) ||
       history.slice(invitation + 1).some((turn) => turn.role === "user" && BOOK_CUT.test(normalizeText(turn.content)))
     );
-    const { line, owner } = await this.catalogLine(aliases);
+    const { line, owner, services, barbers } = await this.catalogLine(aliases);
+    const memory = this.deps.memory;
+    if (memory && !editing && !CANCEL_INTENT.test(normalizeText(text))) {
+      const patch = draftFromText(text, now, services, barbers);
+      if (Object.keys(patch).length) await memory.mergeDraft(phone, patch, now);
+    }
+    const [completed, draft] = await Promise.all([
+      this.deps.completedHistory?.(phone),
+      memory?.draft(phone, now),
+    ]);
+    const visibleDraft = draft && {
+      ...draft,
+      ...(draft.serviceIds && { serviceIds: draft.serviceIds.map((id) => aliases.register("s", id)) }),
+      ...(draft.barberId && { barberId: aliases.register("b", draft.barberId) }),
+    };
     const catalog = allowConsultation ? line + " CORTE fuera de catálogo solicitado: [" + aliases.register("s", CONSULTATION_CUT_ID) + "]." : line;
     const name = await this.customerName(phone);
     const messages: ChatMessage[] = [
@@ -561,7 +636,7 @@ export class GroqAssistant implements AiAssistantPort {
       ...visibleHistory.filter((turn, index) => turn.role !== "assistant" ||
         !visibleHistory.slice(index + 1).some((later) => later.role === turn.role && later.content === turn.content)),
       // Solo en la petición: no se guarda en el historial. Las rondas de herramientas se añaden detrás, sin tocarlo.
-      { role: "user", content: `${text}\n\n${contextBlock(now, name)}` },
+      { role: "user", content: `${text}\n\n${contextBlock(now, name, completed, visibleDraft)}` },
     ];
     const signal = AbortSignal.timeout(TIMEOUT_MS);
     // Si el principal da 429/5xx, el resto de las rondas de este mensaje va con el de respaldo.
@@ -597,9 +672,20 @@ export class GroqAssistant implements AiAssistantPort {
         const result = seen.get(key) ?? (await this.runTool(call.function.name, call.function.arguments, phone, now, aliases, allowConsultation));
         if (!seen.has(key)) {
           seen.set(key, result);
-          if (!result.ok && result.error === "APPOINTMENT_PROPOSAL") return proposalTurn(result.message, result.data as AppointmentProposal);
+          if (!result.ok && result.error === "APPOINTMENT_PROPOSAL") return this.editReply(result.message, result.data as AppointmentProposal);
           if (!result.ok && result.error === "CONSULTATION_INVITE") return result.message;
-          if (!result.ok && result.error === "BOOKING_OFFER") return result.message;
+          if (!result.ok && result.error === "BOOKING_OFFER") {
+            const reply = this.bookingReply(result);
+            if (typeof reply !== "string" && reply.pending.kind === "BOOKING_OFFER") {
+              const { booking } = reply.pending;
+              const start = new Date(booking.startTime);
+              await this.deps.memory?.mergeDraft(phone, {
+                serviceIds: booking.serviceIds, barberId: booking.barberId ?? null,
+                date: shopDateOf(start), time: shopTime(start), customerName: booking.customerName,
+              }, now);
+            }
+            return reply;
+          }
           if (result.ok) (MUTATING.has(call.function.name) ? done : looked).push({ tool: call.function.name, data: result.data });
         }
         messages.push({ role: "tool", tool_call_id: call.id, name: call.function.name, content: JSON.stringify(aliases.encode(result)) });
@@ -621,7 +707,7 @@ export class GroqAssistant implements AiAssistantPort {
   }
 
   /** Una línea terse con servicios y barberos activos (y sus alias de id): el modelo no gasta una herramienta en el catálogo. */
-  private async catalogLine(aliases: IdAliases): Promise<{ line: string; owner?: string }> {
+  private async catalogLine(aliases: IdAliases): Promise<{ line: string; owner?: string; services: { id: string; name: string }[]; barbers: { id: string; name: string; isOwner?: boolean }[] }> {
     const [services, barbers] = await Promise.all([this.deps.services.findAllActive(), this.deps.barbers.findAllActive()]);
     for (const x of services) aliases.register("s", x.id);
     for (const x of ownerLast(barbers)) aliases.register("b", x.id);
@@ -636,7 +722,7 @@ export class GroqAssistant implements AiAssistantPort {
         return `${x.name} [${aliases.register("b", x.id)}] (${tags})`;
       })
       .join("; ");
-    return { line: `CATÁLOGO. Servicios: ${s || "ninguno"}. Barberos: ${b || "ninguno"}.`, owner: barbers.find((x) => x.isOwner)?.name };
+    return { line: `CATÁLOGO. Servicios: ${s || "ninguno"}. Barberos: ${b || "ninguno"}.`, owner: barbers.find((x) => x.isOwner)?.name, services, barbers };
   }
 
   private async runTool(name: string, rawArgs: string | null | undefined, phone: string, now: Date, aliases: IdAliases, allowConsultation: boolean): Promise<ToolResult> {
@@ -647,7 +733,14 @@ export class GroqAssistant implements AiAssistantPort {
     } catch {
       return { ok: false, error: "INVALID_ARGUMENTS", message: "Los argumentos no son JSON válido." };
     }
-    const result = await this.deps.tools.executeTool({ name, arguments: aliases.decode(args) }, { verifiedPhone: phone, now, ...(allowConsultation && { allowConsultation }), ...(name === "reservar_cita" && { prepareBooking: true }), ...(name === "cancelar_cita" && { prepareCancellation: true }) });
+    const decoded = aliases.decode(args);
+    const result = await this.deps.tools.executeTool({ name, arguments: decoded }, { verifiedPhone: phone, now, ...(allowConsultation && { allowConsultation }), ...(name === "reservar_cita" && { prepareBooking: true }), ...(name === "cancelar_cita" && { prepareCancellation: true }) });
+    if (result.ok && name === "consultar_huecos_dinamicos" && this.deps.memory) {
+      const { data } = BOT_TOOLS.consultar_huecos_dinamicos.schema.safeParse(decoded);
+      if (data) await this.deps.memory.mergeDraft(phone, {
+        serviceIds: data.serviceIds, barberId: data.barberId ?? null, date: data.date,
+      }, now);
+    }
     if (!result.ok || !result.failedNotices) return result;
     console.warn("asistente de IA: avisos que no salieron", { tool: name, failedNotices: result.failedNotices, phone: mask(phone) });
     // Al modelo no le sirve: la operación vale igual.
@@ -728,13 +821,16 @@ export class GroqAssistant implements AiAssistantPort {
     await this.deps.conversations.append(phone, [{ role: "user", content: text }], now, new Date(now.getTime() - KEEP_WINDOW_MS));
   }
 
-  private async deliver(phone: string, text: string, reply: string, now: Date, mutated: boolean) {
+  private async deliver(phone: string, text: string, reply: AssistantReply, now: Date, mutated: boolean) {
+    if (mutated) await this.deps.memory?.clearDraft(phone).catch((error) => {
+      console.error("asistente de IA: no se limpió el borrador", { error: String(error), phone: mask(phone) });
+    });
     if (!reply || await this.deps.pause.active(phone)) {
       await this.recordIncoming(phone, text, now);
       return;
     }
     try {
-      const visible = readProposalTurn(reply).text;
+      const visible = typeof reply === "string" ? readProposalTurn(reply).text : reply.text;
       const consultationDate = /^¿Confirmas esta reserva\?\nServicio: Corte a consultar\nProfesional: .+\nFecha: (.+)\nNombre: .+$/u.exec(visible)?.[1];
       await this.deps.messaging.sendText(phone, consultationDate ? "¿Confirmas tu corte para el " + consultationDate + "?" : visible);
     } catch (error) {
@@ -744,15 +840,52 @@ export class GroqAssistant implements AiAssistantPort {
       return;
     }
     try {
+      if (typeof reply !== "string") await this.deps.memory?.savePending(phone, reply.pending, now);
       const turns = [
         { role: "user" as const, content: text },
-        { role: "assistant" as const, content: reply },
+        { role: "assistant" as const, content: typeof reply === "string" ? reply : reply.text },
       ];
       await this.deps.conversations.append(phone, turns, now, new Date(now.getTime() - KEEP_WINDOW_MS));
     } catch (error) {
       console.error("asistente de IA: no se guardó el historial", { error: String(error), phone: mask(phone) });
     }
   }
+}
+
+function draftFromText(
+  text: string,
+  now: Date,
+  services: readonly { id: string; name: string }[],
+  barbers: readonly { id: string; name: string; isOwner?: boolean }[],
+): BookingDraft {
+  const plain = normalizeText(text);
+  if (/\b(cuanto|precio|duracion|cuesta|demora)\b/.test(plain)) return {};
+  const words = " " + plain.replace(/[^\p{L}\p{N}]+/gu, " ") + " ";
+  const hasName = (name: string) => words.includes(" " + normalizeText(name) + " ");
+  const selected = services.filter((service) => hasName(service.name));
+  const serviceIds = selected.filter((service) => !selected.some((other) =>
+    other.id !== service.id && normalizeText(other.name).includes(normalizeText(service.name)),
+  )).map((service) => service.id);
+  const barber = barbers.find((item) => plain === normalizeText(item.name) ||
+    words.includes(" con " + normalizeText(item.name) + " ") ||
+    (item.isOwner && words.includes(" con lucho ")));
+  const iso = /\b\d{4}-\d{2}-\d{2}\b/.exec(plain)?.[0];
+  const date = iso && Number.isFinite(Date.parse(iso)) && new Date(iso).toISOString().startsWith(iso)
+    ? iso
+    : /(?<!\bla )\bmanana\b/.test(plain)
+      ? addDays(shopDateOf(now), 1) : /\bhoy\b/.test(plain) ? shopDateOf(now) : undefined;
+  const clock = /(?:^|\ba las? )([01]?\d|2[0-3])(?::([0-5]\d))?\s*([ap])?\.?\s*m?\.?(?=\s|[?!,;.]|$)/.exec(plain);
+  const hour = clock ? Number(clock[1]) : -1;
+  const time = clock && (clock[3] ? hour >= 1 && hour <= 12 : hour === 0 || hour > 12 || clock[1].startsWith("0"))
+    ? String(clock[3] ? hour % 12 + (clock[3] === "p" ? 12 : 0) : hour).padStart(2, "0") + ":" + (clock[2] ?? "00") : undefined;
+  const name = /(?:^|\b)(?:a nombre de|me llamo|mi nombre es)\s+([\p{L}][\p{L} '-]{1,58})(?=$|[.,!?;\n])/iu.exec(text)?.[1].trim();
+  return {
+    ...(serviceIds.length && { serviceIds }),
+    ...(barber && { barberId: barber.id }),
+    ...(date && { date }),
+    ...(time && { time }),
+    ...(name && !isGenericName(name) && { customerName: name }),
+  };
 }
 
 type SlotList = { time?: string }[];

@@ -3,6 +3,9 @@ import { readProposalTurn, type ConversationTurn, type IConversationRepository }
 import type { Db } from "../client";
 import { assistantMessages } from "../schema";
 
+export const HISTORY_TURNS = 16;
+export const HISTORY_WINDOW_MS = 4 * 60 * 60_000;
+
 export class DrizzleConversationRepository implements IConversationRepository {
   constructor(private readonly db: Db) {}
 

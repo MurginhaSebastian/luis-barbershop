@@ -9,13 +9,15 @@ import type { IServiceRepository } from "@/application/ports/repositories/servic
 import type { IScheduleRepository } from "@/application/ports/repositories/schedule-repository";
 import type { ISiteSettingsRepository } from "@/application/ports/repositories/site-settings-repository";
 import type { BotToolExecutor } from "@/application/use-cases/assistant/bot-tool-executor";
-import { DEFAULT_GROQ_MODEL, FALLBACK_GROQ_MODEL, GroqAssistant } from "./groq-assistant";
+import { DEFAULT_GROQ_MODEL, FALLBACK_GROQ_MODEL, GroqAssistant, type GroqAssistantDeps } from "./groq-assistant";
 
 export interface AssistantDeps {
   /** El asistente básico (código y palabras clave). */
   fallback: AiAssistantPort;
   tools: Pick<BotToolExecutor, "executeTool">;
   conversations: IConversationRepository;
+  memory?: GroqAssistantDeps["memory"];
+  completedHistory?: GroqAssistantDeps["completedHistory"];
   messaging: IMessagingService | null;
   siteSettings: ISiteSettingsRepository;
   services: IServiceRepository;

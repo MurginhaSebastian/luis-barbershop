@@ -219,7 +219,7 @@ export class BotToolExecutor {
         "Profesional: " + barber,
         "Fecha: " + date + " a las " + shopTime(start),
         "Nombre: " + args.customerName.replace(/\s+/g, " "),
-      ].join("\n"));
+      ].join("\n"), { booking: args, allowConsultation });
     }
     const { appointment, displaced } = await this.deps.booking.execute({
       barberId: args.barberId ?? null,

@@ -1,0 +1,31 @@
+import type { AppointmentProposal } from "@/application/use-cases/assistant/bot-tool-executor";
+
+export interface BookingDraft {
+  serviceIds?: string[];
+  barberId?: string | null;
+  date?: string;
+  time?: string;
+  customerName?: string;
+}
+
+export interface BookingOffer {
+  serviceIds: string[];
+  barberId?: string | null;
+  customerName: string;
+  startTime: string;
+}
+
+export type PendingAction =
+  | { kind: "BOOKING_OFFER"; booking: BookingOffer; allowConsultation: boolean }
+  | { kind: "APPOINTMENT_PROPOSAL"; proposal: AppointmentProposal };
+
+export interface ConversationMemory {
+  draft(phone: string, now: Date): Promise<BookingDraft | null>;
+  mergeDraft(phone: string, patch: BookingDraft, now: Date): Promise<void>;
+  savePending(phone: string, action: PendingAction, now: Date): Promise<void>;
+  takePending(phone: string, now: Date): Promise<PendingAction | "expired" | null>;
+  clearPending(phone: string): Promise<void>;
+  clearDraft(phone: string): Promise<void>;
+}
+
+export type AssistantReply = string | { text: string; pending: PendingAction };

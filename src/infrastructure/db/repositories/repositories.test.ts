@@ -1,3 +1,4 @@
+import { DrizzleConversationStateRepository } from "./conversation-state-repository";
 import { CONSULTATION_CUT_ID } from "@/core/entities/catalog";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
@@ -81,7 +82,7 @@ describe.skipIf(!baseUrl)("repositorios Drizzle (Postgres)", () => {
   });
 
   beforeEach(async () => {
-    await db.execute(sql`TRUNCATE barbers, services, products, customers, business_hours, schedule_blocks, appointments, site_settings, push_subscriptions, booking_confirmations, processed_messages, assistant_messages, assistant_pauses CASCADE`);
+    await db.execute(sql`TRUNCATE barbers, services, products, customers, business_hours, schedule_blocks, appointments, site_settings, push_subscriptions, booking_confirmations, processed_messages, assistant_messages, assistant_pauses, conversation_state CASCADE`);
     await db.insert(schema.barbers).values({ id: BARBER, name: "Barbero A" });
     await db.insert(schema.services).values({ id: CORTE, name: "Corte", durationMinutes: 30, priceCents: 3000 });
     await db.insert(schema.products).values({ id: CERA, name: "Cera", priceCents: 2500 });
@@ -98,6 +99,43 @@ describe.skipIf(!baseUrl)("repositorios Drizzle (Postgres)", () => {
         start,
       })
     ).appointment;
+
+  test("el estado combina el borrador y consume una propuesta una sola vez por celular", async () => {
+    const first = new DrizzleConversationStateRepository(db);
+    const second = new DrizzleConversationStateRepository(db);
+    const phone = "51900000001";
+    const action = { kind: "BOOKING_OFFER" as const, allowConsultation: false,
+      booking: { serviceIds: [CORTE], barberId: BARBER, customerName: "Pedro", startTime: "2026-11-02T10:00:00-05:00" } };
+    await first.mergeDraft(phone, { serviceIds: [CORTE], time: "10:00" }, NOW);
+    const now = new Date(NOW.getTime() + 10 * 60_000);
+    await second.mergeDraft(phone, { customerName: "Pedro", time: "10:30" }, now);
+    await first.savePending(phone, action, now);
+    expect(await second.draft(phone, now)).toEqual({ serviceIds: [CORTE], time: "10:30", customerName: "Pedro" });
+    expect(await second.takePending("51900000002", now)).toBeNull();
+    const actions = await Promise.all([first.takePending(phone, now), second.takePending(phone, now)]);
+    expect(actions.filter(Boolean)).toEqual([action]);
+    await first.savePending(phone, action, now);
+    expect(await second.takePending(phone, new Date(now.getTime() + 30 * 60_000))).toBe("expired");
+    expect(await second.draft(phone, new Date(now.getTime() + 45 * 60_000))).toBeNull();
+    await second.mergeDraft(phone, { date: DATE }, new Date(now.getTime() + 45 * 60_000));
+    expect(await first.draft(phone, new Date(now.getTime() + 46 * 60_000))).toEqual({ date: DATE });
+  });
+
+  test("historial de atención filtra por cliente y devuelve dos citas completadas", async () => {
+    const repo = new DrizzleAppointmentRepository(db);
+    const complete = async (start: Date, phone?: string) => {
+      const appointment = await book(start, phone);
+      await repo.updateStatus(Appointment.restore({ ...appointment, status: AppointmentStatus.COMPLETED }), appointment.status);
+      return appointment;
+    };
+    const first = await complete(utc("15:00"));
+    const second = await complete(utc("15:30"));
+    const third = await complete(utc("16:00"));
+    const other = await complete(utc("16:30"), "900000002");
+    await book(utc("15:00"));
+    expect((await repo.findRecentCompleted(first.customerId)).map((appointment) => appointment.id)).toEqual([third.id, second.id]);
+    expect((await repo.findRecentCompleted(other.customerId)).map((appointment) => appointment.id)).toEqual([other.id]);
+  });
 
   test("un corte a consultar usa setenta minutos y queda fuera del catálogo", async () => {
     await db.insert(schema.services).values({ id: CONSULTATION_CUT_ID, name: "Corte a consultar", durationMinutes: 70, priceCents: 0 });

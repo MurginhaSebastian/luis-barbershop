@@ -1,3 +1,4 @@
+import { DrizzleConversationStateRepository } from "./db/repositories/conversation-state-repository";
 import { MessageBatcher } from "@/application/use-cases/assistant/message-batcher";
 import { BotToolExecutor } from "@/application/use-cases/assistant/bot-tool-executor";
 import { HandleIncomingMessageUseCase } from "@/application/use-cases/assistant/handle-incoming-message";
@@ -66,6 +67,7 @@ export function getUseCases() {
     randomBytes: (length: number) => crypto.getRandomValues(new Uint8Array(length)),
   };
   const conversations = new DrizzleConversationRepository(db);
+  const memory = new DrizzleConversationStateRepository(db);
   const managePush = new ManagePushUseCase(deps);
   const getAvailableSlots = new GetAvailableSlotsUseCase(deps);
   const createAppointment = new CreateAppointmentUseCase(deps);
@@ -97,6 +99,18 @@ export function getUseCases() {
         pause: assistantPause,
         push: managePush,
         conversations,
+        memory,
+        completedHistory: async (phone) => {
+          const customer = await deps.customers.findByPhone(phone);
+          if (!customer) return [];
+          const completed = await deps.appointments.findRecentCompleted(customer.id);
+          const barbers = await deps.barbers.findByIds([...new Set(completed.map((appointment) => appointment.barberId))]);
+          return completed.map((appointment) => ({
+            services: appointment.services.map((service) => service.name),
+            barber: barbers.find((barber) => barber.id === appointment.barberId)?.name,
+            date: appointment.slot.start,
+          }));
+        },
       }),
     }),
     getAgenda: new GetAgendaUseCase(deps),

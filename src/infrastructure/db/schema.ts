@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { bigserial, boolean, check, index, integer, jsonb, pgEnum, pgTable, primaryKey, smallint, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
+import type { BookingDraft, PendingAction } from "@/infrastructure/assistant/conversation-memory";
 import type { ServiceArea } from "@/core/entities/catalog";
 
 const instant = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
@@ -186,7 +187,7 @@ export const bookingConfirmations = pgTable(
 
 /**
  * Lo último que se dijeron el cliente y el asistente de IA, para que entienda "¿a qué hora?" en el siguiente
- * mensaje. Solo se usan las 2 últimas horas y lo más viejo se borra al escribir: no es un archivo de chats.
+ * mensaje. El asistente usa las últimas 4 horas y lo más viejo se borra al escribir: no es un archivo de chats.
  */
 export const assistantMessages = pgTable(
   "assistant_messages",
@@ -203,6 +204,15 @@ export const assistantMessages = pgTable(
     index("assistant_messages_phone_idx").on(t.phone, t.createdAt),
   ],
 );
+
+/** Borrador y propuesta vigentes de cada conversación, con vencimientos independientes. */
+export const conversationState = pgTable("conversation_state", {
+  phone: text().primaryKey(),
+  draft: jsonb().$type<BookingDraft>(),
+  draftExpiresAt: instant("draft_expires_at"),
+  pendingAction: jsonb("pending_action").$type<PendingAction>(),
+  pendingActionExpiresAt: instant("pending_action_expires_at"),
+});
 
 /** Mensajes de WhatsApp ya atendidos, para no repetir la respuesta cuando Meta reintenta el aviso. */
 export const processedMessages = pgTable("processed_messages", {

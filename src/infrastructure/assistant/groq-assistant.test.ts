@@ -1,3 +1,4 @@
+import type { ConversationMemory, BookingDraft, PendingAction } from "./conversation-memory";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { MessageOutcome } from "@/application/ports/assistant";
 import type { ConversationTurn } from "@/application/ports/repositories/conversation-repository";
@@ -78,6 +79,7 @@ function makeAssistant(
   fallbackModel?: string,
   botNumber?: string,
   confirmEdit?: BotToolExecutor["confirmEdit"],
+  memory?: ConversationMemory,
 ) {
   const queue = [...responses];
   const fetchImpl = vi.fn<typeof fetch>(async () => {
@@ -112,6 +114,8 @@ function makeAssistant(
     botNumber,
     tools: { executeTool, confirmEdit },
     conversations,
+    memory,
+    completedHistory: memory ? async () => [{ services: ["Fade", "Barba"], barber: "Luis", date: new Date("2026-10-29T00:00:00-05:00") }] : undefined,
     messaging: { sendText, sendTemplate: async () => {} },
     siteSettings: { get: async () => ({ ...DEFAULT_SITE_SETTINGS, contact: { whatsapp: "51900000000" } }), save: async () => {} },
     services: { findAllActive: async () => services, findByIds: async (ids: string[]) => services.filter((s) => "id" in s && ids.includes(String(s.id))) } as never,
@@ -137,6 +141,38 @@ beforeEach(() => {
   error = vi.spyOn(console, "error").mockImplementation(() => {});
 });
 afterEach(() => vi.restoreAllMocks());
+
+describe("memoria persistente", () => {
+  test("utiliza las atenciones y el borrador, y confirma por estado después de otro turno", async () => {
+    let draft: BookingDraft | null = null;
+    let pending: PendingAction | null = null;
+    const memory: ConversationMemory = {
+      draft: async () => draft,
+      mergeDraft: async (_, patch) => { draft = { ...draft, ...patch }; },
+      savePending: async (_, action) => { pending = action; },
+      takePending: async () => { const action = pending; pending = null; return action; },
+      clearPending: async () => { pending = null; },
+      clearDraft: async () => { draft = null; },
+    };
+    const booking = { serviceIds: [FADE.id], customerName: "Pedro", startTime: "2026-11-17T17:00:00-05:00" };
+    const t = makeAssistant([
+      groq({ tool_calls: [call("book", "reservar_cita", booking)] }),
+      groq({ content: "Estamos en Trujillo." }),
+    ], undefined, undefined, undefined, undefined, undefined, memory);
+    t.executeTool.mockResolvedValueOnce({ ok: false, error: "BOOKING_OFFER", data: { booking },
+      message: "¿Confirmas tu reserva para mañana a las 5:00 p. m.?",
+    });
+    await t.assistant.handleMessage(message("Fade mañana a las 5 pm"));
+    expect(t.bodies()[0].messages.at(-1).content).toContain("HISTORIAL DEL CLIENTE: Última atención: Fade + Barba con Luis el 2026-10-29");
+    expect(t.bodies()[0].messages.at(-1).content).toContain('"time":"17:00"');
+    expect(draft).toMatchObject({ serviceIds: [FADE.id], time: "17:00", customerName: "Pedro" });
+    await t.assistant.handleMessage(message("¿Dónde están?"));
+    await t.assistant.handleMessage(message("Sí"));
+    expect(t.executeTool.mock.calls[1][0]).toEqual({ name: "reservar_cita", arguments: booking });
+    expect(t.fetchImpl).toHaveBeenCalledTimes(2);
+    expect(draft).toBeNull();
+  });
+});
 
 describe("conversaciones del local", () => {
   test("el catálogo se enlaza una vez y el corte no encontrado se deriva al local sin reservar", async () => {
@@ -555,7 +591,7 @@ describe("contexto", () => {
     const t = makeAssistant([groq({ content: "¿Para qué día?" }), groq({ content: "¿A qué hora?" })]);
     await t.assistant.handleMessage(message("Quiero corte y barba"));
     await t.assistant.handleMessage(message("mañana"));
-    expect(t.conversations.recent).toHaveBeenCalledWith(ME, new Date(NOW.getTime() - 3 * 3600_000), 8);
+    expect(t.conversations.recent).toHaveBeenCalledWith(ME, new Date(NOW.getTime() - 4 * 3600_000), 16);
     const second = t.bodies()[1].messages;
     expect(second.slice(1).map((m: { content: string }) => m.content)).toEqual(["Quiero corte y barba", "¿Para qué día?", `mañana\n\n${contextBlock(NOW, "Pedro")}`]);
   });
