@@ -20,7 +20,7 @@ export type PendingAction =
   | { kind: "APPOINTMENT_PROPOSAL"; proposal: AppointmentProposal };
 
 export interface ConversationMemory {
-  draft(phone: string, now: Date): Promise<BookingDraft | null>;
+  read(phone: string, now: Date): Promise<{ draft: BookingDraft | null; pending: PendingAction | null }>;
   mergeDraft(phone: string, patch: BookingDraft, now: Date): Promise<void>;
   savePending(phone: string, action: PendingAction, now: Date): Promise<void>;
   takePending(phone: string, now: Date): Promise<PendingAction | "expired" | null>;
@@ -28,4 +28,4 @@ export interface ConversationMemory {
   clearDraft(phone: string): Promise<void>;
 }
 
-export type AssistantReply = string | { text: string; pending: PendingAction };
+export type AssistantReply = string | { text: string; pending?: PendingAction; mutated?: boolean };

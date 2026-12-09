@@ -6,10 +6,12 @@ import { conversationState as state } from "../schema";
 export class DrizzleConversationStateRepository implements ConversationMemory {
   constructor(private readonly db: Db) {}
 
-  async draft(phone: string, now: Date): Promise<BookingDraft | null> {
-    const [row] = await this.db.select({ draft: state.draft, expiresAt: state.draftExpiresAt })
-      .from(state).where(eq(state.phone, phone));
-    return row?.expiresAt && row.expiresAt > now ? row.draft : null;
+  async read(phone: string, now: Date): Promise<{ draft: BookingDraft | null; pending: PendingAction | null }> {
+    const [row] = await this.db.select().from(state).where(eq(state.phone, phone));
+    return {
+      draft: row?.draftExpiresAt && row.draftExpiresAt > now ? row.draft : null,
+      pending: row?.pendingActionExpiresAt && row.pendingActionExpiresAt > now ? row.pendingAction : null,
+    };
   }
 
   async mergeDraft(phone: string, patch: BookingDraft, now: Date): Promise<void> {

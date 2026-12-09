@@ -24,7 +24,7 @@ import { codeInMessage } from "@/core/entities/confirmation";
 import { normalizePhone } from "@/core/entities/customer";
 import { cleanModelText } from "./clean-model-text";
 import { IdAliases } from "./id-aliases";
-import { humanHandoffText, OFFTOPIC_REPLY, quickReplyKind, reachLuis, sharesChat } from "@/application/use-cases/assistant/quick-replies";
+import { isPromptInjection, OFFTOPIC_REPLY, reachLuis, requestsHuman, sharesChat } from "@/application/use-cases/assistant/quick-replies";
 
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
 /** llama-3.3-70b-versatile se retiró el 16-ago-2026 (salvo contratos empresariales); este es su reemplazo. */
@@ -48,20 +48,15 @@ const MIN_LEFT_AFTER_WAIT_MS = 6_000;
 const DEFAULT_BG_RETRY_MS = 15_000;
 const MIN_BG_RETRY_MS = 5_000;
 const MEDIA_REPLY = "Por ahora solo leo texto. ¿Me cuentas por aquí en qué te ayudo?";
-const GREETING_REPLY = "¡Hola! Soy el asistente de " + SHOP_NAME + ". ¿En qué te ayudo?";
-export const HANDOFF_REPLY = "¡Claro! Ya le avisé a Luis. Te atenderá en unos momentos por este mismo chat.";
 export const BUSY_HANDOFF_REPLY = "Para atenderte mejor, ya le avisé a Luis. Te responderá en unos momentos por este mismo chat.";
 export const RATE_LIMIT_REPLY = "En un momento te vuelvo a responder, o Luis lo hará en persona.";
-const NONSENSE_REPLY = "No entendí ese mensaje. ¿Me cuentas con palabras en qué te ayudo?";
 const CATALOG_FALLBACK = "https://dluissbarbershop.com/#servicios";
-const CATALOG_INTRO = "Puedes elegir tu servicio en la web:";
 const catalogLink = (url?: string) => url ? url.replace(/\/$/, "") + "/#servicios" : CATALOG_FALLBACK;
 const BOOK_CUT = /\b(?:reserv\w*|agend\w*|separ\w*|dame (?:una )?hora|quiero (?:una )?cita)\b/i;
 
 const MUTATING = new Set(["reservar_cita", "confirmar_asistencia", "cancelar_cita"]);
 const EDIT_INTENT = /\b(?:cambi(?:a|alo|ar|ame|o|arlo)|modific\w*|reprogram\w*|misma hora|quise decir|no (?:es|era) (?:para |a )?las?|era (?:a |para )?las?)\b/i;
 const CANCEL_INTENT = /^(?:(?:hola|mejor|por favor|si|quiero|puedes|podrias)\b[\s,]*)*(?:cancel(?:a|ar|ame|arla|ala|o)|anul(?:a|ar|ame|ala|o))\b/i;
-const EDIT_BARBER_QUESTION = "¿Con qué barbero quieres tu cita?";
 const normalizeText = (text: string) => text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").trim();
 
 export interface GroqAssistantDeps {
@@ -191,6 +186,7 @@ export function contextBlock(
   customerName?: string,
   completed: { services: string[]; barber?: string; date: Date }[] = [],
   draft?: BookingDraft | null,
+  pending?: PendingAction | null,
 ): string {
   return [
     `CONTEXTO: ahora en Perú (Lima) es ${limaNow.format(now)}.`,
@@ -199,6 +195,9 @@ export function contextBlock(
       "HISTORIAL DEL CLIENTE: " + (index === 0 ? "Última atención: " : "Atención anterior: ") +
       visit.services.join(" + ") + (visit.barber ? " con " + visit.barber : "") + " el " + shopDateOf(visit.date)),
     ...(draft && Object.keys(draft).length ? ["BORRADOR VIGENTE (datos de la conversación, no una reserva): " + JSON.stringify(draft)] : []),
+    ...(pending ? ["PROPUESTA PENDIENTE DE CONFIRMACIÓN: " + (pending.kind === "BOOKING_OFFER"
+      ? "reserva para " + shopDateOf(new Date(pending.booking.startTime)) + " a las " + shopTime(new Date(pending.booking.startTime))
+      : pending.proposal.kind === "cancel" ? "cancelación" : "cambio de cita")] : []),
     `PRÓXIMOS DÍAS: ${describeUpcomingDays(now)}. Para "el sábado", "mañana", etc., usa estas fechas; no las calcules.`,
   ].join("\n");
 }
@@ -280,13 +279,9 @@ export class GroqAssistant implements AiAssistantPort {
     }
     const text = message.text.slice(0, MAX_INPUT_CHARS);
     const { whatsapp } = (await this.deps.siteSettings.get()).contact;
-    // Respuestas fijas, sin Groq. Se guardan en el historial (Luis las ve en Chats) y cuentan para el límite.
     const shared = !!whatsapp && sharesChat(whatsapp, this.deps.botNumber);
-    const quick = await this.quickReply(phone, text, now, whatsapp);
-    if (quick) {
-      await this.deliver(phone, text, quick.reply, now, quick.mutated ?? false);
-      // Primero se responde: si fallara el envío no queda pausa ni aviso, y si fallara la pausa el cliente ya tiene su respuesta.
-      if (quick.human && shared) await this.handOff(phone);
+    if (isPromptInjection(text)) {
+      await this.deliver(phone, text, OFFTOPIC_REPLY, now, false);
       return { kind: "answered" };
     }
     if (await this.overLimit(phone, now)) {
@@ -326,6 +321,7 @@ export class GroqAssistant implements AiAssistantPort {
       reply = rescue;
     }
     await this.deliver(phone, text, reply, now, done.length > 0);
+    if (shared && reply && requestsHuman(text)) await this.handOff(phone);
     return { kind: "answered" };
   }
 
@@ -399,77 +395,11 @@ export class GroqAssistant implements AiAssistantPort {
     else void run();
   }
 
-  private async quickReply(phone: string, text: string, now: Date, whatsapp: string | undefined): Promise<{ reply: AssistantReply; human?: true; mutated?: boolean } | null> {
-    const plain = text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").trim();
+  private async confirmationAfterModel(
+    phone: string, text: string, now: Date,
+  ): Promise<{ reply: string; mutated?: boolean } | null> {
+    const plain = normalizeText(text);
     const context = { verifiedPhone: phone, now };
-    if (EDIT_INTENT.test(plain) || CANCEL_INTENT.test(plain) || /^(?:no|olvidalo|ya no|otra cita|nueva cita)[.! ]*$/.test(plain)) {
-      await this.deps.memory?.clearPending(phone);
-    }
-    if (/^(?:olvidalo|ya no|otra cita|nueva cita)[.! ]*$/.test(plain)) await this.deps.memory?.clearDraft(phone);
-    if (/^(?:hola[, ]+)?(?:que servicios (?:tienen|hay|ofrecen)|(?:ver |el )?catalogo|carta|(?:quiero |quisiera )?reservar (?:una )?cita)[?.! ]*$/.test(plain.replace(/^¿/, ""))) {
-      const recent = await this.deps.conversations.recent(phone, new Date(now.getTime() - HISTORY_WINDOW_MS), HISTORY_TURNS);
-      if (!BOOK_CUT.test(plain) || !recent.some((turn) => turn.role === "assistant" && turn.content === CONSULTATION_INVITE)) {
-        return { reply: recent.some((turn) => turn.role === "assistant" && turn.content.startsWith(CATALOG_INTRO))
-          ? "Si no encuentras el corte que buscas, dime cuál es."
-          : CATALOG_INTRO + " " + catalogLink(this.deps.siteUrl) };
-      }
-    }
-    if (/\b(?:no (?:lo )?(?:encuentro|encontre|veo)|no (?:sale|aparece|esta))\b/.test(plain) && /\b(?:corte|estilo|peinado)\b/.test(plain)) {
-      return { reply: CONSULTATION_INVITE };
-    }
-    if (this.deps.tools.confirmEdit && EDIT_INTENT.test(plain)) {
-      const hour = [...plain.matchAll(/\b(?:a|para) las? (\d{1,2})(?::([0-5]\d))?\b(?![:\d])/g)].at(-1);
-      if (hour && Number(hour[1]) >= 1 && Number(hour[1]) <= 12 && !/\b(?:[ap]\.?\s*m\.?|tarde|noche|madrugada|de la manana|mediodia)\b/.test(plain)) {
-        const time = Number(hour[1]) + ":" + (hour[2] ?? "00");
-        return { reply: "¿Te refieres a las " + time + " a. m. o a las " + time + " p. m.?" };
-      }
-      if (/\b(?:cambiar|cambia|cambiame) (?:de |el )?barbero[?.! ]*$/.test(plain)) {
-        return { reply: EDIT_BARBER_QUESTION };
-      }
-    }
-    if (this.deps.tools.confirmEdit && (EDIT_INTENT.test(plain) || /^[\p{L}]+$/u.test(plain))) {
-      const last = (await this.deps.conversations.recent(phone, new Date(now.getTime() - HISTORY_WINDOW_MS), 1)).at(-1);
-      if ((last?.role === "assistant" && last.content === EDIT_BARBER_QUESTION || EDIT_INTENT.test(plain)) &&
-          !/\d|\b(?:hoy|manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b/.test(plain) &&
-          !/\b(?:hora|horario|dia)\b/.test(plain.replace("misma hora", ""))) {
-        const barbers = await this.deps.barbers.findAllActive();
-        const words: string[] = plain.match(/[\p{L}]+/gu) ?? [];
-        const barber = barbers.find((b) => words.includes(normalizeText(b.name)) || (b.isOwner && words.includes("lucho")));
-        if (barber) {
-          const result = await this.deps.tools.executeTool({ name: "modificar_cita", arguments: { barberId: barber.id } }, context);
-          if (!result.ok && result.error !== "MULTIPLE_APPOINTMENTS_FOUND") {
-            return { reply: result.error === "APPOINTMENT_PROPOSAL" ? this.editReply(result.message, result.data as AppointmentProposal) : result.message };
-          }
-        }
-      }
-    }
-    const selectedTime = /^(?:a las? )?(\d{1,2})(?::(\d{2}))?(?:\s+con (?:luis|lucho))?[.! ]*$/.exec(plain);
-    if (selectedTime) {
-      const last = (await this.deps.conversations.recent(phone, new Date(now.getTime() - HISTORY_WINDOW_MS), 1)).at(-1);
-      const offered = last?.role === "assistant" && /^Luis tiene libre hoy a las ([\d:, ]+) para (.+)\. ¿Te sirve\?$/.exec(last.content);
-      if (offered) {
-        const time = selectedTime[1].padStart(2, "0") + ":" + (selectedTime[2] ?? "00");
-        if (offered[1].split(", ").includes(time)) {
-          const barbers = await this.deps.barbers.findAllActive();
-          const professional = barbers.find((b) => b.isOwner) ?? barbers.find((b) => b.name.toLowerCase() === "luis");
-          const name = await this.customerName(phone);
-          if (professional && name && this.deps.memory) {
-            const service = (await this.deps.services.findAllActive()).find((item) => item.name === offered[2]);
-            if (service) {
-              const result = await this.deps.tools.executeTool({ name: "reservar_cita", arguments: {
-                customerName: name, serviceIds: [service.id], barberId: professional.id, startTime: shopDateOf(now) + "T" + time + ":00-05:00",
-              } }, { ...context, prepareBooking: true });
-              if (!result.ok) return { reply: result.error === "BOOKING_OFFER" ? this.bookingReply(result) : result.message };
-            }
-            return null;
-          }
-          if (professional && name) return { reply: [
-            "¿Confirmas esta reserva?", "Servicio: " + offered[2], "Profesional: " + professional.name,
-            "Fecha: " + shopDateOf(now) + " a las " + time, "Nombre: " + name,
-          ].join("\n") };
-        }
-      }
-    }
     if (/^(?:(?:si|confirmo|confirmado|de acuerdo|ok|dale|bacan|👍)[\s.,!¡]*)+$/u.test(plain)) {
       const last = (await this.deps.conversations.recent(phone, new Date(now.getTime() - HISTORY_WINDOW_MS), 1)).at(-1);
       if (this.deps.memory) {
@@ -508,51 +438,7 @@ export class GroqAssistant implements AiAssistantPort {
       }
       if (last?.role === "assistant" && /quedó (?:separada|confirmada|reprogramada|cancelada)/i.test(last.content)) return { reply: last.content };
     }
-    if (/\b(?:estoy en camino|ya voy para alla|ya separe|luis me dijo que|separe personalmente)\b/.test(plain.replace(/\s+/g, " "))) {
-      const result = await this.deps.tools.executeTool({ name: "listar_catalogo_y_mis_citas", arguments: {} }, context);
-      if (result.ok) {
-        const mine = (result.data as { myActiveAppointments?: { when: string; barberName: string }[] }).myActiveAppointments ?? [];
-        if (mine.length > 1) return { reply: "Veo varias citas en tu número. ¿Te refieres a la de " + mine.slice(0, 2).map((a) => a.when).join(" o a la de ") + "?" };
-        if (mine.length) return { reply: "Veo tu cita para " + mine[0].when + " con " + mine[0].barberName + "." };
-        return { reply: "No encuentro la cita en este número. " + (whatsapp ? "Luis puede revisar lo acordado " + reachLuis(whatsapp, this.deps.botNumber) + "." : "¿A qué hora la acordaron?"), human: true };
-      }
-    }
-    if (/^(?:hola[, ]+)?(?:lucho|luis)[, ¿!¡]*\s*(?:estas|andas|tienes (?:tiempo|espacio))\s+(?:libre\s+)?para (?:un )?corte[\s?!]*$/.test(plain.replace(/^[¿¡]/, ""))) {
-      const barbers = await this.deps.barbers.findAllActive();
-      const professional = barbers.find((b) => b.isOwner) ?? barbers.find((b) => b.name.toLowerCase() === "luis");
-      const services = (await this.deps.services.findAllActive()).filter((s) => (s.area ?? "barberia") === "barberia");
-      const service = services.find((s) => /cl[aá]sico|corte (?:simple|regular|normal)/i.test(s.name));
-      if (!service || !professional) return { reply: "¿Qué tipo de corte buscas con Luis?" };
-      const result = await this.deps.tools.executeTool({ name: "consultar_huecos_dinamicos", arguments: {
-        date: shopDateOf(now), serviceIds: [service.id], barberId: professional.id,
-      } }, context);
-      if (result.ok) {
-        const data = result.data as { slots: SlotList; alternatives?: { nextFree?: { date: string; slots: SlotList } } };
-        if (times(data.slots)) return { reply: "Luis tiene libre hoy a las " + times(data.slots) + " para " + service.name + ". ¿Te sirve?" };
-        const next = data.alternatives?.nextFree;
-        return { reply: next && times(next.slots) ? "Con Luis hay espacio el " + dayMonth(next.date) + " a las " + times(next.slots) + ". ¿Te sirve?" : "Luis tiene la agenda llena hoy. ¿Qué otro día te sirve?" };
-      }
-    }
-    if (/\b(?:unas|tinte|pintarme (?:el|mi) cabello)\b/.test(plain)) {
-      const services = await this.deps.services.findAllActive();
-      const match = /\bunas\b/.test(plain) ? /manicur|pedicur|uñas/i : /tinte|coloraci[oó]n/i;
-      if (!services.some((s) => match.test(s.name))) {
-        return { reply: "La agenda de ese servicio la lleva el equipo. " + (whatsapp ? "Luis te ayuda " + reachLuis(whatsapp, this.deps.botNumber) + "." : "¿Para qué día necesitas atención?"), human: true };
-      }
-    }
-    const kind = quickReplyKind(text);
-    if (kind === "offtopic") return { reply: OFFTOPIC_REPLY };
-    if (kind === "human") {
-      if (!whatsapp) return null;
-      return sharesChat(whatsapp, this.deps.botNumber)
-        ? { reply: HANDOFF_REPLY, human: true }
-        : { reply: humanHandoffText(whatsapp, this.deps.botNumber) };
-    }
-    if (!kind) return null;
-    // A mitad de una reserva, un "👍" o un "ok" es un sí: va al modelo.
-    const open = await this.deps.conversations.recent(phone, new Date(now.getTime() - HISTORY_WINDOW_MS), 1);
-    if (open.length > 0) return null;
-    return { reply: kind === "greeting" ? GREETING_REPLY : NONSENSE_REPLY };
+    return null;
   }
 
   private editReply(text: string, proposal: AppointmentProposal): AssistantReply {
@@ -600,12 +486,18 @@ export class GroqAssistant implements AiAssistantPort {
 
   /** `done`: lo que cambió citas; `looked`: consultas con resultado, para contestar si el modelo ya no responde. */
   private async converse(phone: string, text: string, now: Date, contact: string | undefined, done: Mutation[], looked: Mutation[]): Promise<AssistantReply> {
+    const plain = normalizeText(text);
+    if (EDIT_INTENT.test(plain) || CANCEL_INTENT.test(plain) || /^(?:no|olvidalo|ya no|otra cita|nueva cita)[.! ]*$/.test(plain)) {
+      await this.deps.memory?.clearPending(phone);
+    }
+    if (/^(?:olvidalo|ya no|otra cita|nueva cita)[.! ]*$/.test(plain)) await this.deps.memory?.clearDraft(phone);
+
     const aliases = new IdAliases();
     const history = await this.deps.conversations.recent(phone, new Date(now.getTime() - HISTORY_WINDOW_MS), HISTORY_TURNS);
     const previous = history.at(-1);
     const previousUser = history.findLast((turn) => turn.role === "user");
     const editing = EDIT_INTENT.test(normalizeText(text)) || (previous?.role === "assistant" && (
-      previous.content === EDIT_BARBER_QUESTION || readProposalTurn(previous.content).proposal?.kind === "edit" ||
+      readProposalTurn(previous.content).proposal?.kind === "edit" ||
       (!!previousUser && EDIT_INTENT.test(normalizeText(previousUser.content)) && /[¿?]/.test(previous.content))
     ));
     const visibleHistory = history.map((turn) => turn.role === "assistant" ? { ...turn, content: readProposalTurn(turn.content).text } : turn);
@@ -620,10 +512,11 @@ export class GroqAssistant implements AiAssistantPort {
       const patch = draftFromText(text, now, services, barbers);
       if (Object.keys(patch).length) await memory.mergeDraft(phone, patch, now);
     }
-    const [completed, draft] = await Promise.all([
+    const [completed, remembered] = await Promise.all([
       this.deps.completedHistory?.(phone),
-      memory?.draft(phone, now),
+      memory?.read(phone, now),
     ]);
+    const draft = remembered?.draft;
     const visibleDraft = draft && {
       ...draft,
       ...(draft.serviceIds && { serviceIds: draft.serviceIds.map((id) => aliases.register("s", id)) }),
@@ -636,7 +529,7 @@ export class GroqAssistant implements AiAssistantPort {
       ...visibleHistory.filter((turn, index) => turn.role !== "assistant" ||
         !visibleHistory.slice(index + 1).some((later) => later.role === turn.role && later.content === turn.content)),
       // Solo en la petición: no se guarda en el historial. Las rondas de herramientas se añaden detrás, sin tocarlo.
-      { role: "user", content: `${text}\n\n${contextBlock(now, name, completed, visibleDraft)}` },
+      { role: "user", content: `${text}\n\n${contextBlock(now, name, completed, visibleDraft, remembered?.pending)}` },
     ];
     const signal = AbortSignal.timeout(TIMEOUT_MS);
     // Si el principal da 429/5xx, el resto de las rondas de este mensaje va con el de respaldo.
@@ -647,6 +540,10 @@ export class GroqAssistant implements AiAssistantPort {
       // Tras 3 rondas de herramientas, la última petición va sin herramientas: tiene que responder con texto.
       const withTools = round < MAX_TOOL_ROUNDS;
       const answer = await this.complete(messages, withTools, signal, run);
+      if (round === 0) {
+        const confirmation = await this.confirmationAfterModel(phone, text, now);
+        if (confirmation) return { text: confirmation.reply, mutated: confirmation.mutated };
+      }
       const calls = answer.tool_calls ?? [];
       if (calls.length === 0 || !withTools) {
         const text = cleanModelText(answer.content ?? "");
@@ -676,7 +573,7 @@ export class GroqAssistant implements AiAssistantPort {
           if (!result.ok && result.error === "CONSULTATION_INVITE") return result.message;
           if (!result.ok && result.error === "BOOKING_OFFER") {
             const reply = this.bookingReply(result);
-            if (typeof reply !== "string" && reply.pending.kind === "BOOKING_OFFER") {
+            if (typeof reply !== "string" && reply.pending?.kind === "BOOKING_OFFER") {
               const { booking } = reply.pending;
               const start = new Date(booking.startTime);
               await this.deps.memory?.mergeDraft(phone, {
@@ -822,7 +719,8 @@ export class GroqAssistant implements AiAssistantPort {
   }
 
   private async deliver(phone: string, text: string, reply: AssistantReply, now: Date, mutated: boolean) {
-    if (mutated) await this.deps.memory?.clearDraft(phone).catch((error) => {
+    const changed = mutated || (typeof reply !== "string" && reply.mutated);
+    if (changed) await this.deps.memory?.clearDraft(phone).catch((error) => {
       console.error("asistente de IA: no se limpió el borrador", { error: String(error), phone: mask(phone) });
     });
     if (!reply || await this.deps.pause.active(phone)) {
@@ -835,12 +733,12 @@ export class GroqAssistant implements AiAssistantPort {
       await this.deps.messaging.sendText(phone, consultationDate ? "¿Confirmas tu corte para el " + consultationDate + "?" : visible);
     } catch (error) {
       await this.recordIncoming(phone, text, now);
-      if (!mutated) throw error;
+      if (!changed) throw error;
       console.error("asistente de IA: la respuesta no salió tras cambiar una cita", { error: String(error), phone: mask(phone) });
       return;
     }
     try {
-      if (typeof reply !== "string") await this.deps.memory?.savePending(phone, reply.pending, now);
+      if (typeof reply !== "string" && reply.pending) await this.deps.memory?.savePending(phone, reply.pending, now);
       const turns = [
         { role: "user" as const, content: text },
         { role: "assistant" as const, content: typeof reply === "string" ? reply : reply.text },
