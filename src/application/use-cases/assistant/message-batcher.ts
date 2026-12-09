@@ -1,6 +1,6 @@
 import type { IncomingMessage } from "@/application/ports/assistant";
 
-const MAX_CHARS = 250;
+export const MAX_INPUT_CHARS = 800;
 
 interface Batch {
   messages: IncomingMessage[];
@@ -26,7 +26,7 @@ export class MessageBatcher {
       delayMs: number;
       maxWaitMs?: number;
       maxMessages?: number;
-      flush: (message: IncomingMessage) => Promise<unknown>;
+      flush: (message: IncomingMessage, claimedIds: readonly string[]) => Promise<unknown>;
     },
   ) {}
 
@@ -53,11 +53,11 @@ export class MessageBatcher {
     this.batches.delete(from);
     clearTimeout(batch.debounce);
     clearTimeout(batch.deadline);
-    // Cada texto se recorta y, si el conjunto no cabe, se conserva el final: la petición suele venir al último.
-    const text = batch.messages.map((m) => m.text.slice(0, MAX_CHARS)).join("\n").slice(-MAX_CHARS);
+    const text = batch.messages.map((message) => message.text).join("\n").slice(0, MAX_INPUT_CHARS);
+    const claimedIds = batch.messages.map((message) => message.id);
     const previous = this.inFlight.get(from);
     const work = (previous ?? Promise.resolve()).catch(() => undefined)
-      .then(() => this.options.flush({ id: batch.messages.at(-1)!.id, from, text }));
+      .then(() => this.options.flush({ id: claimedIds.at(-1)!, from, text }, claimedIds));
     this.inFlight.set(from, work);
     try {
       await work;

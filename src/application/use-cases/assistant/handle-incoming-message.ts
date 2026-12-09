@@ -19,14 +19,16 @@ export class HandleIncomingMessageUseCase {
   }
 
   /** Atiende un mensaje que ya se reclamó con `claim` (el agrupador lo hace tras responderle 200 a Meta). */
-  async handleClaimed(message: IncomingMessage): Promise<MessageOutcome> {
+  async handleClaimed(message: IncomingMessage, claimedIds: readonly string[] = [message.id]): Promise<MessageOutcome> {
     try {
       return await this.deps.assistant.handleMessage(message);
     } catch (error) {
       // Falló antes de terminar (base caída, WhatsApp sin responder): se libera para que el reintento de Meta lo
       // atienda. Confirmar y cancelar no cambian dos veces; una reserva repetida solo choca si es la misma hora,
       // por eso el asistente de IA, una vez que cambió una cita, ya no lanza errores hasta aquí.
-      await this.deps.processedMessages.release(message.id);
+      const releases = await Promise.allSettled(claimedIds.map((id) => this.deps.processedMessages.release(id)));
+      const failures = releases.flatMap((release) => release.status === "rejected" ? [release.reason] : []);
+      if (failures.length) throw new AggregateError([error, ...failures], "No se liberaron todos los mensajes reclamados");
       throw error;
     }
   }

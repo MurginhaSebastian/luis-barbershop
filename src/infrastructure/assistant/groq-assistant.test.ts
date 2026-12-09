@@ -330,13 +330,13 @@ describe("varias rondas de herramientas", () => {
 });
 
 describe("barreras de tokens", () => {
-  test("temperature 0.1, tope de 300 tokens y entrada recortada a 250 caracteres (también en el historial)", async () => {
+  test("temperature 0.1, tope de 300 tokens y entrada recortada a 800 caracteres (también en el historial)", async () => {
     const t = makeAssistant([groq({ content: "ok" })]);
-    await t.assistant.handleMessage(message("a".repeat(400)));
+    await t.assistant.handleMessage(message("a".repeat(1000)));
     const body = t.bodies()[0];
     expect(body).toMatchObject({ temperature: 0.1, max_completion_tokens: 300 });
-    expect(body.messages.at(-1).content).toBe(`${"a".repeat(250)}\n\n${contextBlock(NOW, "Pedro")}`);
-    expect(t.history[0]).toEqual({ role: "user", content: "a".repeat(250) });
+    expect(body.messages.at(-1).content).toBe(`${"a".repeat(800)}\n\n${contextBlock(NOW, "Pedro")}`);
+    expect(t.history[0]).toEqual({ role: "user", content: "a".repeat(800) });
   });
 
   test("cortada por length y sin texto ni herramientas: aviso amable", async () => {

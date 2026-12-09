@@ -1,5 +1,6 @@
 import { HISTORY_TURNS, HISTORY_WINDOW_MS } from "../db/repositories/conversation-repository";
 import type { AssistantReply, BookingDraft, BookingOffer, ConversationMemory, PendingAction } from "./conversation-memory";
+import { MAX_INPUT_CHARS } from "@/application/use-cases/assistant/message-batcher";
 import { shopTime } from "@/application/shop-time";
 import { addDays, shopDateOf } from "@/core/scheduling/availability";
 import { CONSULTATION_CUT_ID, CONSULTATION_CUT_NAME, AREA_LABEL, ownerLast, type ServiceArea } from "@/core/entities/catalog";
@@ -36,7 +37,6 @@ const MAX_TOOL_ROUNDS = 3;
 const KEEP_WINDOW_MS = 24 * 60 * 60_000;
 const MAX_PER_HOUR = 20;
 const MAX_PER_DAY = 40;
-const MAX_INPUT_CHARS = 250;
 /** En gpt-oss el razonamiento cuenta contra este tope. */
 const MAX_OUTPUT_TOKENS = 300;
 /** Tiempo total para todas las rondas: el webhook no puede quedarse colgado. */

@@ -157,7 +157,7 @@ export function getMessageBatcher(): MessageBatcher | null {
   const delayMs = raw ? Number(raw) : 3500;
   batcher =
     aiAssistantEnabled(process.env) && delayMs > 0
-      ? new MessageBatcher({ delayMs, flush: (message) => getUseCases().incomingMessages.handleClaimed(message) })
+      ? new MessageBatcher({ delayMs, flush: (message, claimedIds) => getUseCases().incomingMessages.handleClaimed(message, claimedIds) })
       : null;
   return batcher;
 }

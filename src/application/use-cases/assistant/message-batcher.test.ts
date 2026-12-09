@@ -18,7 +18,7 @@ describe("MessageBatcher", () => {
     expect(flush).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
     expect(flush).toHaveBeenCalledTimes(1);
-    expect(flush).toHaveBeenCalledWith({ id: "3", from: "51900000001", text: "hola\nquiero fade\nmañana 5 pm" });
+    expect(flush).toHaveBeenCalledWith({ id: "3", from: "51900000001", text: "hola\nquiero fade\nmañana 5 pm" }, ["1", "2", "3"]);
     await expect(Promise.all(done)).resolves.toBeDefined();
   });
 
@@ -46,7 +46,7 @@ describe("MessageBatcher", () => {
     for (let i = 1; i <= 5; i++) void batcher.add(msg(String(i), `m${i}`));
     await vi.advanceTimersByTimeAsync(0);
     expect(flush).toHaveBeenCalledTimes(1);
-    expect(flush).toHaveBeenCalledWith(expect.objectContaining({ id: "5", text: "m1\nm2\nm3\nm4\nm5" }));
+    expect(flush).toHaveBeenCalledWith(expect.objectContaining({ id: "5", text: "m1\nm2\nm3\nm4\nm5" }), ["1", "2", "3", "4", "5"]);
   });
 
   it("vacía a los 10 s del primero aunque sigan llegando", async () => {
@@ -60,14 +60,14 @@ describe("MessageBatcher", () => {
     expect(flush).toHaveBeenCalledTimes(1);
   });
 
-  it("conserva el final cuando no cabe", async () => {
+  it("conserva los primeros 800 caracteres, incluida la intención inicial", async () => {
     const { batcher, flush } = make();
-    void batcher.add(msg("1", "a".repeat(300)));
-    void batcher.add(msg("2", "quiero un fade"));
+    void batcher.add(msg("1", "Quiero un fade"));
+    void batcher.add(msg("2", "a".repeat(900)));
     await vi.advanceTimersByTimeAsync(3500);
-    const sent = (flush.mock.calls[0] as unknown as [{ text: string }])[0].text;
-    expect(sent).toHaveLength(250);
-    expect(sent.endsWith("quiero un fade")).toBe(true);
+    expect(flush).toHaveBeenCalledWith({
+      id: "2", from: "51900000001", text: "Quiero un fade\n" + "a".repeat(785),
+    }, ["1", "2"]);
   });
 
   it("si el flush falla, las promesas del lote se rechazan", async () => {
