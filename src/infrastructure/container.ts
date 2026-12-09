@@ -142,13 +142,14 @@ export function getWhatsAppConfig() {
 
 /** El número de WhatsApp del asistente de IA, o null si no está activo (reservar por ahí solo tiene sentido con IA). */
 export function getAssistantWhatsApp(): string | null {
-  return aiAssistantEnabled(process.env) ? (readWhatsAppConfig(process.env)?.displayNumber ?? null) : null;
+  if (!aiAssistantEnabled(process.env)) return null;
+  return getWhatsAppConfig()?.displayNumber ?? null;
 }
 
 let batcher: MessageBatcher | null | undefined;
 
 /**
- * Agrupa los textos seguidos de un celular (WHATSAPP_DEBOUNCE_MS, 3500 por defecto; 0 lo apaga). Solo con la IA
+ * Agrupa los textos seguidos de un celular (WHATSAPP_DEBOUNCE_MS, 3500 por defecto; 0 lo apaga). Solo con algún proveedor de IA
  * activa: el asistente básico responde a códigos, que no se agrupan. Memoizado: el búfer vive en el proceso.
  */
 export function getMessageBatcher(): MessageBatcher | null {

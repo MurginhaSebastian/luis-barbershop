@@ -34,8 +34,13 @@ function convertMessages(messages: ModelRequest["messages"]) {
     const content: ClaudeBlock[] = message.content ? [{ type: "text", text: message.content }] : [];
     if (message.role === "assistant") {
       for (const call of message.tool_calls ?? []) {
-        const input = JSON.parse(call.function.arguments?.trim() || "{}");
-        content.push({ type: "tool_use", id: call.id, name: call.function.name, input: toolInput.parse(input) });
+        let input: Record<string, unknown> = {};
+        try {
+          input = toolInput.parse(JSON.parse(call.function.arguments?.trim() || "{}"));
+        } catch {
+          // Si otro proveedor produjo argumentos inválidos, el resultado conserva el error del ejecutor.
+        }
+        content.push({ type: "tool_use", id: call.id, name: call.function.name, input });
       }
     }
     if (content.length) conversation.push({ role: message.role, content });

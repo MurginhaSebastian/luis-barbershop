@@ -33,6 +33,18 @@ export class ModelProviderError extends Error {
   }
 }
 
+export class ModelRateLimitError extends ModelProviderError {
+  constructor(message: string, readonly retryMs: number | null) {
+    super(message, true);
+  }
+}
+
+export class ModelChainExhaustedError extends ModelProviderError {
+  constructor(cause: unknown) {
+    super("No hay un proveedor de IA disponible", true, { cause });
+  }
+}
+
 export const MODEL_TIMEOUT_MS = 15_000;
 
 export async function fetchModelJson(
