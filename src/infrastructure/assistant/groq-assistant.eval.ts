@@ -72,8 +72,6 @@ function scriptedWorld(mine: Mine, calls: Call[]) {
         return {
           ok: true,
           data: {
-            services: SERVICES.map((s) => ({ id: s.id, name: s.name, durationMinutes: s.durationMinutes, priceCents: s.priceCents, price: `S/ ${(s.priceCents / 100).toFixed(2)}` })),
-            barbers: [...BARBERS.filter((b) => !b.isOwner), ...BARBERS.filter((b) => b.isOwner)].map(({ id, name, isOwner }) => ({ id, name, ...(isOwner && { isOwner }) })),
             myActiveAppointments: mine === "none" ? [] : [appointment(mine === "luis" ? "Luis" : "Mateo")],
           },
         };
@@ -160,7 +158,6 @@ async function run(s: Scenario): Promise<Run> {
     pause: { active: async () => null, handoff: async () => {} },
     push: { notifyHandoff: async () => ({ sent: 0, removed: 0, failed: 0 }), notifyRateLimit: async () => ({ sent: 0, removed: 0, failed: 0 }) },
     customers: { findByPhone: async () => (s.known ? { id: "c1", name: s.known, phone: ME } : null) },
-    siteUrl: "https://dluissbarbershop.com",
     fallback: { handleMessage: async (): Promise<MessageOutcome> => ((fallbackUsed = true), { kind: "no-code" }) },
     now: () => now,
     fetchImpl: groqFetch,
