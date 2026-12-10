@@ -62,10 +62,33 @@ test.each([
   ["¿Cuál es el horario de atención?", "Nuestro horario es lun–sáb 9:00 a. m.–1:00 p. m. y 2:00 p. m.–8:00 p. m.; dom cerrado."],
 ])("lee business_hours sin pedir un servicio ante %s", async (question, reply) => {
   const t = makeAssistant([]);
+  t.history.push({ role: "assistant", content: "¿En qué te ayudo?" });
   await t.assistant.handleMessage(message(question));
   expect(t.fetchImpl).not.toHaveBeenCalled();
   expect(t.executeTool).not.toHaveBeenCalled();
   expect(t.sendText).toHaveBeenCalledWith(ME, reply);
+});
+
+test("la primera consulta de horario presenta al asistente una sola vez", async () => {
+  const t = makeAssistant([]);
+  await t.assistant.handleMessage(message("¿A qué hora abren hoy?"));
+  await t.assistant.handleMessage(message("¿A qué hora cierran hoy?"));
+  expect(t.sendText).toHaveBeenNthCalledWith(1, ME, expect.stringContaining("puedes separar una cita sin crear cuenta"));
+  expect(t.sendText.mock.calls[1][1]).not.toContain("asistente virtual");
+});
+
+test("el prompt señala el inicio y entiende servicios, vocativos y mensajes neutros", async () => {
+  const t = makeAssistant([groq({ content: "¿Para qué día?" }), groq({ content: "De acuerdo." })]);
+  await t.assistant.handleMessage(message("Maestro, ¿hacen balayage?"));
+  await t.assistant.handleMessage(message("Disculpe"));
+  const first = t.bodies()[0].messages[0].content;
+  expect(first).toContain("Si CONTEXTO indica INICIO DE CHAT, haz la presentación");
+  expect(t.bodies()[0].messages.at(-1).content).toContain("INICIO DE CHAT: sin historial en las últimas 4 horas");
+  expect(first).toContain("corte, clásico, fade, degradado, taper, mullet");
+  expect(first).toContain("tinturación, balayage, iluminación");
+  expect(first).toContain("amigo, amiga, bro o maestro como saludos al local");
+  expect(first).toContain("disculpe u ok, contesta brevemente según el hilo y sin ofrecer horarios");
+  expect(t.bodies()[1].messages.at(-1).content).not.toContain("INICIO DE CHAT:");
 });
 
 const ME = "51900000001";
@@ -397,7 +420,7 @@ describe("barreras de tokens", () => {
     await t.assistant.handleMessage(message("a".repeat(1000)));
     const body = t.bodies()[0];
     expect(body).toMatchObject({ temperature: 0.1, max_completion_tokens: 300 });
-    expect(body.messages.at(-1).content).toBe(`${"a".repeat(800)}\n\n${contextBlock(NOW, "Pedro")}`);
+    expect(body.messages.at(-1).content).toBe(`${"a".repeat(800)}\n\n${contextBlock(NOW, "Pedro", [], null, null, false, true)}`);
     expect(t.history[0]).toEqual({ role: "user", content: "a".repeat(800) });
   });
 
@@ -517,7 +540,7 @@ describe("agrupador de mensajes seguidos", () => {
       await vi.advanceTimersByTimeAsync(3500);
       await Promise.all(done);
       expect(t.fetchImpl).toHaveBeenCalledTimes(1);
-      expect(t.bodies()[0].messages.at(-1).content).toBe(`quiero un corte\ncon barba\nmañana 5 pm\n\n${contextBlock(NOW, "Pedro")}`);
+      expect(t.bodies()[0].messages.at(-1).content).toBe(`quiero un corte\ncon barba\nmañana 5 pm\n\n${contextBlock(NOW, "Pedro", [], null, null, false, true)}`);
       expect(t.sendText).toHaveBeenCalledTimes(1);
     } finally {
       vi.useRealTimers();
