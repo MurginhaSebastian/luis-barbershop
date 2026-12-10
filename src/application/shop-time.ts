@@ -30,8 +30,9 @@ export function shopIso(date: Date): string {
 
 /** Formato visible de WhatsApp. La agenda, las fechas ISO y las herramientas conservan sus horas canónicas. */
 export function whatsappHours(text: string): string {
-  return text.replace(/(?<![\w:+-])([01]?\d|2[0-3]):([0-5]\d)(?![\w:]|\s*[ap]\.?\s*m\b)/gi, (_, hour: string, minute: string) => {
+  return text.replace(/(?<![\w:+-])([01]?\d|2[0-3]):([0-5]\d)(?:[ \t]*([ap])\.?[ \t]*m\b\.?)?(?![\w:])/gi, (_, hour: string, minute: string, period?: string) => {
     const h = Number(hour);
-    return (h % 12 || 12) + ":" + minute + (h < 12 ? " a. m." : " p. m.");
+    const afternoon = h > 12 || (h !== 0 && (period ? period.toLowerCase() === "p" : h === 12));
+    return (h % 12 || 12) + ":" + minute + (afternoon ? " p. m." : " a. m.");
   });
 }

@@ -30,6 +30,19 @@ describe("WhatsAppCloudSender", () => {
     expect(sentBody(fetchImpl).text.body).toBe("12:00 a. m., 12:00 p. m., 5:00 p. m. o 9:00 p. m.");
   });
 
+  test("normaliza sufijos contradictorios y deja estable una hora ya formateada", async () => {
+    const { fetchImpl, sender: s } = sender();
+    await s.sendText("51900000001", "14:00p.m., 14:30 o 2:30 p. m. | 00:00 AM y 12:00 am | 2026-11-16T14:00:00-05:00");
+    expect(sentBody(fetchImpl).text.body).toBe("2:00 p. m., 2:30 p. m. o 2:30 p. m. | 12:00 a. m. y 12:00 a. m. | 2026-11-16T14:00:00-05:00");
+  });
+
+  test("normaliza la hora en los parámetros del recordatorio", async () => {
+    const { fetchImpl, sender: s } = sender();
+    await s.sendTemplate("51900000001", "recordatorio_cita", ["Pedro", "14:30", "14:15p.m."]);
+    expect(sentBody(fetchImpl).template.components[0].parameters.map((p: { text: string }) => p.text))
+      .toEqual(["Pedro", "2:30 p. m.", "2:15 p. m."]);
+  });
+
   test("plantilla: en el idioma con que se registró en Meta, con sus parámetros en orden", async () => {
     const { fetchImpl, sender: s } = sender();
     await s.sendTemplate("51900000001", "cita_vencida", ["Pedro", "lun 16 nov, 10:00"]);
