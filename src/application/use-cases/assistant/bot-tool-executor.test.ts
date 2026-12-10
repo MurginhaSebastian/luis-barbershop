@@ -301,6 +301,37 @@ describe("lo que manda el modelo no es de fiar", () => {
   });
 });
 
+describe("aviso de que no podrá asistir hoy", () => {
+  test("cancela solo su cita de hoy y conserva su reserva de mañana y la de otro número", async () => {
+    w.book(id(31), ME, lima("11:00"));
+    w.book(id(32), ME, lima("11:00", "2026-11-13"));
+    w.book(id(33), OTHER, lima("12:00"));
+    const context = { ...me(), todayOnly: true };
+    expect(await call("cancelar_cita", { appointmentId: id(33) }, context)).toMatchObject({ ok: false });
+    expect(await call("cancelar_cita", {}, context)).toMatchObject({ ok: true, data: { appointmentId: id(31) } });
+    expect(await call("cancelar_cita", {}, context)).toMatchObject({ ok: false });
+    expect(statusOf(id(31))).toBe(AppointmentStatus.CANCELLED);
+    expect(statusOf(id(32))).toBe(AppointmentStatus.PENDING);
+    expect(statusOf(id(33))).toBe(AppointmentStatus.PENDING);
+  });
+
+  test("si tiene dos citas hoy, no cancela sin aclarar cuál", async () => {
+    w.book(id(31), ME, lima("11:00"));
+    w.book(id(32), ME, lima("12:00"));
+    expect(await call("cancelar_cita", {}, { ...me(), todayOnly: true })).toMatchObject({
+      error: "MULTIPLE_APPOINTMENTS_FOUND", message: expect.stringContaining("11:00 a. m. o 12:00 p. m."),
+    });
+    expect([statusOf(id(31)), statusOf(id(32))]).toEqual([AppointmentStatus.PENDING, AppointmentStatus.PENDING]);
+  });
+
+  test("una cita confirmada a menos de 35 minutos sigue vigente", async () => {
+    w.book(id(31), ME, lima("11:00"), AppointmentStatus.CONFIRMED);
+    at("10:30");
+    expect(await call("cancelar_cita", {}, { ...me(), todayOnly: true })).toMatchObject({ error: "CANCELLATION_TOO_LATE" });
+    expect(statusOf(id(31))).toBe(AppointmentStatus.CONFIRMED);
+  });
+});
+
 describe("reservar_cita", () => {
   const reserve = (startTime: string, extra: Record<string, unknown> = {}) =>
     call("reservar_cita", { customerName: "Pedro", serviceIds: [CORTE], barberId: LUIS, startTime, ...extra });

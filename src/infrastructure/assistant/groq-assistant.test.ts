@@ -633,6 +633,29 @@ describe("traspaso a Luis en un chat compartido", () => {
   });
 });
 
+describe("ausencia de hoy", () => {
+  test("el aviso inequívoco cancela sin esperar al modelo", async () => {
+    const t = makeAssistant([]);
+    await t.assistant.handleMessage(message("Hola Luis, ya no podré asistir hoy"));
+    expect(t.fetchImpl).not.toHaveBeenCalled();
+    expect(t.executeTool).toHaveBeenCalledExactlyOnceWith({ name: "cancelar_cita", arguments: {} }, { verifiedPhone: ME, now: NOW, todayOnly: true });
+    expect(t.sendText).toHaveBeenCalledWith(ME, expect.stringContaining("quedó cancelada"));
+  });
+
+  test("si quiere mover la cita de hoy, prepara el cambio sin cancelar", async () => {
+    const t = makeAssistant([groq({ tool_calls: [call("edit", "modificar_cita", { date: "2026-11-17" })] })]);
+    t.executeTool.mockResolvedValueOnce({ ok: false, error: "DOMAIN_ERROR", message: "Ese día no hay espacio." });
+    await t.assistant.handleMessage(message("Hoy no puedo ir, ¿puedes mover mi cita para mañana?"));
+    expect(t.executeTool).toHaveBeenCalledExactlyOnceWith({ name: "modificar_cita", arguments: { date: "2026-11-17" } }, expect.objectContaining({ todayOnly: true, verifiedPhone: ME }));
+  });
+
+  test.each(["Si no puedo ir hoy, ¿qué hago?", "No puedo ir hoy si se alarga la reunión", "Mi amigo no puede ir hoy"])("no cancela ante un aviso hipotético o ajeno: %s", async (text) => {
+    const t = makeAssistant([groq({ tool_calls: [call("cancel", "cancelar_cita")] })]);
+    await t.assistant.handleMessage(message(text));
+    expect(t.executeTool).not.toHaveBeenCalled();
+  });
+});
+
 describe("multimedia", () => {
   test("respuesta fija, sin llamar a Groq ni guardar historial", async () => {
     const t = makeAssistant([]);

@@ -34,6 +34,8 @@ export interface ToolContext {
   prepareBooking?: boolean;
   allowConsultation?: boolean;
   prepareCancellation?: boolean;
+  /** Alcance de la baja cuando el cliente avisa expresamente que hoy no puede asistir. */
+  todayOnly?: boolean;
 }
 
 export type ToolError =
@@ -153,7 +155,8 @@ export class BotToolExecutor {
   }
 
   private async prepareEdit(args: Args<"modificar_cita">, context: ToolContext): Promise<ToolResult> {
-    const found = await this.target(context, args.appointmentId, [ACTIVE], fail("APPOINTMENT_NOT_FOUND", "No encontré una cita activa para este número."));
+    const found = context.todayOnly ? await this.todayTarget(args.appointmentId, context, "edit")
+      : await this.target(context, args.appointmentId, [ACTIVE], fail("APPOINTMENT_NOT_FOUND", "No encontré una cita activa para este número."));
     if ("result" in found) return found.result;
     const original = found.appointment;
     if (original.slot.start <= context.now || original.status === AppointmentStatus.AT_RISK) {
@@ -283,7 +286,9 @@ export class BotToolExecutor {
   }
 
   private async cancel(args: Args<"cancelar_cita">, context: ToolContext, snapshot?: Appointment): Promise<ToolResult> {
-    const target = snapshot ? { appointment: snapshot } : await this.target(context, args.appointmentId, [ACTIVE], fail("NO_ACTIVE_APPOINTMENTS", "Este número no tiene citas activas."));
+    const target = snapshot ? { appointment: snapshot } : context.todayOnly
+      ? await this.todayTarget(args.appointmentId, context, "cancel")
+      : await this.target(context, args.appointmentId, [ACTIVE], fail("NO_ACTIVE_APPOINTMENTS", "Este número no tiene citas activas."));
     if ("result" in target) return target.result;
     if (context.prepareCancellation) {
       const original = target.appointment;
@@ -304,6 +309,17 @@ export class BotToolExecutor {
       );
     }
     return fail("APPOINTMENT_NOT_ACTIVE", "Esa cita ya no está activa.");
+  }
+
+  private async todayTarget(appointmentId: string | undefined, context: ToolContext, action: "cancel" | "edit"): Promise<{ appointment: Appointment } | { result: ToolResult }> {
+    const date = shopDateOf(context.now);
+    const candidates = (await this.activeAppointments(context)).filter((appointment) =>
+      appointment.slot.start > context.now && shopDateOf(appointment.slot.start) === date && (!appointmentId || appointment.id === appointmentId));
+    if (candidates.length === 1) return { appointment: candidates[0] };
+    if (candidates.length === 0) return { result: fail("NO_ACTIVE_APPOINTMENTS", "No encontré una cita pendiente de atender hoy en este número.") };
+    const views = await this.views(candidates);
+    const times = views.map((appointment) => whatsappHours(shopTime(new Date(appointment.startTime)))).join(" o ");
+    return { result: fail("MULTIPLE_APPOINTMENTS_FOUND", `Tienes varias citas para hoy. ¿Cuál quieres ${action === "edit" ? "mover" : "cancelar"}, la de ${times}?`, { appointments: views }) };
   }
 
   /**

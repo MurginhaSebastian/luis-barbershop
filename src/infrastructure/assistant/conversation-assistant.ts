@@ -46,9 +46,15 @@ const WEEKDAYS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes
 const BOOK_CUT = /\b(?:reserv\w*|agend\w*|separ\w*|dame (?:una )?hora|quiero (?:una )?cita)\b/i;
 
 const MUTATING = new Set(["reservar_cita", "confirmar_asistencia", "cancelar_cita"]);
-const EDIT_INTENT = /\b(?:cambi(?:a|alo|ar|ame|o|arlo)|modific\w*|reprogram\w*|misma hora|quise decir|no (?:es|era) (?:para |a )?las?|era (?:a |para )?las?)\b/i;
+const EDIT_INTENT = /\b(?:cambi(?:a|alo|ar|ame|o|arlo)|modific\w*|reprogram\w*|mover|muev\w*|misma hora|quise decir|no (?:es|era) (?:para |a )?las?|era (?:a |para )?las?)\b/i;
 const CANCEL_INTENT = /^(?:(?:hola|mejor|por favor|si|quiero|puedes|podrias)\b[\s,]*)*(?:cancel(?:a|ar|ame|arla|ala|o)|anul(?:a|ar|ame|ala|o))\b/i;
 const normalizeText = (text: string) => text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").trim();
+const TODAY_ABSENCE = /^(?:(?:hola|luis|lucho|disculpas?|perdon|hoy)[\s,.!]+)*(?:ya )?no (?:voy a poder|podre|puedo|voy a) (?:ir|asistir|llegar|venir)\b/u;
+const OTHER_DAY_OR_CONDITION = /\b(?:manana|otro dia|otra (?:fecha|hora)|si|quizas|tal vez|podria)\b|[?¿]/u;
+
+function cannotAttendToday(text: string): boolean {
+  return TODAY_ABSENCE.test(text) && /\bhoy\b/u.test(text) && !EDIT_INTENT.test(text) && !OTHER_DAY_OR_CONDITION.test(text);
+}
 
 export interface ConversationAssistantDeps {
   startModelTurn: () => ModelProvider;
@@ -161,6 +167,7 @@ export function systemPrompt(
     `Si acepta cualquier profesional u hora, conserva las preferencias que sí indicó y usa ${FIRST_AVAILABLE_BARBER} cuando no eligió uno, respetando la visibilidad del dueño. Consulta con limit 2. Ofrece 2 horas concretas que devolvió la agenda, o la única si solo hay una. Pídele elegir entre esas opciones y confirma antes de reservar.`,
     "Aprovecha el BORRADOR VIGENTE y los datos del chat. Pregunta solo lo que falte y aclara una hora ambigua. No pidas el celular. Para preparar una cita, usa reservar_cita con la hora devuelta por la agenda y espera la confirmación del cliente. El servidor confirma la propuesta pendiente. Si quedó pendiente, no digas que está confirmada. Usa confirmar_asistencia si pide confirmar que asistirá a una cita existente.",
     "Para localizar, cambiar o cancelar una cita, usa listar_catalogo_y_mis_citas. Si hay varias, pregunta cuál. Usa modificar_cita para cambios y cancelar_cita solo ante una solicitud explícita. No canceles para editar ni anuncies un cambio antes de que el servidor lo confirme.",
+    "Si dice que hoy no podrá asistir, gestiona su cita de hoy enseguida. Un aviso inequívoco sin solicitud de cambio permite al servidor cancelar la única cita aplicable. Si quiere moverla, prepara la reprogramación y conserva la cita hasta que confirme. Si hay varias citas de hoy, pregunta cuál.",
     "Si pide un corte fuera del catálogo o no lo encuentra, llama invitar_a_barberia para invitarlo a pasar por el local con una foto. Si luego pide reservar y está habilitada la opción interna CORTE, úsala sin mencionar su duración ni precio.",
     `Si el mensaje está fuera de alcance y no es un saludo ni una respuesta al hilo de una reserva, llama solo a derivar_a_luis. Ejemplos: proveedores, búsqueda de empleo, reclamos, reembolsos, recados personales, descuentos especiales, servicios a domicilio, dudas técnicas complejas o conversaciones ajenas al negocio. No inventes datos ni prometas soluciones o plazos. La herramienta activa una pausa temporal del chat y el sistema responde únicamente: ${HANDOFF_REPLY}`,
     `Si solicita hablar con Luis o con una persona, usa derivar_a_luis. Si no hay herramienta disponible, ${luis}. Si pide una cita con Luis o lo saluda por su nombre, sigue el hilo de la reserva.`,
@@ -435,6 +442,18 @@ export class ConversationAssistant implements AiAssistantPort {
       const hours = await this.openingHoursReply(plain, now);
       return history.length === 0 ? `${INTRO} ${hours}` : hours;
     }
+    if (cannotAttendToday(plain)) {
+      await this.deps.memory?.clearPending(phone);
+      if (await this.deps.pause.active(phone)) return "";
+      const result = await this.deps.tools.executeTool({ name: "cancelar_cita", arguments: {} }, { verifiedPhone: phone, now, todayOnly: true });
+      if (result.ok) {
+        const mutation = { tool: "cancelar_cita", data: result.data };
+        done.push(mutation);
+        return afterMutation(mutation);
+      }
+      if (result.error === "CANCELLATION_TOO_LATE") return { text: "Tu cita sigue vigente porque falta poco para que empiece. " + HANDOFF_REPLY, handoff: true };
+      return result.message;
+    }
     if (EDIT_INTENT.test(plain) || CANCEL_INTENT.test(plain) || /^(?:no|olvidalo|ya no|otra cita|nueva cita)[.! ]*$/.test(plain)) {
       await this.deps.memory?.clearPending(phone);
     }
@@ -443,6 +462,9 @@ export class ConversationAssistant implements AiAssistantPort {
     const aliases = new IdAliases();
     const previous = history.at(-1);
     const previousUser = history.findLast((turn) => turn.role === "user");
+    const choosingTodayCancellation = previous?.role === "assistant" && previous.content.includes("varias citas para hoy") &&
+      !!previousUser && cannotAttendToday(normalizeText(previousUser.content));
+    const editingToday = TODAY_ABSENCE.test(plain) && /\bhoy\b/u.test(plain) && EDIT_INTENT.test(plain);
     const editing = EDIT_INTENT.test(normalizeText(text)) || (previous?.role === "assistant" && (
       readProposalTurn(previous.content).proposal?.kind === "edit" ||
       (!!previousUser && EDIT_INTENT.test(normalizeText(previousUser.content)) && /[¿?]/.test(previous.content))
@@ -515,14 +537,15 @@ export class ConversationAssistant implements AiAssistantPort {
       const handoff = calls.find((call) => call.function.name === "derivar_a_luis");
       for (const call of handoff ? [handoff] : calls) {
         if (await this.deps.pause.active(phone)) return "";
-        if (call.function.name === "cancelar_cita" && (editing || !(CANCEL_INTENT.test(normalizeText(text)) || (previous?.content.includes("varias citas") && !!previousUser && CANCEL_INTENT.test(normalizeText(previousUser.content)))))) {
+        if (call.function.name === "cancelar_cita" && (editing || !(choosingTodayCancellation || CANCEL_INTENT.test(plain) || (previous?.content.includes("varias citas") && !!previousUser && CANCEL_INTENT.test(normalizeText(previousUser.content)))))) {
           return "Tu cita sigue vigente. ¿Qué te gustaría cambiar?";
         }
         if (call.function.name === "reservar_cita" && editing) {
           return "Tu cita sigue vigente. ¿Qué barbero, día u hora quieres cambiar?";
         }
         const key = `${call.function.name}\0${call.function.arguments?.trim() ?? ""}`;
-        const result = seen.get(key) ?? (await this.runTool(call.function.name, call.function.arguments, phone, now, aliases, allowConsultation));
+        const todayOnly = call.function.name === "modificar_cita" ? editingToday : call.function.name === "cancelar_cita" && choosingTodayCancellation;
+        const result = seen.get(key) ?? (await this.runTool(call.function.name, call.function.arguments, phone, now, aliases, allowConsultation, todayOnly));
         if (!seen.has(key)) {
           seen.set(key, result);
           if (!result.ok && result.error === "HUMAN_HANDOFF") return { text: result.message, handoff: true };
@@ -579,7 +602,7 @@ export class ConversationAssistant implements AiAssistantPort {
     return { line: `CATÁLOGO. Servicios: ${s || "ninguno"}. Barberos: ${b || "ninguno"}.`, owner: barbers.find((x) => x.isOwner)?.name, services, barbers };
   }
 
-  private async runTool(name: string, rawArgs: string | null | undefined, phone: string, now: Date, aliases: IdAliases, allowConsultation: boolean): Promise<ToolResult> {
+  private async runTool(name: string, rawArgs: string | null | undefined, phone: string, now: Date, aliases: IdAliases, allowConsultation: boolean, todayOnly: boolean): Promise<ToolResult> {
     let args: unknown;
     try {
       // La herramienta sin parámetros suele llegar con "".
@@ -588,7 +611,7 @@ export class ConversationAssistant implements AiAssistantPort {
       return { ok: false, error: "INVALID_ARGUMENTS", message: "Los argumentos no son JSON válido." };
     }
     const decoded = aliases.decode(args);
-    const result = await this.deps.tools.executeTool({ name, arguments: decoded }, { verifiedPhone: phone, now, ...(allowConsultation && { allowConsultation }), ...(name === "reservar_cita" && { prepareBooking: true }), ...(name === "cancelar_cita" && { prepareCancellation: true }) });
+    const result = await this.deps.tools.executeTool({ name, arguments: decoded }, { verifiedPhone: phone, now, ...(allowConsultation && { allowConsultation }), ...(name === "reservar_cita" && { prepareBooking: true }), ...(name === "cancelar_cita" && { prepareCancellation: true }), ...(todayOnly && { todayOnly }) });
     if (result.ok && name === "consultar_huecos_dinamicos" && this.deps.memory) {
       const { data } = BOT_TOOLS.consultar_huecos_dinamicos.schema.safeParse(decoded);
       if (data) await this.deps.memory.mergeDraft(phone, {
