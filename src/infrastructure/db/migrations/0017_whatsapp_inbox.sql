@@ -1,0 +1,2 @@
+ALTER TABLE "processed_messages" ADD COLUMN "pending_message" jsonb;--> statement-breakpoint
+CREATE INDEX "processed_messages_pending_idx" ON "processed_messages" USING btree ("processed_at") WHERE "processed_messages"."pending_message" IS NOT NULL;

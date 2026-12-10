@@ -120,6 +120,13 @@
       "when": 1796791623672,
       "tag": "0016_conversation_state",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796946265680,
+      "tag": "0017_whatsapp_inbox",
+      "breakpoints": true
     }
   ]
 }

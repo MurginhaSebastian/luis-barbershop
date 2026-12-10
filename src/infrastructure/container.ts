@@ -1,5 +1,5 @@
 import { DrizzleConversationStateRepository } from "./db/repositories/conversation-state-repository";
-import { MessageBatcher } from "@/application/use-cases/assistant/message-batcher";
+import { joinMessages, MessageBatcher } from "@/application/use-cases/assistant/message-batcher";
 import { BotToolExecutor } from "@/application/use-cases/assistant/bot-tool-executor";
 import { HandleIncomingMessageUseCase } from "@/application/use-cases/assistant/handle-incoming-message";
 import { ChangeAppointmentStatusUseCase } from "@/application/use-cases/agenda/change-appointment-status";
@@ -17,7 +17,7 @@ import { ConfirmationCycleUseCase } from "@/application/use-cases/booking/confir
 import { GetChatsUseCase } from "@/application/use-cases/chats/get-chats";
 import { GetCatalogUseCase } from "@/application/use-cases/catalog/get-catalog";
 import { aiAssistantEnabled, selectAssistant } from "./assistant/select-assistant";
-import { getDb } from "./db/client";
+import { getDb, getWhatsAppQueueDb } from "./db/client";
 import { DrizzleAppointmentRepository } from "./db/repositories/appointment-repository";
 import { DrizzleBarberRepository, DrizzleProductRepository, DrizzleServiceRepository } from "./db/repositories/catalog-repositories";
 import { DrizzleCustomerRepository } from "./db/repositories/customer-repository";
@@ -31,7 +31,7 @@ import { readVapidKeys, WebPushSender } from "./push/web-push-sender";
 import { DrizzleAssistantPauseRepository } from "./db/repositories/assistant-pause-repository";
 import { DrizzleConfirmationRepository } from "./db/repositories/confirmation-repository";
 import { DrizzleConversationRepository } from "./db/repositories/conversation-repository";
-import { DrizzleProcessedMessageRepository } from "./db/repositories/processed-message-repository";
+import { DrizzleProcessedMessageRepository, type QueuedMessage } from "./db/repositories/processed-message-repository";
 import { readWhatsAppConfig, WhatsAppCloudSender } from "./whatsapp/whatsapp-cloud";
 import type { IMessagingService } from "@/application/ports/messaging";
 import { withDevReplies } from "./whatsapp/dev-replies";
@@ -146,19 +146,27 @@ export function getAssistantWhatsApp(): string | null {
   return getWhatsAppConfig()?.displayNumber ?? null;
 }
 
-let batcher: MessageBatcher | null | undefined;
+let batcher: MessageBatcher | undefined;
 
-/**
- * Agrupa los textos seguidos de un celular (WHATSAPP_DEBOUNCE_MS, 3500 por defecto; 0 lo apaga). Solo con algún proveedor de IA
- * activa: el asistente básico responde a códigos, que no se agrupan. Memoizado: el búfer vive en el proceso.
- */
-export function getMessageBatcher(): MessageBatcher | null {
-  if (batcher !== undefined) return batcher;
-  const raw = process.env.WHATSAPP_DEBOUNCE_MS?.trim();
-  const delayMs = raw ? Number(raw) : 3500;
-  batcher =
-    aiAssistantEnabled(process.env) && delayMs > 0
-      ? new MessageBatcher({ delayMs, flush: (message, claimedIds) => getUseCases().incomingMessages.handleClaimed(message, claimedIds) })
-      : null;
-  return batcher;
+export function getWhatsAppInbox() {
+  const inbox = new DrizzleProcessedMessageRepository(getDb());
+  const worker = new DrizzleProcessedMessageRepository(getWhatsAppQueueDb());
+  const queue = (batcher ??= new MessageBatcher({
+    flush: async ({ from }, ids) => {
+      const { incomingMessages, managePush } = getUseCases();
+      const outcome = await worker.runQueued(from, ids, (messages) => incomingMessages.handleQueued(joinMessages(messages)));
+      if (outcome?.kind === "confirmed" || outcome?.kind === "cancelled") {
+        const { kind, appointment } = outcome;
+        await (kind === "confirmed" ? managePush.notifyConfirmed(appointment) : managePush.notifyCancelled(appointment))
+          .catch((error) => console.error(`aviso al barbero (${kind})`, error));
+      }
+    },
+  }));
+  const schedule = (messages: readonly QueuedMessage[]) => Promise.all(messages.map(({ message, batchable }) =>
+    queue.add(message, !batchable).catch((error) => console.error(`mensaje pendiente de WhatsApp (…${message.from.slice(-3)})`, error))));
+  return {
+    enqueue: (messages: readonly QueuedMessage[]) => inbox.enqueue(messages),
+    schedule,
+    recover: async () => schedule(await inbox.queued()),
+  };
 }

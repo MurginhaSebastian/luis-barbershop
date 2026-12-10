@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { bigserial, boolean, check, index, integer, jsonb, pgEnum, pgTable, primaryKey, smallint, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 import type { BookingDraft, PendingAction } from "@/infrastructure/assistant/conversation-memory";
+import type { IncomingMessage } from "@/application/ports/assistant";
 import type { ServiceArea } from "@/core/entities/catalog";
 
 const instant = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
@@ -214,11 +215,12 @@ export const conversationState = pgTable("conversation_state", {
   pendingActionExpiresAt: instant("pending_action_expires_at"),
 });
 
-/** Mensajes de WhatsApp ya atendidos, para no repetir la respuesta cuando Meta reintenta el aviso. */
+/** Ids atendidos y mensajes aceptados que todavía esperan procesamiento. */
 export const processedMessages = pgTable("processed_messages", {
   messageId: text("message_id").primaryKey(),
   processedAt: instant("processed_at").notNull().defaultNow(),
-});
+  pendingMessage: jsonb("pending_message").$type<{ message: IncomingMessage; batchable: boolean }>(),
+}, (t) => [index("processed_messages_pending_idx").on(t.processedAt).where(sql`${t.pendingMessage} IS NOT NULL`)]);
 
 /** Chats donde el asistente se calla porque Luis atiende: hasta cuándo y por qué ('luis' escribió, 'handoff' lo pidió el cliente). */
 export const assistantPauses = pgTable(

@@ -18,10 +18,15 @@ export class HandleIncomingMessageUseCase {
     return this.handleClaimed(message);
   }
 
+  /** La bandeja persistente conserva el mensaje hasta que termina, incluso si falla el asistente. */
+  handleQueued(message: IncomingMessage): Promise<MessageOutcome> {
+    return this.deps.assistant.handleMessage(message);
+  }
+
   /** Atiende un mensaje que ya se reclamó con `claim` (el agrupador lo hace tras responderle 200 a Meta). */
   async handleClaimed(message: IncomingMessage, claimedIds: readonly string[] = [message.id]): Promise<MessageOutcome> {
     try {
-      return await this.deps.assistant.handleMessage(message);
+      return await this.handleQueued(message);
     } catch (error) {
       // Falló antes de terminar (base caída, WhatsApp sin responder): se libera para que el reintento de Meta lo
       // atienda. Confirmar y cancelar no cambian dos veces; una reserva repetida solo choca si es la misma hora,

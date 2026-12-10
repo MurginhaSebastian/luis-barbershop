@@ -6,12 +6,9 @@ const CONFIG = { token: "t", phoneNumberId: "PHONE1", appSecret: "secreto", veri
 
 const mocks = vi.hoisted(() => ({
   config: null as null | typeof CONFIG,
-  handleMessage: vi.fn(),
-  notifyConfirmed: vi.fn(),
-  notifyCancelled: vi.fn(),
   afterResponse: [] as (() => unknown)[],
-  claim: vi.fn(),
-  batcher: null as null | { add: ReturnType<typeof vi.fn> },
+  enqueue: vi.fn(),
+  schedule: vi.fn(),
   luisAttends: vi.fn(),
   apiIds: new Set<string>(),
 }));
@@ -21,12 +18,10 @@ vi.mock("@/infrastructure/whatsapp/whatsapp-cloud", async (original) => ({
 }));
 vi.mock("@/infrastructure/container", () => ({
   getWhatsAppConfig: () => mocks.config,
-  getMessageBatcher: () => mocks.batcher,
+  getWhatsAppInbox: () => ({ enqueue: mocks.enqueue, schedule: mocks.schedule }),
   getUseCases: () => ({
     wasSentByApi: async (id: string) => id === "wamid.durable",
-    incomingMessages: { execute: mocks.handleMessage, claim: mocks.claim },
     assistantPause: { luisAttends: mocks.luisAttends },
-    managePush: { notifyConfirmed: mocks.notifyConfirmed, notifyCancelled: mocks.notifyCancelled },
   }),
 }));
 vi.mock("next/server", () => ({ after: (task: () => unknown) => mocks.afterResponse.push(task) }));
@@ -65,11 +60,12 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.config = CONFIG;
   mocks.afterResponse.length = 0;
-  mocks.batcher = null;
   mocks.apiIds.clear();
-  mocks.claim.mockResolvedValue(true);
-  mocks.handleMessage.mockResolvedValue({ kind: "no-code" });
+  mocks.enqueue.mockReset().mockImplementation(async (messages) => messages);
+  mocks.schedule.mockResolvedValue(undefined);
 });
+
+const accepted = (message: object, batchable = false) => [{ batchable, message: expect.objectContaining(message) }];
 
 describe("verificación de Meta (GET)", () => {
   const verify = (token: string) =>
@@ -89,36 +85,23 @@ describe("verificación de Meta (GET)", () => {
 });
 
 describe("agrupador de textos", () => {
-  beforeEach(() => {
-    mocks.batcher = { add: vi.fn().mockResolvedValue(undefined) };
-  });
-
-  test("un texto se reclama, responde 200 sin atenderlo y se agrupa después", async () => {
+  test("un texto queda guardado antes del 200 y se agrupa después", async () => {
     const response = await post(textMessage("quiero un fade"));
     expect(response.status).toBe(200);
-    expect(mocks.claim).toHaveBeenCalledWith("wamid.1");
-    expect(mocks.handleMessage).not.toHaveBeenCalled();
-    expect(mocks.batcher!.add).not.toHaveBeenCalled();
+    const payload = accepted({ id: "wamid.1", from: "51900000001", text: "quiero un fade" }, true);
+    expect(mocks.enqueue).toHaveBeenCalledWith(payload);
+    expect(mocks.schedule).not.toHaveBeenCalled();
     await mocks.afterResponse[0]();
-    expect(mocks.batcher!.add).toHaveBeenCalledWith({ id: "wamid.1", from: "51900000001", text: "quiero un fade" });
+    expect(mocks.schedule).toHaveBeenCalledWith(payload);
   });
 
   test("un repetido de Meta (ya reclamado) no se agrupa", async () => {
-    mocks.claim.mockResolvedValue(false);
+    mocks.enqueue.mockResolvedValue([]);
     expect((await post(textMessage("quiero un fade"))).status).toBe(200);
     expect(mocks.afterResponse).toHaveLength(0);
   });
 
-  test("un lote que falla se registra, no rompe el aviso", async () => {
-    const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    mocks.batcher!.add.mockRejectedValue(new Error("caído"));
-    await post(textMessage("quiero un fade"));
-    await mocks.afterResponse[0]();
-    expect(log).toHaveBeenCalled();
-    log.mockRestore();
-  });
-
-  test("un código, un botón o una foto se atienden al momento", async () => {
+  test("un código, un botón o una foto quedan en cola sin debounce", async () => {
     await post(textMessage("Confirmo mi cita KRT482"));
     const button = textMessage("x");
     const m = button.entry[0].changes[0].value.messages[0] as Record<string, unknown>;
@@ -129,9 +112,10 @@ describe("agrupador de textos", () => {
     const image = textMessage("x");
     image.entry[0].changes[0].value.messages[0].type = "image";
     await post(image);
-    expect(mocks.handleMessage).toHaveBeenCalledTimes(3);
-    expect(mocks.claim).not.toHaveBeenCalled();
-    expect(mocks.afterResponse).toHaveLength(0);
+    expect(mocks.enqueue).toHaveBeenNthCalledWith(1, accepted({ text: "Confirmo mi cita KRT482" }));
+    expect(mocks.enqueue).toHaveBeenNthCalledWith(2, accepted({ text: "quiero un fade" }));
+    expect(mocks.enqueue).toHaveBeenNthCalledWith(3, accepted({ media: true }));
+    expect(mocks.schedule).not.toHaveBeenCalled();
   });
 });
 
@@ -160,7 +144,7 @@ describe("ecos de Luis (smb_message_echoes)", () => {
   test("un eco de Luis con destinatario pausa ese chat", async () => {
     expect((await post(echo())).status).toBe(200);
     expect(mocks.luisAttends).toHaveBeenCalledWith("51900000001", expect.any(String));
-    expect(mocks.handleMessage).not.toHaveBeenCalled();
+    expect(mocks.enqueue).not.toHaveBeenCalled();
   });
 
   test("se ignoran el eco de nuestra API, el que no trae destinatario y el de otro phone_number_id", async () => {
@@ -177,14 +161,14 @@ describe("avisos de Meta (POST)", () => {
   test("un mensaje de texto firmado llega al caso de uso con su número y su texto", async () => {
     const response = await post(textMessage("Confirmo mi cita KRT482"));
     expect(response.status).toBe(200);
-    expect(mocks.handleMessage).toHaveBeenCalledWith({ id: "wamid.1", from: "51900000001", text: "Confirmo mi cita KRT482" });
+    expect(mocks.enqueue).toHaveBeenCalledWith(accepted({ id: "wamid.1", from: "51900000001", text: "Confirmo mi cita KRT482" }));
   });
 
   test("sin firma válida no se atiende nada", async () => {
     expect((await post(textMessage("Confirmo mi cita KRT482"), { secret: "otro" })).status).toBe(401);
     const unsigned = await POST(new Request(URL_BASE, { method: "POST", body: JSON.stringify(textMessage("hola")) }));
     expect(unsigned.status).toBe(401);
-    expect(mocks.handleMessage).not.toHaveBeenCalled();
+    expect(mocks.enqueue).not.toHaveBeenCalled();
   });
 
   test("sin WhatsApp configurado el webhook no existe", async () => {
@@ -200,14 +184,14 @@ describe("avisos de Meta (POST)", () => {
     const status = { object: "whatsapp_business_account", entry: [{ changes: [{ field: "messages", value: { statuses: [{ id: "wamid.9", status: "read" }] } }] }] };
     expect((await post(status)).status).toBe(200);
     expect((await post({ object: "page", entry: [] })).status).toBe(200);
-    expect(mocks.handleMessage).not.toHaveBeenCalled();
+    expect(mocks.enqueue).not.toHaveBeenCalled();
   });
 
   test("una foto llega como multimedia, sin texto", async () => {
     const image = textMessage("x");
     image.entry[0].changes[0].value.messages[0].type = "image";
     await post(image);
-    expect(mocks.handleMessage).toHaveBeenCalledWith({ id: "wamid.1", from: "51900000001", text: "", media: true });
+    expect(mocks.enqueue).toHaveBeenCalledWith(accepted({ id: "wamid.1", from: "51900000001", text: "", media: true }));
   });
 
   test("mensajes de otro número del negocio, reacciones o sin remitente se ignoran", async () => {
@@ -218,17 +202,7 @@ describe("avisos de Meta (POST)", () => {
     const noSender = textMessage("Confirmo mi cita KRT482");
     delete (noSender.entry[0].changes[0].value.messages[0] as { from?: string }).from;
     await post(noSender);
-    expect(mocks.handleMessage).not.toHaveBeenCalled();
-  });
-
-  test("al confirmar, avisa al barbero después de responder", async () => {
-    const appointment = { id: "a1" };
-    mocks.handleMessage.mockResolvedValue({ kind: "confirmed", appointment });
-    mocks.notifyConfirmed.mockResolvedValue({ sent: 1, removed: 0, failed: 0 });
-    await post(textMessage("Confirmo mi cita KRT482"));
-    expect(mocks.notifyConfirmed).not.toHaveBeenCalled();
-    await mocks.afterResponse[0]();
-    expect(mocks.notifyConfirmed).toHaveBeenCalledWith(appointment);
+    expect(mocks.enqueue).not.toHaveBeenCalled();
   });
 
   test("tocar un botón del aviso de -35 min llega como el texto del botón", async () => {
@@ -238,7 +212,7 @@ describe("avisos de Meta (POST)", () => {
     delete m.text;
     m.button = { payload: "Cancelar KRT482", text: "No podré ir" };
     await post(reply);
-    expect(mocks.handleMessage).toHaveBeenCalledWith(expect.objectContaining({ text: "Cancelar KRT482" }));
+    expect(mocks.enqueue).toHaveBeenCalledWith(accepted({ text: "Cancelar KRT482" }));
   });
 
   test.each([
@@ -252,22 +226,12 @@ describe("avisos de Meta (POST)", () => {
     m.interactive = interactive;
     await post(reply);
     const id = (interactive as { button_reply?: { id: string }; list_reply?: { id: string } });
-    expect(mocks.handleMessage).toHaveBeenCalledWith(expect.objectContaining({ text: (id.button_reply ?? id.list_reply)!.id }));
+    expect(mocks.enqueue).toHaveBeenCalledWith(accepted({ text: (id.button_reply ?? id.list_reply)!.id }));
   });
 
-  test("al cancelar, también avisa al barbero: la hora quedó libre", async () => {
-    const appointment = { id: "a1" };
-    mocks.handleMessage.mockResolvedValue({ kind: "cancelled", appointment });
-    mocks.notifyCancelled.mockResolvedValue({ sent: 1, removed: 0, failed: 0 });
-    await post(textMessage("Cancelar KRT482"));
-    await mocks.afterResponse[0]();
-    expect(mocks.notifyCancelled).toHaveBeenCalledWith(appointment);
-    expect(mocks.notifyConfirmed).not.toHaveBeenCalled();
-  });
-
-  test("si algo falla responde 500 para que Meta reintente", async () => {
+  test("si el guardado falla responde 500 para que Meta reintente", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    mocks.handleMessage.mockRejectedValue(new Error("base caída"));
+    mocks.enqueue.mockRejectedValue(new Error("base caída"));
     expect((await post(textMessage("Confirmo mi cita KRT482"))).status).toBe(500);
     expect(log).toHaveBeenCalled();
     log.mockRestore();

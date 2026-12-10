@@ -361,12 +361,11 @@ si `npm run lint` se queja de un import entre capas, se corrige el diseño, no l
   un "ok" es un sí y va al modelo. Pedir hablar con una persona o un reclamo ("hablar con Luis", "queja"; "dueño" solo
   con un verbo de contacto) responde `humanHandoffText` con el WhatsApp de Luis, el mismo texto que el prompt
   (regla 6) ordena dar. Se guardan en el historial (Luis las ve en Chats) y cuentan para el límite de 20/40.
-- Agrupador de mensajes (`MessageBatcher`, `use-cases/assistant/message-batcher.ts`; `getMessageBatcher()` en el
-  contenedor): con la IA activa, los textos escritos (no códigos, botones ni multimedia) de un celular se juntan
-  `WHATSAPP_DEBOUNCE_MS` (3500; 0 lo apaga), con tope de 5 mensajes o 10 s desde el primero, y se atienden como un
-  solo mensaje (cada texto recortado a 250, y si no cabe se conserva el final). El webhook reclama el mensaje
-  (`claim`) y responde 200 antes de atenderlo (`after()`): si el lote falla, Meta ya no reintenta y solo se
-  registra. El búfer vive en la memoria del proceso (varias instancias lo partirían).
+- Agrupador de mensajes (`MessageBatcher` y `getWhatsAppInbox()`): el webhook guarda en `processed_messages`
+  y responde 200. Cada texto del mismo celular reinicia una espera de 4 s con un tope de 10 s desde el primero.
+  Se conservan los primeros 800 caracteres del lote, unidos por saltos de línea. Códigos, botones y multimedia
+  pasan por la misma cola sin debounce. PostgreSQL serializa el procesamiento por celular también durante un
+  despliegue y el cron protegido recupera los mensajes que quedaron pendientes.
 - Cascada de modelos: `AI_MODEL` (120b) → ante 429 o 5xx, un reintento con `AI_FALLBACK_MODEL` (por defecto `openai/gpt-oss-20b`; el resto de ese mensaje sigue con él) → ante 429 agotado en ambos, responde `RATE_LIMIT_REPLY` ("En un momento te vuelvo a responder, o Luis lo hará en persona."), manda aviso push (`notifyRateLimit`) y reintenta ese mismo mensaje 1 vez solo tras esperar lo indicado por Groq (5–60 s), callándose si Luis ya atendió o si el cliente volvió a escribir. 401/403 y otros 4xx no reintentan.
 - Caché de prompts de Groq (prefijo idéntico, tokens cacheados no cuentan para el límite): `systemPrompt` solo lleva lo estable (reglas, catálogo, HORARIO); la hora y "PRÓXIMOS DÍAS" van en el bloque "CONTEXTO:" (`contextBlock`) al final del último mensaje del usuario, sin guardarse en el historial. Cada llamada registra `uso … entrada/cacheados/salida`. Medido antes de los alias y de cortar la llamada tras mutar: 2.3k-4.6k de entrada por llamada, `cached_tokens` 0 o 2048-2304 (no garantizado), ~20k por reserva sin caché y ~8k si acierta (`docs/qa-2026-11.md`); hoy hay menos (ids cortos, menos llamadas), sin remedir. El prompt base son unos 8 mil caracteres (~2k tokens); el tope real es 8000 TPM del 120b.
 - Frontera de `GroqAssistant`: `IdAliases` (`id-aliases.ts`) cambia los uuid por `s1/b1/a1` hacia el modelo y los deshace al ejecutar la herramienta (a los casos de uso llegan ids reales); los alias se quitan también del texto al cliente. `cleanModelText` (`clean-model-text.ts`) borra el relleno ("Oops", "? ? ?") y las coletillas de formato copiadas del prompt ("(una por línea)", "(ver slots)").

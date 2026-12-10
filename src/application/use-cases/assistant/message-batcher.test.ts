@@ -7,14 +7,14 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 function make(flush = vi.fn(async () => {})) {
-  return { flush, batcher: new MessageBatcher({ delayMs: 3500, flush }) };
+  return { flush, batcher: new MessageBatcher({ flush }) };
 }
 
 describe("MessageBatcher", () => {
   it("3 mensajes seguidos salen como un solo lote con el id del último", async () => {
     const { batcher, flush } = make();
     const done = [batcher.add(msg("1", "hola")), batcher.add(msg("2", "quiero fade")), batcher.add(msg("3", "mañana 5 pm"))];
-    await vi.advanceTimersByTimeAsync(3499);
+    await vi.advanceTimersByTimeAsync(3999);
     expect(flush).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
     expect(flush).toHaveBeenCalledTimes(1);
@@ -29,7 +29,7 @@ describe("MessageBatcher", () => {
     void batcher.add(msg("2", "b"));
     await vi.advanceTimersByTimeAsync(3000);
     expect(flush).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(500);
+    await vi.advanceTimersByTimeAsync(1000);
     expect(flush).toHaveBeenCalledTimes(1);
   });
 
@@ -37,14 +37,16 @@ describe("MessageBatcher", () => {
     const { batcher, flush } = make();
     void batcher.add(msg("1", "uno"));
     void batcher.add(msg("2", "dos", "51900000002"));
-    await vi.advanceTimersByTimeAsync(3500);
+    await vi.advanceTimersByTimeAsync(4000);
     expect(flush).toHaveBeenCalledTimes(2);
   });
 
-  it("vacía al llegar a 5 mensajes", async () => {
+  it("cinco mensajes no adelantan el temporizador", async () => {
     const { batcher, flush } = make();
     for (let i = 1; i <= 5; i++) void batcher.add(msg(String(i), `m${i}`));
-    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(3999);
+    expect(flush).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
     expect(flush).toHaveBeenCalledTimes(1);
     expect(flush).toHaveBeenCalledWith(expect.objectContaining({ id: "5", text: "m1\nm2\nm3\nm4\nm5" }), ["1", "2", "3", "4", "5"]);
   });
@@ -64,7 +66,7 @@ describe("MessageBatcher", () => {
     const { batcher, flush } = make();
     void batcher.add(msg("1", "Quiero un fade"));
     void batcher.add(msg("2", "a".repeat(900)));
-    await vi.advanceTimersByTimeAsync(3500);
+    await vi.advanceTimersByTimeAsync(4000);
     expect(flush).toHaveBeenCalledWith({
       id: "2", from: "51900000001", text: "Quiero un fade\n" + "a".repeat(785),
     }, ["1", "2"]);
@@ -74,7 +76,7 @@ describe("MessageBatcher", () => {
     const { batcher } = make(vi.fn(async () => { throw new Error("caído"); }));
     const p = batcher.add(msg("1", "a"));
     const check = expect(p).rejects.toThrow("caído");
-    await vi.advanceTimersByTimeAsync(3500);
+    await vi.advanceTimersByTimeAsync(4000);
     await check;
   });
 });

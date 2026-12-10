@@ -10,8 +10,14 @@ function createDb() {
 export type Db = ReturnType<typeof createDb>;
 
 let db: Db | undefined;
+let queueDb: Db | undefined;
 
 /** Pool único por proceso, creado al primer uso para que el build no necesite base de datos. */
 export function getDb(): Db {
   return (db ??= createDb());
+}
+
+/** Pool separado para mantener el bloqueo del chat sin ocupar las conexiones que usa el asistente. */
+export function getWhatsAppQueueDb(): Db {
+  return (queueDb ??= createDb());
 }
