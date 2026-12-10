@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { MessageOutcome } from "@/application/ports/assistant";
 import type { ConversationTurn } from "@/application/ports/repositories/conversation-repository";
 import { CONSULTATION_CUT_ID } from "@/core/entities/catalog";
-import { CONSULTATION_INVITE, type BotToolExecutor, type ToolCall, type ToolContext, type ToolResult } from "@/application/use-cases/assistant/bot-tool-executor";
+import { CONSULTATION_INVITE, type AppointmentProposal, type BotToolExecutor, type ToolCall, type ToolContext, type ToolResult } from "@/application/use-cases/assistant/bot-tool-executor";
 import { DEFAULT_SITE_SETTINGS } from "@/core/entities/site";
 import { HANDOFF_REPLY, humanHandoffText } from "@/application/use-cases/assistant/quick-replies";
 import { MessageBatcher } from "@/application/use-cases/assistant/message-batcher";
@@ -221,13 +221,40 @@ describe("memoria persistente", () => {
     await t.assistant.handleMessage(message("¿Dónde están?"));
     await t.assistant.handleMessage(message(affirmation));
     expect(t.executeTool.mock.calls[1][0]).toEqual({ name: "reservar_cita", arguments: booking });
-    expect(t.fetchImpl).toHaveBeenCalledTimes(3);
-    expect(t.bodies()[2].messages.at(-1).content).toContain("BORRADOR VIGENTE");
-    expect(t.bodies()[2].messages.at(-1).content).toContain("PROPUESTA PENDIENTE DE CONFIRMACIÓN: reserva para 2026-11-17 a las 17:00");
+    expect(t.fetchImpl).toHaveBeenCalledTimes(2);
+    expect(t.bodies()[1].messages.at(-1).content).toContain("BORRADOR VIGENTE");
+    expect(t.bodies()[1].messages.at(-1).content).toContain("PROPUESTA PENDIENTE DE CONFIRMACIÓN: reserva para 2026-11-17 a las 17:00");
     expect(state.draft()).toBeNull();
     expect(state.pending()).toBeNull();
     await t.assistant.handleMessage(message(affirmation));
     expect(t.executeTool).toHaveBeenCalledTimes(2);
+  });
+
+  test.each([
+    ["Reprograma mi cita para mañana a las 5 p. m. con Luis", { date: "2026-11-17", time: "17:00", barberId: "b1" }, "sí"],
+    ["Reprograma mi cita\nmañana\n17:00\nLuis", { date: "2026-11-17", time: "17:00", barberId: "b1" }, "dale"],
+    ["A la misma hora pero con Luis", { barberId: "b1" }, "dale"],
+  ])("prepara y guarda el cambio ante %s antes de pedir la única confirmación", async (text, args, yes) => {
+    const state = makeMemory();
+    const proposal: AppointmentProposal = {
+      kind: "edit", appointmentId: "cita-1", barberId: "b1", start: "2026-11-17T22:00:00Z",
+      originalStart: "2026-11-17T22:00:00Z", originalBarber: "b2", originalStatus: "CONFIRMED",
+      expiresAt: NOW.getTime() + 30 * 60_000,
+    };
+    const confirmEdit = vi.fn<BotToolExecutor["confirmEdit"]>().mockResolvedValue({ ok: true, data: { reply: "Tu cita quedó reprogramada con Luis." } });
+    const t = makeAssistant([], undefined, undefined, undefined, undefined, confirmEdit, state.memory);
+    t.executeTool.mockResolvedValueOnce({ ok: false, error: "APPOINTMENT_PROPOSAL", message: "¿Confirmas el cambio con Luis?", data: proposal });
+    t.sendText.mockImplementationOnce(async () => {
+      expect(state.pending()).toEqual({ kind: "APPOINTMENT_PROPOSAL", proposal });
+    });
+    await t.assistant.handleMessage(message(text));
+    expect(t.executeTool).toHaveBeenCalledExactlyOnceWith({ name: "modificar_cita", arguments: expect.objectContaining(args) }, { verifiedPhone: ME, now: NOW });
+    await t.assistant.handleMessage(message(yes));
+    await t.assistant.handleMessage(message(yes));
+    expect(confirmEdit).toHaveBeenCalledExactlyOnceWith({ verifiedPhone: ME, now: NOW }, proposal);
+    expect(state.pending()).toBeNull();
+    expect(t.fetchImpl).not.toHaveBeenCalled();
+    expect(t.sendText.mock.calls.map(([, reply]) => reply).filter((reply) => reply.includes("¿Confirmas"))).toEqual(["¿Confirmas el cambio con Luis?"]);
   });
   test("una hora nueva en un mensaje parcial invalida la propuesta anterior", async () => {
     const state = makeMemory();
@@ -284,10 +311,10 @@ describe("conversaciones del local", () => {
     await t.assistant.handleMessage(message("Sí"));
     expect(t.executeTool.mock.calls[2][1]).toMatchObject({ allowConsultation: true });
     expect(t.sendText).toHaveBeenLastCalledWith(ME, "Listo, te esperamos el martes a las 17:00.");
-    expect(t.fetchImpl).toHaveBeenCalledTimes(3);
+    expect(t.fetchImpl).toHaveBeenCalledTimes(2);
   });
 
-  test("la misma cita cambia de barbero y el sí pasa por Groq", async () => {
+  test("la misma cita cambia de barbero y el sí se aplica sin Groq", async () => {
     const proposal = { kind: "edit", appointmentId: "cita-1", barberId: "b1", start: "2026-11-17T01:00:00Z" };
     const confirmEdit = vi.fn<BotToolExecutor["confirmEdit"]>().mockResolvedValue({ ok: true, data: { reply: "Tu cita quedó reprogramada con Luis." } });
     const t = makeAssistant([groq({ content: "¿Con qué barbero quieres tu cita?" }),
@@ -301,7 +328,7 @@ describe("conversaciones del local", () => {
     await t.assistant.handleMessage(message("Sí"));
     expect(t.executeTool).toHaveBeenCalledExactlyOnceWith({ name: "modificar_cita", arguments: { barberId: "b1" } }, { verifiedPhone: ME, now: NOW });
     expect(confirmEdit).toHaveBeenCalledExactlyOnceWith({ verifiedPhone: ME, now: NOW }, proposal);
-    expect(t.fetchImpl).toHaveBeenCalledTimes(4);
+    expect(t.fetchImpl).toHaveBeenCalledTimes(2);
   });
 
   test("un sí suelto nunca autoriza cancelar aunque Groq pida hacerlo", async () => {
@@ -315,7 +342,7 @@ describe("conversaciones del local", () => {
     t.history.push({ role: "assistant", content: `¿Confirmas esta reserva?\nServicio: Fade\nProfesional: ${barber}\nFecha: 2026-11-17 a las ${time}\nNombre: Willy` });
     await t.assistant.handleMessage(message("Confirmo\nSí"));
     await t.assistant.handleMessage(message("Sí"));
-    expect(t.fetchImpl).toHaveBeenCalledTimes(2);
+    expect(t.fetchImpl).not.toHaveBeenCalled();
     expect(t.executeTool).toHaveBeenCalledTimes(1);
     expect(t.executeTool.mock.calls[0][0].arguments).toMatchObject({ startTime: "2026-11-17T17:30:00-05:00", barberId, customerName: "Willy" });
   });

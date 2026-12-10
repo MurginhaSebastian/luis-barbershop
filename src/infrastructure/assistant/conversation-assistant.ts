@@ -167,6 +167,7 @@ export function systemPrompt(
     `Si acepta cualquier profesional u hora, conserva las preferencias que sí indicó y usa ${FIRST_AVAILABLE_BARBER} cuando no eligió uno, respetando la visibilidad del dueño. Consulta con limit 2. Ofrece 2 horas concretas que devolvió la agenda, o la única si solo hay una. Pídele elegir entre esas opciones y confirma antes de reservar.`,
     "Aprovecha el BORRADOR VIGENTE y los datos del chat. Pregunta solo lo que falte y aclara una hora ambigua. No pidas el celular. Para preparar una cita, usa reservar_cita con la hora devuelta por la agenda y espera la confirmación del cliente. El servidor confirma la propuesta pendiente. Si quedó pendiente, no digas que está confirmada. Usa confirmar_asistencia si pide confirmar que asistirá a una cita existente.",
     "Para localizar, cambiar o cancelar una cita, usa listar_catalogo_y_mis_citas. Si hay varias, pregunta cuál. Usa modificar_cita para cambios y cancelar_cita solo ante una solicitud explícita. No canceles para editar ni anuncies un cambio antes de que el servidor lo confirme.",
+    "Cuando sepas qué cita y qué datos cambiar, llama a modificar_cita en ese mismo turno. Con una sola cita activa puedes omitir appointmentId. Omite también el día, la hora o el barbero que el cliente quiera conservar, por ejemplo si dice misma hora. No pidas que confirme antes de llamar a modificar_cita: el servidor guarda la propuesta y hace la única pregunta de confirmación.",
     "Si dice que hoy no podrá asistir, gestiona su cita de hoy enseguida. Un aviso inequívoco sin solicitud de cambio permite al servidor cancelar la única cita aplicable. Si quiere moverla, prepara la reprogramación y conserva la cita hasta que confirme. Si hay varias citas de hoy, pregunta cuál.",
     "Si pide un corte fuera del catálogo o no lo encuentra, llama invitar_a_barberia para invitarlo a pasar por el local con una foto. Si luego pide reservar y está habilitada la opción interna CORTE, úsala sin mencionar su duración ni precio.",
     `Si el mensaje está fuera de alcance y no es un saludo ni una respuesta al hilo de una reserva, llama solo a derivar_a_luis. Ejemplos: proveedores, búsqueda de empleo, reclamos, reembolsos, recados personales, descuentos especiales, servicios a domicilio, dudas técnicas complejas o conversaciones ajenas al negocio. No inventes datos ni prometas soluciones o plazos. La herramienta activa una pausa temporal del chat y el sistema responde únicamente: ${HANDOFF_REPLY}`,
@@ -328,19 +329,19 @@ export class ConversationAssistant implements AiAssistantPort {
     else void run();
   }
 
-  private async confirmationAfterModel(
+  private async confirmPending(
     phone: string, text: string, now: Date,
   ): Promise<{ reply: string; mutated?: boolean } | null> {
     const plain = normalizeText(text);
     const context = { verifiedPhone: phone, now };
     if (/^(?:(?:si|confirmo|confirmado|de acuerdo|ok|dale|bacan|👍)[\s.,!¡]*)+$/u.test(plain)) {
-      const last = (await this.deps.conversations.recent(phone, new Date(now.getTime() - HISTORY_WINDOW_MS), 1)).at(-1);
+      if (await this.deps.pause.active(phone)) return null;
       if (this.deps.memory) {
-        if (await this.deps.pause.active(phone)) return null;
         const action = await this.deps.memory.takePending(phone, now);
         if (action === "expired") return { reply: "La propuesta venció. ¿Qué horario quieres revisar?" };
         if (action) return this.acceptPending(context, action);
       }
+      const last = (await this.deps.conversations.recent(phone, new Date(now.getTime() - HISTORY_WINDOW_MS), 1)).at(-1);
       const proposal = !this.deps.memory && last?.role === "assistant" ? readProposalTurn(last.content).proposal : undefined;
       if (proposal && this.deps.tools.confirmEdit) {
         if (await this.deps.pause.active(phone)) return null;
@@ -393,7 +394,11 @@ export class ConversationAssistant implements AiAssistantPort {
     action: PendingAction,
   ): Promise<{ reply: string; mutated?: boolean }> {
     if (action.kind === "APPOINTMENT_PROPOSAL") {
-      const result = await this.deps.tools.confirmEdit?.(context, action.proposal);
+      const result = await this.deps.tools.confirmEdit?.(context, action.proposal).catch(async (error: unknown) => {
+        // La cita original se comprueba al confirmar. Si la escritura falla, se puede reintentar la misma propuesta.
+        if (action.proposal.kind === "edit") await this.deps.memory?.savePending(context.verifiedPhone, action, context.now);
+        throw error;
+      });
       if (!result) return { reply: "No pude aplicar el cambio. ¿Quieres revisar tu cita?" };
       if (!result.ok) return { reply: result.message };
       return { mutated: true, reply: action.proposal.kind === "cancel"
@@ -437,6 +442,8 @@ export class ConversationAssistant implements AiAssistantPort {
   /** `done`: lo que cambió citas; `looked`: consultas con resultado, para contestar si el modelo ya no responde. */
   private async converse(phone: string, text: string, now: Date, contact: ShopContact, done: Mutation[], looked: Mutation[]): Promise<AssistantReply> {
     const plain = normalizeText(text);
+    const confirmation = await this.confirmPending(phone, text, now);
+    if (confirmation) return { text: confirmation.reply, mutated: confirmation.mutated };
     const history = await this.deps.conversations.recent(phone, new Date(now.getTime() - HISTORY_WINDOW_MS), HISTORY_TURNS);
     if (LOCAL_HOURS.test(plain) && !/\b(?:cita|reserv\w*|agend\w*|cancel\w*|reprogram\w*)\b/u.test(plain)) {
       const hours = await this.openingHoursReply(plain, now);
@@ -478,14 +485,30 @@ export class ConversationAssistant implements AiAssistantPort {
     );
     const { line, owner, services, barbers } = await this.catalogLine(aliases);
     const memory = this.deps.memory;
+    const patch = draftFromText(text, now, services, barbers);
+    const explicitChange = EDIT_INTENT.test(plain) && !CANCEL_INTENT.test(plain) &&
+      !/\b(?:o|si|sino|quizas|tal vez|no (?:quiero|puedo|cambies|muevas|reprogrames))\b/u.test(plain);
+    if (explicitChange && ((patch.date && patch.time && patch.barberId) || (/\bmisma hora\b/u.test(plain) && (patch.barberId || patch.date)))) {
+      if (await this.deps.pause.active(phone)) return "";
+      const { date, time, barberId } = patch;
+      const result = await this.deps.tools.executeTool({ name: "modificar_cita", arguments: { date, time, barberId } }, {
+        verifiedPhone: phone, now, ...(editingToday && { todayOnly: true }),
+      });
+      if (!result.ok && result.error === "APPOINTMENT_PROPOSAL") return this.editReply(result.message, result.data as AppointmentProposal);
+      if (!result.ok && result.error !== "MULTIPLE_APPOINTMENTS_FOUND" && result.error !== "INVALID_ARGUMENTS") return result.message;
+    }
     const [completed, remembered] = await Promise.all([
       this.deps.completedHistory?.(phone),
       memory?.read(phone, now),
     ]);
     let draft = remembered?.draft;
     let pending = remembered?.pending;
+    if (memory && editing && pending?.kind === "APPOINTMENT_PROPOSAL" && pending.proposal.kind === "edit" &&
+      changesSlot(patch, pending.proposal.start, pending.proposal.barberId)) {
+      await memory.clearPending(phone);
+      pending = null;
+    }
     if (memory && !editing && !CANCEL_INTENT.test(plain)) {
-      const patch = draftFromText(text, now, services, barbers);
       if (Object.keys(patch).length) {
         if (pending?.kind === "BOOKING_OFFER" && revisesBooking(patch, pending.booking)) {
           await memory.clearPending(phone);
@@ -517,10 +540,6 @@ export class ConversationAssistant implements AiAssistantPort {
       // Tras 3 rondas de herramientas, la última petición va sin herramientas: tiene que responder con texto.
       const withTools = round < MAX_TOOL_ROUNDS;
       const answer = await model.complete({ messages, withTools, tools: this.tools });
-      if (round === 0) {
-        const confirmation = await this.confirmationAfterModel(phone, text, now);
-        if (confirmation) return { text: confirmation.reply, mutated: confirmation.mutated };
-      }
       const calls = answer.tool_calls ?? [];
       if (calls.length === 0 || !withTools) {
         const text = cleanModelText(answer.content ?? "");
@@ -639,18 +658,20 @@ export class ConversationAssistant implements AiAssistantPort {
       await this.recordIncoming(phone, text, now);
       return;
     }
+    const pending = typeof reply === "string" ? undefined : reply.pending;
+    if (pending) await this.deps.memory?.savePending(phone, pending, now);
     try {
       const visible = typeof reply === "string" ? readProposalTurn(reply).text : reply.text;
       const consultationDate = /^¿Confirmas esta reserva\?\nServicio: Corte a consultar\nProfesional: .+\nFecha: (.+)\nNombre: .+$/u.exec(visible)?.[1];
       await this.deps.messaging.sendText(phone, consultationDate ? "¿Confirmas tu corte para el " + consultationDate + "?" : visible);
     } catch (error) {
+      if (pending) await this.deps.memory?.clearPending(phone);
       await this.recordIncoming(phone, text, now);
       if (!changed) throw error;
       console.error("asistente de IA: la respuesta no salió tras cambiar una cita", { error: String(error), phone: mask(phone) });
       return;
     }
     try {
-      if (typeof reply !== "string" && reply.pending) await this.deps.memory?.savePending(phone, reply.pending, now);
       const turns = [
         { role: "user" as const, content: text },
         { role: "assistant" as const, content: typeof reply === "string" ? reply : reply.text },
@@ -665,16 +686,20 @@ export class ConversationAssistant implements AiAssistantPort {
 }
 
 function revisesBooking(patch: BookingDraft, offer: BookingOffer): boolean {
-  const start = new Date(offer.startTime);
   return (
-    (patch.date !== undefined && patch.date !== shopDateOf(start)) ||
-    (patch.time !== undefined && patch.time !== shopTime(start)) ||
-    (patch.barberId !== undefined && patch.barberId !== (offer.barberId ?? null)) ||
+    changesSlot(patch, offer.startTime, offer.barberId) ||
     (patch.customerName !== undefined && normalizeText(patch.customerName) !== normalizeText(offer.customerName)) ||
     (patch.serviceIds !== undefined && (
       patch.serviceIds.length !== offer.serviceIds.length || patch.serviceIds.some((id) => !offer.serviceIds.includes(id))
     ))
   );
+}
+
+function changesSlot(patch: BookingDraft, startTime: string, barberId?: string | null): boolean {
+  const start = new Date(startTime);
+  return (patch.date !== undefined && patch.date !== shopDateOf(start)) ||
+    (patch.time !== undefined && patch.time !== shopTime(start)) ||
+    (patch.barberId !== undefined && patch.barberId !== (barberId ?? null));
 }
 
 function draftFromText(
@@ -691,15 +716,18 @@ function draftFromText(
   const serviceIds = selected.filter((service) => !selected.some((other) =>
     other.id !== service.id && normalizeText(other.name).includes(normalizeText(service.name)),
   )).map((service) => service.id);
-  const barber = barbers.find((item) => plain === normalizeText(item.name) ||
-    words.includes(" con " + normalizeText(item.name) + " ") ||
-    (item.isOwner && words.includes(" con lucho ")));
+  const lines = plain.split("\n").map((line) => line.trim());
+  const barber = barbers.find((item) => {
+    const name = normalizeText(item.name);
+    return lines.includes(name) || words.includes(" con " + name + " ") ||
+      (item.isOwner && (lines.includes("lucho") || words.includes(" con lucho ")));
+  });
   const iso = /\b\d{4}-\d{2}-\d{2}\b/.exec(plain)?.[0];
   const date = iso && Number.isFinite(Date.parse(iso)) && new Date(iso).toISOString().startsWith(iso)
     ? iso
     : /(?<!\bla )\bmanana\b/.test(plain)
       ? addDays(shopDateOf(now), 1) : /\bhoy\b/.test(plain) ? shopDateOf(now) : undefined;
-  const clock = /(?:^|\ba las? )([01]?\d|2[0-3])(?::([0-5]\d))?\s*([ap])?\.?\s*m?\.?(?=\s|[?!,;.]|$)/.exec(plain);
+  const clock = /(?:^[ \t]*|\ba las? )([01]?\d|2[0-3])(?::([0-5]\d))?[ \t]*([ap])?\.?[ \t]*m?\.?(?=\s|[?!,;.]|$)/m.exec(plain);
   const hour = clock ? Number(clock[1]) : -1;
   const time = clock && (clock[3] ? hour >= 1 && hour <= 12 : hour === 0 || hour > 12 || clock[1].startsWith("0"))
     ? String(clock[3] ? hour % 12 + (clock[3] === "p" ? 12 : 0) : hour).padStart(2, "0") + ":" + (clock[2] ?? "00") : undefined;

@@ -133,10 +133,10 @@ export class BotToolExecutor {
     if (proposal.kind === "cancel") return this.cancel({ appointmentId: original.id }, context, original);
     const start = new Date(proposal.start);
     const slot = await this.editSlot(original, proposal.barberId, start, context.now);
+    const barber = slot && await this.deps.barbers.findById(proposal.barberId);
     if (!slot || !await this.deps.moveIfCurrent?.(original, slot, proposal.barberId)) {
       return fail("DOMAIN_ERROR", "Ese horario ya no está disponible. Tu cita original sigue vigente.");
     }
-    const barber = await this.deps.barbers.findById(proposal.barberId);
     return done({ reply: "Listo, tu cita quedó reprogramada para el " + shopDateTime(start) + " con " + (barber?.name ?? "el profesional elegido") + "." }, 0);
   }
 
