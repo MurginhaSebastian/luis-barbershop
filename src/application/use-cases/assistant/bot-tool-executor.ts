@@ -142,7 +142,7 @@ export class BotToolExecutor {
       const slots = await this.deps.availability.execute({
         barberId, serviceIds: original.services.map((service) => service.serviceId), date: shopDateOf(start),
         ...(original.services.some((service) => service.serviceId === CONSULTATION_CUT_ID) && { allowConsultation: true }),
-      });
+      }, now);
       return slots.find((slot) => slot.start.getTime() === start.getTime() && slot.durationMinutes === original.slot.durationMinutes);
     } catch (error) {
       if (error instanceof DomainError) return undefined;
@@ -206,7 +206,7 @@ export class BotToolExecutor {
       const start = new Date(args.startTime);
       const date = shopDateOf(start);
       const [slots, services, barbers] = await Promise.all([
-        this.deps.availability.execute({ barberId: args.barberId ?? null, serviceIds: args.serviceIds, date, allowConsultation }),
+        this.deps.availability.execute({ barberId: args.barberId ?? null, serviceIds: args.serviceIds, date, allowConsultation }, context.now),
         loadBookableServices(this.deps.services, args.serviceIds, allowConsultation),
         this.deps.barbers.findAllActive(),
       ]);
@@ -342,7 +342,7 @@ export class BotToolExecutor {
         serviceIds: appointment.services.map((s) => s.serviceId),
         date: shopDateOf(appointment.slot.start),
         ...(appointment.services.some((service) => service.serviceId === CONSULTATION_CUT_ID) && { allowConsultation: true }),
-      });
+      }, now);
       return slots.filter((s) => s.start > now).slice(0, 3).map(slotView);
     } catch (error) {
       if (error instanceof DomainError) return [];
@@ -357,7 +357,7 @@ export class BotToolExecutor {
   private async freeSlots(args: { serviceIds: string[]; date: string; barberId?: string | null; franja?: "manana" | "tarde" }, context: ToolContext): Promise<ToolResult> {
     const services = await loadBookableServices(this.deps.services, args.serviceIds, context.allowConsultation);
     const query = { barberId: args.barberId ?? null, serviceIds: args.serviceIds, date: args.date, ...(context.allowConsultation && { allowConsultation: true }) };
-    const all = await this.deps.availability.execute(query);
+    const all = await this.deps.availability.execute(query, context.now);
     // La franja se filtra aquí y no en el prompt: el modelo mezclaba horas de la mañana con las de la tarde.
     const slots = args.franja ? all.filter((s) => (Number(shopTime(s.start).slice(0, 2)) >= AFTERNOON_FROM_HOUR) === (args.franja === "tarde")) : all;
     const base = { date: args.date, ...(args.serviceIds.includes(CONSULTATION_CUT_ID) ? {} : { totalDurationMinutes: totalDuration(services) }), slots: slots.map(slotView) };
@@ -365,7 +365,7 @@ export class BotToolExecutor {
     // Ese día sí hay horas, pero no en la franja pedida: se dicen aparte.
     if (all.length > 0) return { ok: true, data: { ...base, noSlotsInFranja: true, otherSlots: all.slice(0, 3).map(slotView) } };
     // Sin horas: otras opciones reservables en esta misma respuesta (máx. 3 horas cada una).
-    const alt = await this.deps.availability.alternatives(query);
+    const alt = await this.deps.availability.alternatives(query, context.now);
     const some = (list: TimeSlot[]) => list.slice(0, 3).map(slotView);
     const alternatives = {
       otherBarbers: alt.otherBarbers.map((b) => ({ barberId: b.barberId, name: b.name, slots: some(b.slots) })),

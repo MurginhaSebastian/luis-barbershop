@@ -15,6 +15,8 @@ export interface AvailabilityDeps {
   now: () => Date;
 }
 
+type SlotOptions = { immediate?: boolean; now?: Date };
+
 /** Servicios pedidos (sin repetir), en el orden pedido; todos deben existir y estar activos. */
 export async function loadBookableServices(repo: IServiceRepository, ids: readonly string[], allowConsultation = false): Promise<Service[]> {
   const unique = [...new Set(ids)];
@@ -32,8 +34,9 @@ export async function findFreeSlots(
   barberId: string,
   date: string,
   durationMinutes: number,
-  options?: { immediate?: boolean },
+  options?: SlotOptions,
 ): Promise<TimeSlot[]> {
+  const now = options?.now ?? deps.now();
   const barber = await deps.barbers.findById(barberId);
   if (!barber?.active) throw new NotFoundError("Barbero");
 
@@ -44,7 +47,7 @@ export async function findFreeSlots(
     deps.appointments.findByBarberInRange(barberId, range),
   ]);
   const busy = [...blocks, ...appointments.filter((a) => a.blocksSchedule()).map((a) => a.slot)];
-  return availableSlots({ date, hours, busy, durationMinutes, now: deps.now(), immediate: options?.immediate });
+  return availableSlots({ date, hours, busy, durationMinutes, now, immediate: options?.immediate });
 }
 
 export interface BarberSlots {
@@ -61,8 +64,9 @@ export async function findFreeSlotsByBarber(
   date: string,
   durationMinutes: number,
   area: ServiceArea,
-  options?: { immediate?: boolean },
+  options?: SlotOptions,
 ): Promise<BarberSlots[]> {
+  const now = options?.now ?? deps.now();
   let barbers: Barber[];
   if (barberId) {
     const barber = await deps.barbers.findById(barberId);
@@ -76,7 +80,7 @@ export async function findFreeSlotsByBarber(
       barberId: b.id,
       name: b.name,
       isOwner: b.isOwner ?? false,
-      slots: await findFreeSlots(deps, b.id, date, durationMinutes, options),
+      slots: await findFreeSlots(deps, b.id, date, durationMinutes, { ...options, now }),
     })),
   );
 }

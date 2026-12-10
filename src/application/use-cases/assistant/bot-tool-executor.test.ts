@@ -342,6 +342,23 @@ describe("reservar_cita", () => {
     expect(w.push.notifyNewBooking).toHaveBeenCalledWith(booked);
   });
 
+  test("las 14:00 se pueden reservar en el límite de cinco minutos aunque la lectura de agenda tarde", async () => {
+    const at = lima("13:55");
+    w.clock.now = at;
+    w.deps.schedule.findBusinessHours = async () => {
+      w.clock.now = new Date(at.getTime() + 1_000);
+      return [{ openMinute: 840, closeMinute: 960 }];
+    };
+    const context = { ...me(), now: at };
+    const free = await call("consultar_huecos_dinamicos", { serviceIds: [CORTE], date: "2026-11-12", barberId: LUIS }, context);
+    const { slots } = (free as { data: { slots: { startTime: string }[] } }).data;
+    const args = { customerName: "Pedro", serviceIds: [CORTE], barberId: LUIS, startTime: slots[0].startTime };
+    expect(args.startTime).toBe("2026-11-12T14:00:00-05:00");
+    expect(await call("reservar_cita", args, { ...context, prepareBooking: true })).toMatchObject({ error: "BOOKING_OFFER" });
+    w.clock.now = at;
+    expect(await call("reservar_cita", args, context)).toMatchObject({ ok: true, data: { appointment: { startTime: args.startTime } } });
+  });
+
   test("un nombre de relleno se rechaza sin reservar; uno real con tilde reserva", async () => {
     expect(await reserve("2026-11-12T11:00:00-05:00", { customerName: " Cliente " })).toMatchObject({ ok: false, error: "CUSTOMER_NAME_REQUIRED" });
     expect(w.appointments.size).toBe(0);

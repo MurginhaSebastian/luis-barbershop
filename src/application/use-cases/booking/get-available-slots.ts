@@ -27,21 +27,21 @@ function unionSlots(byBarber: readonly BarberSlots[]): TimeSlot[] {
 export class GetAvailableSlotsUseCase {
   constructor(private readonly deps: AvailabilityDeps) {}
 
-  async execute(input: GetAvailableSlotsInput): Promise<TimeSlot[]> {
+  async execute(input: GetAvailableSlotsInput, now = this.deps.now()): Promise<TimeSlot[]> {
     const services = await loadBookableServices(this.deps.services, input.serviceIds, input.allowConsultation);
-    const byBarber = await findFreeSlotsByBarber(this.deps, input.barberId, input.date, totalDuration(services), bookingArea(services));
+    const byBarber = await findFreeSlotsByBarber(this.deps, input.barberId, input.date, totalDuration(services), bookingArea(services), { now });
     return unionSlots(byBarber);
   }
 
   /** Qué ofrecer cuando no quedan horas: otros barberos ese día y el próximo día con horas dentro de la ventana. */
-  async alternatives(input: GetAvailableSlotsInput): Promise<SlotAlternatives> {
+  async alternatives(input: GetAvailableSlotsInput, now = this.deps.now()): Promise<SlotAlternatives> {
     const services = await loadBookableServices(this.deps.services, input.serviceIds, input.allowConsultation);
     const duration = totalDuration(services);
     const area = bookingArea(services);
 
     let otherBarbers: SlotAlternatives["otherBarbers"] = [];
     if (input.barberId) {
-      const others = (await findFreeSlotsByBarber(this.deps, null, input.date, duration, area)).filter(
+      const others = (await findFreeSlotsByBarber(this.deps, null, input.date, duration, area, { now })).filter(
         (b) => b.barberId !== input.barberId && b.slots.length > 0,
       );
       // El dueño es el último recurso: solo se ofrece si ningún otro barbero tiene horas.
@@ -53,9 +53,9 @@ export class GetAvailableSlotsUseCase {
       }));
     }
 
-    const last = shopDateOf(bookingWindow(this.deps.now()).notAfter);
+    const last = shopDateOf(bookingWindow(now).notAfter);
     for (let date = addDays(input.date, 1); date <= last; date = addDays(date, 1)) {
-      const slots = unionSlots(await findFreeSlotsByBarber(this.deps, input.barberId, date, duration, area));
+      const slots = unionSlots(await findFreeSlotsByBarber(this.deps, input.barberId, date, duration, area, { now }));
       if (slots.length > 0) return { otherBarbers, nextFree: { date, slots } };
     }
     return { otherBarbers, nextFree: null };
