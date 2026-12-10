@@ -354,22 +354,39 @@ export class BotToolExecutor {
     return { ok: true, data: { myActiveAppointments: await this.views(await this.activeAppointments(context)) } };
   }
 
-  private async freeSlots(args: { serviceIds: string[]; date: string; barberId?: string | null; franja?: "manana" | "tarde" }, context: ToolContext): Promise<ToolResult> {
+  private async freeSlots(args: Args<"consultar_huecos_dinamicos">, context: ToolContext): Promise<ToolResult> {
     const services = await loadBookableServices(this.deps.services, args.serviceIds, context.allowConsultation);
     const query = { barberId: args.barberId ?? null, serviceIds: args.serviceIds, date: args.date, ...(context.allowConsultation && { allowConsultation: true }) };
     const all = await this.deps.availability.execute(query, context.now);
     // La franja se filtra aquí y no en el prompt: el modelo mezclaba horas de la mañana con las de la tarde.
     const slots = args.franja ? all.filter((s) => (Number(shopTime(s.start).slice(0, 2)) >= AFTERNOON_FROM_HOUR) === (args.franja === "tarde")) : all;
-    const base = { date: args.date, ...(args.serviceIds.includes(CONSULTATION_CUT_ID) ? {} : { totalDurationMinutes: totalDuration(services) }), slots: slots.map(slotView) };
+    const limit = args.limit ?? 3;
+    const requested = args.time && clockMinutes(args.time);
+    const distance = (slot: TimeSlot, preferred: number) => Math.abs(clockMinutes(shopTime(slot.start)) - preferred);
+    const options = (list: readonly TimeSlot[], count: number = limit) => {
+      const ranked = typeof requested === "number" ? list.toSorted((a, b) => distance(a, requested) - distance(b, requested)) : list;
+      return ranked.slice(0, count).map(slotView);
+    };
+    const base = { date: args.date, ...(args.serviceIds.includes(CONSULTATION_CUT_ID) ? {} : { totalDurationMinutes: totalDuration(services) }), slots: options(slots) };
     if (slots.length > 0) return { ok: true, data: base };
     // Ese día sí hay horas, pero no en la franja pedida: se dicen aparte.
-    if (all.length > 0) return { ok: true, data: { ...base, noSlotsInFranja: true, otherSlots: all.slice(0, 3).map(slotView) } };
-    // Sin horas: otras opciones reservables en esta misma respuesta (máx. 3 horas cada una).
+    if (all.length > 0) return { ok: true, data: { ...base, noSlotsInFranja: true, otherSlots: options(all) } };
+    // El límite es global, incluso si se ofrecen otras personas o fechas.
     const alt = await this.deps.availability.alternatives(query, context.now);
-    const some = (list: TimeSlot[]) => list.slice(0, 3).map(slotView);
+    const alternativesBarbers = alt.otherBarbers.length ? await this.deps.barbers.findByIds(alt.otherBarbers.map((b) => b.barberId)) : [];
+    const owner = alternativesBarbers.find((b) => b.isOwner);
+    let remaining: number = limit;
+    const otherBarbers = [];
+    for (const barber of alt.otherBarbers) {
+      if (remaining === 0) break;
+      if (barber.barberId === owner?.id) continue;
+      const offered = options(barber.slots, remaining);
+      otherBarbers.push({ barberId: barber.barberId, name: barber.name, slots: offered });
+      remaining -= offered.length;
+    }
     const alternatives = {
-      otherBarbers: alt.otherBarbers.map((b) => ({ barberId: b.barberId, name: b.name, slots: some(b.slots) })),
-      nextFree: alt.nextFree && { date: alt.nextFree.date, slots: some(alt.nextFree.slots) },
+      otherBarbers,
+      nextFree: remaining > 0 && alt.nextFree ? { date: alt.nextFree.date, slots: options(alt.nextFree.slots, remaining) } : null,
     };
     return { ok: true, data: { ...base, alternatives } };
   }
@@ -397,6 +414,7 @@ export class BotToolExecutor {
 }
 
 const slotView = (slot: TimeSlot) => ({ startTime: shopIso(slot.start), time: shopTime(slot.start) });
+const clockMinutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
 
 /** Avisos tras la operación: un aviso fallido no la deshace; se cuentan para registrarlos. */
 async function notices(tasks: (() => Promise<{ failed: number }>)[]): Promise<number> {

@@ -206,8 +206,8 @@ describe("consultar_huecos_dinamicos", () => {
     const result = await call("consultar_huecos_dinamicos", { serviceIds: [CORTE, CEJAS], date: "2026-11-12", barberId: LUIS });
     expect(result).toMatchObject({ ok: true, data: { date: "2026-11-12", totalDurationMinutes: 45 } });
     const { slots } = (result as { data: { slots: { startTime: string; time: string }[] } }).data;
-    // 10:30 justo al terminar la cita de 10:00; la última que cabe antes de las 13:00 es 12:00.
-    expect(slots.map((s) => s.time)).toEqual(["10:30", "11:00", "11:30", "12:00"]);
+    // 10:30 justo al terminar la cita de 10:00; devuelve hasta tres opciones.
+    expect(slots.map((s) => s.time)).toEqual(["10:30", "11:00", "11:30"]);
     expect(slots[0].startTime).toBe("2026-11-12T10:30:00-05:00");
   });
 
@@ -221,7 +221,7 @@ describe("consultar_huecos_dinamicos", () => {
     expect(afternoon.noSlotsInFranja).toBe(true);
     expect(afternoon.otherSlots?.map((s) => s.time)).toEqual(["10:00", "10:30", "11:00"]);
     const morning = await franja("manana");
-    expect(morning.slots.map((s) => s.time)).toEqual(["10:00", "10:30", "11:00", "11:30", "12:00", "12:30"]);
+    expect(morning.slots.map((s) => s.time)).toEqual(["10:00", "10:30", "11:00"]);
     expect(morning.noSlotsInFranja).toBeUndefined();
   });
 
@@ -229,11 +229,19 @@ describe("consultar_huecos_dinamicos", () => {
     w.deps.schedule.findBusinessHours = async () => [{ openMinute: 600, closeMinute: 1080 }];
     const afternoon = await franja("tarde");
     expect(afternoon.slots[0].time).toBe("13:00");
-    expect(afternoon.slots.at(-1)?.time).toBe("17:30");
+    expect(afternoon.slots.map((s) => s.time)).toEqual(["13:00", "13:30", "14:00"]);
     expect(afternoon.noSlotsInFranja).toBeUndefined();
     const morning = await franja("manana");
     expect(morning.slots[0].time).toBe("10:00");
-    expect(morning.slots.at(-1)?.time).toBe("12:30");
+    expect(morning.slots.map((s) => s.time)).toEqual(["10:00", "10:30", "11:00"]);
+  });
+
+  test("prioriza la hora exacta de la tarde y limita la oferta a dos opciones", async () => {
+    w.deps.schedule.findBusinessHours = async () => [{ openMinute: 600, closeMinute: 1140 }];
+    const result = await call("consultar_huecos_dinamicos", { serviceIds: [CORTE], date: "2026-11-12", time: "14:30", limit: 2 });
+    expect(result).toMatchObject({ ok: true, data: { slots: [
+      { time: "14:30", startTime: "2026-11-12T14:30:00-05:00" }, { time: "14:00" },
+    ] } });
   });
 
   test("sin barbero es sin preferencia: cualquiera libre", async () => {
@@ -253,6 +261,7 @@ describe("consultar_huecos_dinamicos", () => {
     expect(ana.barberId).toBe(ANA);
     expect(ana.slots).toHaveLength(3);
     expect(ana.slots[0].startTime).toBe("2026-11-12T10:00:00-05:00");
+    expect(full.data.alternatives.nextFree).toBeNull();
     const free = (await call("consultar_huecos_dinamicos", { serviceIds: [CORTE], date: "2026-11-12", barberId: ANA })) as { data: object };
     expect(free.data).not.toHaveProperty("alternatives");
   });

@@ -20,6 +20,8 @@ export const BOT_TOOLS = {
       serviceIds,
       date: z.iso.date(),
       barberId,
+      time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional().describe("Hora concreta solicitada en HH:mm, para priorizarla."),
+      limit: z.union([z.literal(2), z.literal(3)]).optional().describe("Usa 2 si le da igual la hora o el profesional. Por defecto 3."),
       franja: z.enum(["manana", "tarde"]).optional().describe("Solo si el cliente pide la franja ('en la mañana', 'en la tarde', 'temprano'). 'Mañana' sola es el día siguiente: entonces no la pongas."),
     }),
   },
