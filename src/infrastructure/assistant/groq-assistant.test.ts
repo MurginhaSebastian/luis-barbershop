@@ -51,7 +51,7 @@ test("el prompt orienta al cliente indeciso y ofrece dos horas concretas", () =>
   expect(prompt).toContain("oriéntalo en máximo una frase o sugiere reservar el servicio base");
   expect(prompt).toContain("lo asesora en silla antes de empezar");
   expect(prompt).toContain("Luego pregunta qué día y a qué hora quiere venir");
-  expect(prompt).toContain("el primer profesional disponible cuando no eligió uno, respetando la visibilidad del dueño");
+  expect(prompt).toContain("el primer barbero disponible cuando no eligió uno, respetando la visibilidad del dueño");
   expect(prompt).toContain("Ofrece 2 horas concretas que devolvió la agenda");
   expect(prompt).toContain("confirma antes de reservar");
 });
@@ -274,14 +274,14 @@ describe("conversaciones del local", () => {
     expect(t.executeTool).not.toHaveBeenCalled();
     expect(t.sendText).toHaveBeenCalledWith(ME, expect.stringContaining("sigue vigente"));
   });
-  test("una confirmación tras Groq usa exactamente las 17:30 de Lima", async () => {
+  test.each([["17:30", "Luis", "b1"], ["5:30 p. m.", "el primer barbero disponible", null]])("una confirmación de %s usa exactamente las 17:30 de Lima", async (time, barber, barberId) => {
     const t = makeAssistant([]);
-    t.history.push({ role: "assistant", content: "¿Confirmas esta reserva?\nServicio: Fade\nProfesional: Luis\nFecha: 2026-11-17 a las 17:30\nNombre: Willy" });
+    t.history.push({ role: "assistant", content: `¿Confirmas esta reserva?\nServicio: Fade\nProfesional: ${barber}\nFecha: 2026-11-17 a las ${time}\nNombre: Willy` });
     await t.assistant.handleMessage(message("Confirmo\nSí"));
     await t.assistant.handleMessage(message("Sí"));
     expect(t.fetchImpl).toHaveBeenCalledTimes(2);
     expect(t.executeTool).toHaveBeenCalledTimes(1);
-    expect(t.executeTool.mock.calls[0][0].arguments).toMatchObject({ startTime: "2026-11-17T17:30:00-05:00", barberId: "b1", customerName: "Willy" });
+    expect(t.executeTool.mock.calls[0][0].arguments).toMatchObject({ startTime: "2026-11-17T17:30:00-05:00", barberId, customerName: "Willy" });
   });
 
   test("Lucho para corte pasa a Groq y el modelo puede consultar la agenda", async () => {

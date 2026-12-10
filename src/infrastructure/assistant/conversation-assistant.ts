@@ -19,7 +19,7 @@ import type { ManagePushUseCase } from "@/application/use-cases/push/manage-push
 import type { IServiceRepository } from "@/application/ports/repositories/service-repository";
 import type { IScheduleRepository } from "@/application/ports/repositories/schedule-repository";
 import type { ISiteSettingsRepository } from "@/application/ports/repositories/site-settings-repository";
-import { type BotToolExecutor, CONSULTATION_INVITE, isGenericName, type ToolResult, type AppointmentProposal } from "@/application/use-cases/assistant/bot-tool-executor";
+import { type BotToolExecutor, CONSULTATION_INVITE, FIRST_AVAILABLE_BARBER, isGenericName, type ToolResult, type AppointmentProposal } from "@/application/use-cases/assistant/bot-tool-executor";
 import { BOT_TOOLS, botToolDefinitions } from "@/application/use-cases/assistant/bot-tools";
 import { codeInMessage } from "@/core/entities/confirmation";
 import { normalizePhone } from "@/core/entities/customer";
@@ -146,7 +146,7 @@ export function systemPrompt(
     "Si el cliente está indeciso sobre el servicio, oriéntalo en máximo una frase o sugiere reservar el servicio base del área elegida, como un corte en Barbería, y explícale que el profesional lo asesora en silla antes de empezar. Luego pregunta qué día y a qué hora quiere venir, sin volver a pedir datos que ya dio.",
     `Consulta consultar_huecos_dinamicos únicamente con un servicio conocido. Usa las fechas de CONTEXTO y el HORARIO semanal. La tarde empieza a las ${AFTERNOON_FROM_HOUR}:00 en Lima. Ofrece hasta 3 horas concretas que devolvió la agenda, priorizando las que pidió. Si está cerrado o el servicio no cabe, ofrece las alternativas disponibles. Nunca inventes disponibilidad.`,
     `No ofrezcas ni sugieras al dueño${owner ? " (" + owner + ")" : ""} por iniciativa propia. Si el cliente pregunta qué profesionales hay, menciónalo al final. Si pide a Luis, Lucho o al dueño, respeta su preferencia. Si pregunta por su cita con él o dice que ya separó o va en camino, consulta sus citas antes de sugerir otra reserva.`,
-    "Si acepta cualquier profesional u hora, conserva las preferencias que sí indicó y usa el primer profesional disponible cuando no eligió uno, respetando la visibilidad del dueño. Ofrece 2 horas concretas que devolvió la agenda, o la única si solo hay una. Pídele elegir entre esas opciones y confirma antes de reservar.",
+    `Si acepta cualquier profesional u hora, conserva las preferencias que sí indicó y usa ${FIRST_AVAILABLE_BARBER} cuando no eligió uno, respetando la visibilidad del dueño. Ofrece 2 horas concretas que devolvió la agenda, o la única si solo hay una. Pídele elegir entre esas opciones y confirma antes de reservar.`,
     "Aprovecha el BORRADOR VIGENTE y los datos del chat. Pregunta solo lo que falte y aclara una hora ambigua. No pidas el celular. Para preparar una cita, usa reservar_cita con la hora devuelta por la agenda y espera la confirmación del cliente. El servidor confirma la propuesta pendiente. Si quedó pendiente, no digas que está confirmada. Usa confirmar_asistencia si pide confirmar que asistirá a una cita existente.",
     "Para localizar, cambiar o cancelar una cita, usa listar_catalogo_y_mis_citas. Si hay varias, pregunta cuál. Usa modificar_cita para cambios y cancelar_cita solo ante una solicitud explícita. No canceles para editar ni anuncies un cambio antes de que el servidor lo confirme.",
     "Si pide un corte fuera del catálogo o no lo encuentra, llama invitar_a_barberia para invitarlo a pasar por el local con una foto. Si luego pide reservar y está habilitada la opción interna CORTE, úsala sin mencionar su duración ni precio.",
@@ -328,9 +328,11 @@ export class ConversationAssistant implements AiAssistantPort {
           ? afterMutation({ tool: "cancelar_cita", data: result.data })
           : (result.data as { reply: string }).reply };
       }
-      const offer = !this.deps.memory && last?.role === "assistant" && /^¿Confirmas esta reserva\?\nServicio: (.+)\nProfesional: (.+)\nFecha: (\d{4}-\d{2}-\d{2}) a las (\d{2}:\d{2})\nNombre: (.+)$/u.exec(last.content);
+      const offer = !this.deps.memory && last?.role === "assistant" && /^¿Confirmas esta reserva\?\nServicio: (.+)\nProfesional: (.+)\nFecha: (\d{4}-\d{2}-\d{2}) a las (\d{1,2}):(\d{2})(?: ([ap])\. m\.)?\nNombre: (.+)$/u.exec(last.content);
       if (offer) {
-        const [, names, professional, day, time, customerName] = offer;
+        const [, names, professional, day, hour, minutes, period, customerName] = offer;
+        const clockHour = period ? Number(hour) % 12 + (period === "p" ? 12 : 0) : Number(hour);
+        const time = String(clockHour).padStart(2, "0") + ":" + minutes;
         const consultation = names === CONSULTATION_CUT_NAME;
         const services = consultation
           ? await this.deps.services.findByIds([CONSULTATION_CUT_ID])
@@ -338,12 +340,13 @@ export class ConversationAssistant implements AiAssistantPort {
         const barbers = await this.deps.barbers.findAllActive();
         const selected = names.split(" + ").map((name) => services.filter((s) => s.name === name));
         const matches = barbers.filter((b) => b.name === professional);
-        if (selected.some((list) => list.length !== 1) || (professional !== "primer profesional disponible" && matches.length !== 1)) {
+        const anyBarber = professional === FIRST_AVAILABLE_BARBER || professional === "primer profesional disponible";
+        if (selected.some((list) => list.length !== 1) || (!anyBarber && matches.length !== 1)) {
           return { reply: "Cambió el catálogo. ¿Qué servicio y profesional prefieres ahora?" };
         }
         if (await this.deps.pause.active(phone)) return null;
         const result = await this.deps.tools.executeTool({ name: "reservar_cita", arguments: {
-          customerName, serviceIds: selected.map(([s]) => s.id), barberId: matches[0]?.id ?? null, startTime: day + "T" + time + ":00-05:00",
+          customerName, serviceIds: selected.map(([s]) => s.id), barberId: anyBarber ? null : matches[0].id, startTime: day + "T" + time + ":00-05:00",
         } }, { ...context, ...(consultation && { allowConsultation: true }) });
         return { mutated: result.ok, reply: result.ok ? afterMutation({ tool: "reservar_cita", data: result.data }) : result.message };
       }

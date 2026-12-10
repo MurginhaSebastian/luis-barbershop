@@ -3,7 +3,7 @@ import type { IAppointmentRepository } from "@/application/ports/repositories/ap
 import type { IBarberRepository } from "@/application/ports/repositories/barber-repository";
 import type { ICustomerRepository } from "@/application/ports/repositories/customer-repository";
 import type { IServiceRepository } from "@/application/ports/repositories/service-repository";
-import { shopDateTime, shopIso, shopTime } from "@/application/shop-time";
+import { shopDateTime, shopIso, shopTime, whatsappHours } from "@/application/shop-time";
 import { type Appointment, AppointmentStatus, totalDuration } from "@/core/entities/appointment";
 import { CONSULTATION_CUT_ID } from "@/core/entities/catalog";
 import { normalizePhone } from "@/core/entities/customer";
@@ -23,6 +23,8 @@ export interface ToolCall {
   /** Lo que mandó el modelo, sin validar. */
   arguments: unknown;
 }
+
+export const FIRST_AVAILABLE_BARBER = "el primer barbero disponible";
 
 /** Lo pone el servidor, nunca el modelo: el celular sale del remitente que Meta firmó. */
 export interface ToolContext {
@@ -211,13 +213,13 @@ export class BotToolExecutor {
       if (!slots.some((slot) => slot.start.getTime() === start.getTime() && start > context.now)) {
         return fail("DOMAIN_ERROR", "Esa hora ya no está libre. Consulta los horarios cercanos.");
       }
-      const barber = args.barberId ? barbers.find((b) => b.id === args.barberId)?.name : "primer profesional disponible";
+      const barber = args.barberId ? barbers.find((b) => b.id === args.barberId)?.name : FIRST_AVAILABLE_BARBER;
       if (!barber) return fail("DOMAIN_ERROR", "El profesional ya no está disponible.");
       return fail("BOOKING_OFFER", [
         "¿Confirmas esta reserva?",
         "Servicio: " + services.map((s) => s.name).join(" + "),
         "Profesional: " + barber,
-        "Fecha: " + date + " a las " + shopTime(start),
+        "Fecha: " + date + " a las " + whatsappHours(shopTime(start)),
         "Nombre: " + args.customerName.replace(/\s+/g, " "),
       ].join("\n"), { booking: args, allowConsultation });
     }

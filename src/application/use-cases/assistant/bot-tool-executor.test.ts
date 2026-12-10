@@ -323,7 +323,7 @@ describe("reservar_cita", () => {
   test("preparar la confirmación muestra la hora local sin crear una cita", async () => {
     const args = { customerName: "Willy", serviceIds: [CORTE], barberId: LUIS, startTime: "2026-11-12T16:00:00Z" };
     const result = await call("reservar_cita", args, { ...me(), prepareBooking: true });
-    expect(result).toMatchObject({ ok: false, error: "BOOKING_OFFER", message: expect.stringContaining("2026-11-12 a las 11:00") });
+    expect(result).toMatchObject({ ok: false, error: "BOOKING_OFFER", message: expect.stringContaining("2026-11-12 a las 11:00 a. m.") });
     expect(w.appointments.size).toBe(0);
   });
 
