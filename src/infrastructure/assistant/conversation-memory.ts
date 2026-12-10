@@ -28,4 +28,4 @@ export interface ConversationMemory {
   clearDraft(phone: string): Promise<void>;
 }
 
-export type AssistantReply = string | { text: string; pending?: PendingAction; mutated?: boolean };
+export type AssistantReply = string | { text: string; pending?: PendingAction; mutated?: boolean; handoff?: boolean };

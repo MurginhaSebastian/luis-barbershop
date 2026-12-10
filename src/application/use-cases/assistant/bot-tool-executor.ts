@@ -17,6 +17,7 @@ import type { CreateAppointmentUseCase } from "../booking/create-appointment";
 import type { GetAvailableSlotsUseCase } from "../booking/get-available-slots";
 import type { ManagePushUseCase } from "../push/manage-push";
 import { BOT_TOOLS, type BotToolName, isBotTool } from "./bot-tools";
+import { HANDOFF_REPLY } from "./quick-replies";
 
 export interface ToolCall {
   name: string;
@@ -39,6 +40,7 @@ export type ToolError =
   | "APPOINTMENT_PROPOSAL"
   | "CONSULTATION_INVITE"
   | "BOOKING_OFFER"
+  | "HUMAN_HANDOFF"
   | "UNKNOWN_TOOL"
   | "INVALID_ARGUMENTS"
   | "DOMAIN_ERROR"
@@ -195,6 +197,8 @@ export class BotToolExecutor {
         return this.prepareEdit(args as Args<typeof name>, context);
       case "cancelar_cita":
         return this.cancel(args as Args<typeof name>, context);
+      case "derivar_a_luis":
+        return Promise.resolve(fail("HUMAN_HANDOFF", HANDOFF_REPLY));
     }
   }
 

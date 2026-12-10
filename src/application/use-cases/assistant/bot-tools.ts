@@ -55,6 +55,10 @@ export const BOT_TOOLS = {
     description: "Cancela una cita del cliente.",
     schema: z.object({ appointmentId }),
   },
+  derivar_a_luis: {
+    description: "Pasa a Luis las consultas fuera de alcance y pausa este chat.",
+    schema: z.object({}),
+  },
 } as const;
 
 export type BotToolName = keyof typeof BOT_TOOLS;
