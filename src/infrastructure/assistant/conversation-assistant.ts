@@ -2,9 +2,9 @@ import { ModelChainExhaustedError, ModelProviderError, ModelRateLimitError, type
 import { HISTORY_TURNS, HISTORY_WINDOW_MS } from "../db/repositories/conversation-repository";
 import type { AssistantReply, BookingDraft, BookingOffer, ConversationMemory, PendingAction } from "./conversation-memory";
 import { MAX_INPUT_CHARS } from "@/application/use-cases/assistant/message-batcher";
-import { shopTime } from "@/application/shop-time";
+import { shopTime, whatsappHours } from "@/application/shop-time";
 import { AFTERNOON_FROM_HOUR } from "@/core/scheduling/booking-policy";
-import { addDays, shopDateOf } from "@/core/scheduling/availability";
+import { addDays, shopDateOf, shopInstant, shopWeekday } from "@/core/scheduling/availability";
 import { CONSULTATION_CUT_ID, CONSULTATION_CUT_NAME, AREA_LABEL, ownerLast, type ServiceArea } from "@/core/entities/catalog";
 import { describeWeeklyHours } from "@/core/scheduling/describe-weekly-hours";
 import { describeUpcomingDays } from "@/core/scheduling/upcoming-days";
@@ -40,6 +40,8 @@ const MEDIA_REPLY = "Por ahora solo leo texto. ¿Me cuentas por aquí en qué te
 export const BUSY_HANDOFF_REPLY = "Para atenderte mejor, ya le avisé a Luis. Te responderá en unos momentos por este mismo chat.";
 export const RATE_LIMIT_REPLY = "En un momento te vuelvo a responder, o Luis lo hará en persona.";
 const CATALOG_URL = "https://dluissbarbershop.com/#servicios";
+const LOCAL_HOURS = /\b(?:horario (?:de atencion|del local|de la barberia)|a que hora (?:abren?|abrimos|cierran?|cerramos))\b/u;
+const WEEKDAYS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
 const HANDOFF_REPLY = "Le pasaré tu mensaje a Luis para que te atienda personalmente en cuanto pueda.";
 const BOOK_CUT = /\b(?:reserv\w*|agend\w*|separ\w*|dame (?:una )?hora|quiero (?:una )?cita)\b/i;
 
@@ -389,6 +391,20 @@ export class ConversationAssistant implements AiAssistantPort {
     return describeWeeklyHours(week);
   }
 
+  private async openingHoursReply(text: string, now: Date): Promise<string> {
+    const today = shopDateOf(now);
+    const relativeDay = /\bhoy\b/u.test(text) ? today : /\bmanana\b/u.test(text) ? addDays(today, 1) : undefined;
+    const day = relativeDay ? shopWeekday(relativeDay) : WEEKDAYS.findIndex((name) => text.split(/\W+/u).includes(normalizeText(name)));
+    if (day < 0) {
+      const weekly = await this.hoursLine();
+      return weekly ? `Nuestro horario es ${whatsappHours(weekly)}.` : "Todavía no hay un horario configurado para el local.";
+    }
+    const hours = await this.deps.schedule.findBusinessHours(day);
+    const when = relativeDay ? (relativeDay === today ? "Hoy" : "Mañana") : `El ${WEEKDAYS[day]}`;
+    const clock = (minute: number) => whatsappHours(shopTime(shopInstant(today, minute)));
+    return hours.length ? `${when} atendemos ${hours.map((h) => `de ${clock(h.openMinute)} a ${clock(h.closeMinute)}`).join(" y ")}` : `${when} el local está cerrado.`;
+  }
+
   private async overLimit(phone: string, now: Date): Promise<boolean> {
     const { conversations } = this.deps;
     const ago = (ms: number) => new Date(now.getTime() - ms);
@@ -401,6 +417,9 @@ export class ConversationAssistant implements AiAssistantPort {
   /** `done`: lo que cambió citas; `looked`: consultas con resultado, para contestar si el modelo ya no responde. */
   private async converse(phone: string, text: string, now: Date, contact: string | undefined, done: Mutation[], looked: Mutation[]): Promise<AssistantReply> {
     const plain = normalizeText(text);
+    if (LOCAL_HOURS.test(plain) && !/\b(?:cita|reserv\w*|agend\w*|cancel\w*|reprogram\w*)\b/u.test(plain)) {
+      return this.openingHoursReply(plain, now);
+    }
     if (EDIT_INTENT.test(plain) || CANCEL_INTENT.test(plain) || /^(?:no|olvidalo|ya no|otra cita|nueva cita)[.! ]*$/.test(plain)) {
       await this.deps.memory?.clearPending(phone);
     }

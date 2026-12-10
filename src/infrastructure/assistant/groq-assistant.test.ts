@@ -56,6 +56,18 @@ test("el prompt orienta al cliente indeciso y ofrece dos horas concretas", () =>
   expect(prompt).toContain("confirma antes de reservar");
 });
 
+test.each([
+  ["¿A qué hora abren hoy?", "Hoy atendemos de 9:00 a. m. a 1:00 p. m. y de 2:00 p. m. a 8:00 p. m."],
+  ["¿A qué hora cierran el domingo?", "El domingo el local está cerrado."],
+  ["¿Cuál es el horario de atención?", "Nuestro horario es lun–sáb 9:00 a. m.–1:00 p. m. y 2:00 p. m.–8:00 p. m.; dom cerrado."],
+])("lee business_hours sin pedir un servicio ante %s", async (question, reply) => {
+  const t = makeAssistant([]);
+  await t.assistant.handleMessage(message(question));
+  expect(t.fetchImpl).not.toHaveBeenCalled();
+  expect(t.executeTool).not.toHaveBeenCalled();
+  expect(t.sendText).toHaveBeenCalledWith(ME, reply);
+});
+
 const ME = "51900000001";
 const message = (text: string) => ({ id: "wamid.1", from: ME, text });
 const call = (id: string, name: string, args: unknown = {}) => ({ id, type: "function", function: { name, arguments: JSON.stringify(args) } });
