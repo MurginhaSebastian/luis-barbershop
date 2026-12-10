@@ -15,7 +15,10 @@ import { AT_RISK_MINUTES_BEFORE, REMINDER_MINUTES_BEFORE } from "@/core/scheduli
 export const REMINDER_TEMPLATE = "recordatorio_cita";
 
 export interface ConfirmationCycleDeps {
-  appointments: IAppointmentRepository;
+  appointments: IAppointmentRepository & {
+    /** Completa citas PENDING o CONFIRMED que ya terminaron, comprobando su estado al guardar. */
+    completeFinished(at: Date): Promise<number>;
+  };
   customers: ICustomerRepository;
   confirmations: IConfirmationRepository;
   /** null: WhatsApp sin configurar. Nadie pudo confirmar, así que nada se pone en riesgo. */
@@ -32,6 +35,8 @@ export interface CycleReport {
   atRisk: number;
   /** Seguían en riesgo a su hora: vencidas. */
   expired: number;
+  /** Citas que terminaron y quedaron registradas para el historial. */
+  completed: number;
   /** Avisos que no salieron (la cita cambia de estado igual). */
   failed: number;
 }
@@ -45,7 +50,7 @@ export class ConfirmationCycleUseCase {
   constructor(private readonly deps: ConfirmationCycleDeps) {}
 
   async run(): Promise<CycleReport> {
-    const report: CycleReport = { reminded: 0, atRisk: 0, expired: 0, failed: 0 };
+    const report: CycleReport = { reminded: 0, atRisk: 0, expired: 0, completed: 0, failed: 0 };
     const now = this.deps.now();
     if (this.deps.messaging) {
       // Solo las que recibieron código al reservar: las demás no tenían cómo confirmar y las decide el barbero.
@@ -59,6 +64,7 @@ export class ConfirmationCycleUseCase {
       await this.putAtRisk(withCode.map((p) => p.appointment), now, report);
     }
     await this.expireAtRisk(now, report);
+    report.completed = await this.deps.appointments.completeFinished(now);
     return report;
   }
 

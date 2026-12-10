@@ -1,7 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { getUseCases } from "@/infrastructure/container";
 
-// Ciclo de confirmaciones: aviso de -35 min, en riesgo a los -15 y vencida a su hora (ConfirmationCycleUseCase).
+// Ciclo de confirmaciones y cierre de citas terminadas (ConfirmationCycleUseCase).
 // Lo llama un programador cada 5 minutos (Vercel Cron, Railway, cron-job.org…) con la cabecera
 // `Authorization: Bearer <CRON_SECRET>`.
 export async function GET(request: Request) {

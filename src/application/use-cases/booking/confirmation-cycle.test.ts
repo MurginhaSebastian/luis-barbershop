@@ -34,6 +34,7 @@ function makeDeps() {
       findById: async (id) => appointments.get(id) ?? null,
       findInRange: async () => [],
       findByStatusFrom: async (status, from) => [...appointments.values()].filter((a) => a.status === status && a.slot.end > from),
+      completeFinished: vi.fn(async () => 0),
       findByBarberInRange: async () => [],
       findByCustomerFrom: async () => [],
       save: async () => {},
@@ -89,7 +90,7 @@ describe("A) aviso de -35 min", () => {
   test("a los 35 min pide confirmar con botones que traen su código, una sola vez", async () => {
     t.pending("a1");
     expect(await at("15:24")).toMatchObject({ reminded: 0 }); // faltan 36
-    expect(await at("15:25")).toEqual({ reminded: 1, atRisk: 0, expired: 0, failed: 0 });
+    expect(await at("15:25")).toEqual({ reminded: 1, atRisk: 0, expired: 0, completed: 0, failed: 0 });
     expect(t.sendTemplate).toHaveBeenCalledWith(PEDRO.phone, REMINDER_TEMPLATE, ["Pedro", "16:00", "15:45"], [
       "Confirmo mi cita KRT482",
       "Cancelar KRT482",
@@ -141,9 +142,17 @@ describe("B) liberación condicional a los -15 min", () => {
     t.pending("a1");
     const off = new ConfirmationCycleUseCase({ ...t.deps, messaging: null });
     t.clock.now = lima("15:50");
-    expect(await off.run()).toEqual({ reminded: 0, atRisk: 0, expired: 0, failed: 0 });
+    expect(await off.run()).toEqual({ reminded: 0, atRisk: 0, expired: 0, completed: 0, failed: 0 });
     expect(status()).toBe(AppointmentStatus.PENDING);
   });
+});
+
+test("cierra citas terminadas también con WhatsApp desactivado", async () => {
+  const now = lima("16:30");
+  vi.mocked(t.deps.appointments.completeFinished).mockResolvedValueOnce(2);
+  const off = new ConfirmationCycleUseCase({ ...t.deps, messaging: null, now: () => now });
+  expect(await off.run()).toMatchObject({ completed: 2 });
+  expect(t.deps.appointments.completeFinished).toHaveBeenCalledWith(now);
 });
 
 describe("C) vencimiento", () => {

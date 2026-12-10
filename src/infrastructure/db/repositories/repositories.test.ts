@@ -52,7 +52,7 @@ const CERA = "00000000-0000-4000-8000-000000000021";
 
 describe.skipIf(!baseUrl)("repositorios Drizzle (Postgres)", () => {
   let db: Db;
-  let deps: ConstructorParameters<typeof CreateAppointmentUseCase>[0];
+  let deps: ConstructorParameters<typeof CreateAppointmentUseCase>[0] & { appointments: DrizzleAppointmentRepository };
 
   beforeAll(async () => {
     const admin = new Client({ connectionString: baseUrl });
@@ -592,8 +592,8 @@ describe.skipIf(!baseUrl)("repositorios Drizzle (Postgres)", () => {
       expect(booked).toMatchObject({ ok: true, data: { appointment: { status: "PENDING" } } });
 
       // 10:00 en Lima = 15:00 UTC. Correr el ciclo dos veces en el mismo minuto, o cada minuto, no repite el aviso.
-      expect(await at("14:30")).toEqual({ reminded: 1, atRisk: 0, expired: 0, failed: 0 });
-      expect(await at("14:30")).toEqual({ reminded: 0, atRisk: 0, expired: 0, failed: 0 });
+      expect(await at("14:30")).toEqual({ reminded: 1, atRisk: 0, expired: 0, completed: 0, failed: 0 });
+      expect(await at("14:30")).toEqual({ reminded: 0, atRisk: 0, expired: 0, completed: 0, failed: 0 });
       expect(await at("14:31")).toMatchObject({ reminded: 0 });
       expect(sendTemplate).toHaveBeenCalledTimes(1);
       expect(sendTemplate).toHaveBeenCalledWith("51900000077", "recordatorio_cita", expect.any(Array), [
@@ -609,15 +609,22 @@ describe.skipIf(!baseUrl)("repositorios Drizzle (Postgres)", () => {
       expect(await statuses()).toEqual(["EXPIRED"]);
     });
 
-    test("pendientes o confirmadas cuya hora ya pasó no pasan solas a vencida ni a no vino: las decide Luis", async () => {
+    test("el cron completa las pendientes y confirmadas al terminar, sin tocar canceladas ni ausentes", async () => {
       const { at } = world();
       const pending = await book(utc("15:00"));
       await new DrizzleConfirmationRepository(db).save({ appointmentId: pending.id, code: "KRT482", confirmBy: utc("14:45") });
       const confirmed = await book(utc("16:00"), "900000002");
       await deps.appointments.updateStatus(confirmed.changeStatus(AppointmentStatus.CONFIRMED), AppointmentStatus.PENDING);
 
-      expect(await at("17:30")).toEqual({ reminded: 0, atRisk: 0, expired: 0, failed: 0 });
-      expect((await statuses()).sort()).toEqual(["CONFIRMED", "PENDING"]);
+      for (const status of [AppointmentStatus.CANCELLED, AppointmentStatus.NO_SHOW]) {
+        const closed = await book(utc("16:30"), status === AppointmentStatus.CANCELLED ? "900000003" : "900000004");
+        await deps.appointments.updateStatus(closed.changeStatus(status), AppointmentStatus.PENDING);
+      }
+      expect(await at("16:29")).toMatchObject({ completed: 1 });
+      expect((await statuses()).sort()).toEqual(["CANCELLED", "COMPLETED", "CONFIRMED", "NO_SHOW"]);
+      expect(await at("16:30")).toMatchObject({ completed: 1 });
+      expect((await statuses()).sort()).toEqual(["CANCELLED", "COMPLETED", "COMPLETED", "NO_SHOW"]);
+      expect(await at("17:30")).toMatchObject({ completed: 0 });
     });
   });
 });
