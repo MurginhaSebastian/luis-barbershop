@@ -100,6 +100,23 @@ describe.skipIf(!baseUrl)("repositorios Drizzle (Postgres)", () => {
       })
     ).appointment;
 
+  test("la bandeja conserva un lote fallido, lo recupera y evita reprocesar ids completados", async () => {
+    const inbox = new DrizzleProcessedMessageRepository(db);
+    const phone = "51900000001";
+    const messages = ["quiero fade", "mañana"].map((text, index) => ({ batchable: true, message: { id: `wamid.${index}`, from: phone, text } }));
+    const ids = messages.map(({ message }) => message.id);
+    expect(await inbox.enqueue(messages)).toEqual(messages);
+    expect(await inbox.enqueue(messages)).toEqual([]);
+    await expect(inbox.runQueued(phone, ids, async () => { throw new Error("asistente no disponible"); })).rejects.toThrow("asistente no disponible");
+    expect(await inbox.queued()).toEqual(messages);
+    const handle = vi.fn(async () => "atendido");
+    const outcomes = await Promise.all([inbox.runQueued(phone, ids, handle), inbox.runQueued(phone, ids, handle)]);
+    expect(outcomes.filter(Boolean)).toEqual(["atendido"]);
+    expect(handle).toHaveBeenCalledExactlyOnceWith(messages.map(({ message }) => message));
+    expect(await inbox.queued()).toEqual([]);
+    expect(await inbox.enqueue(messages)).toEqual([]);
+  });
+
   test("el estado combina el borrador y consume una propuesta una sola vez por celular", async () => {
     const first = new DrizzleConversationStateRepository(db);
     const second = new DrizzleConversationStateRepository(db);
