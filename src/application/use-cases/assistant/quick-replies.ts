@@ -4,6 +4,7 @@ import { SHOP_NAME } from "@/core/entities/site";
 /** La frase fija ante desvíos: la usan el prompt (regla 1) y la respuesta sin modelo. */
 export const OFFTOPIC_REPLY = "Solo puedo ayudarte con citas, horarios y servicios de " + SHOP_NAME + ".";
 export const HANDOFF_REPLY = "Para este tema te comunico directamente con Luis, en breve te responde.";
+export const AUDIO_REPLY = "Por ahora solo leo mensajes de texto; escríbeme por aquí qué corte y hora deseas.";
 
 /** El bot comparte número con Luis (coexistencia de Meta): derivarlo a su número lo mandaría a este mismo chat. */
 export function sharesChat(whatsapp: string, botNumber?: string | null): boolean {

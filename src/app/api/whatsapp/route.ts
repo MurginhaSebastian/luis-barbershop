@@ -51,7 +51,7 @@ const notification = z.object({
 
 type Message = NonNullable<z.infer<typeof notification>["entry"][number]["changes"][number]["value"]["messages"]>[number];
 
-const MEDIA_TYPES = new Set(["audio", "image", "sticker", "video", "document"]);
+const MEDIA_TYPES = new Set(["audio", "image", "video", "document"]);
 
 /** Lo que dijo el cliente: el texto, el de la respuesta rápida o el id del botón o la opción que tocó. */
 function messageText(m: Message): string | undefined {
@@ -96,10 +96,10 @@ export async function POST(request: Request) {
     .filter((change) => change.field === "messages")
     .flatMap((change) => change.value.messages ?? [])
     .flatMap((m) => {
-      if (!m.from) return [];
+      if (!m.from || m.type === "sticker" || m.type === "reaction") return [];
       const from = normalizePhone(m.from);
       // Fotos, audios… llegan como tal: el asistente responde que solo lee texto. Reacciones y demás, en silencio.
-      if (MEDIA_TYPES.has(m.type)) return [{ batchable: false, message: { id: m.id, from, text: "", media: true as const } }];
+      if (MEDIA_TYPES.has(m.type)) return [{ batchable: false, message: { id: m.id, from, text: "", media: m.type === "audio" ? "audio" as const : true as const } }];
       const text = messageText(m);
       // Solo el texto escrito se agrupa: los botones y los códigos se atienden al momento.
       return text ? [{ batchable: m.type === "text" && !codeInMessage(text), message: { id: m.id, from, text: text.slice(0, MAX_INPUT_CHARS) } }] : [];

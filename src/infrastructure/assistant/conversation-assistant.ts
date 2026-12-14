@@ -25,7 +25,7 @@ import { codeInMessage } from "@/core/entities/confirmation";
 import { normalizePhone } from "@/core/entities/customer";
 import { cleanModelText } from "./clean-model-text";
 import { IdAliases } from "./id-aliases";
-import { HANDOFF_REPLY, isPromptInjection, OFFTOPIC_REPLY, reachLuis, requestsHuman, sharesChat } from "@/application/use-cases/assistant/quick-replies";
+import { AUDIO_REPLY, HANDOFF_REPLY, isPromptInjection, OFFTOPIC_REPLY, reachLuis, requestsHuman, sharesChat } from "@/application/use-cases/assistant/quick-replies";
 
 const MAX_TOOL_ROUNDS = 3;
 /** El texto del cliente se recorta antes de guardarlo y de mandarlo: cuida el límite de tokens por minuto. */
@@ -47,6 +47,7 @@ const BOOK_CUT = /\b(?:reserv\w*|agend\w*|separ\w*|dame (?:una )?hora|quiero (?:
 const ASKS_FOR_SLOT = /\b(?:libres?|disponib\w*|desocupad\w*|cupos?|huecos?|hay (?:hora|espacio)|tienes? (?:hora|espacio))\b/u;
 const OTHER_SERVICE = /\b(?:barbas?|fade|taper|mullet|mohicano|tinte|platinado|mechas|lavado|cejas|pestanas|unas|manicure|pedicure|balayage|keratina|dama|spa)\b/u;
 const TEXT_BOOKING_CONFIRMATION = /¿(?:me )?confirmas\b|¿(?:te )?(?:reservo|separo|agendo)\b|¿confirmo (?:tu |la )?(?:cita|reserva)\b/iu;
+const EXPECTS_RESERVATION = /^(?:(?:ok|dale|listo|perfecto|gracias)[\s,.!]+)*(?:ahi estare|nos vemos a (?:esa|la) hora|ya quedamos)\b/u;
 
 const MUTATING = new Set(["reservar_cita", "confirmar_asistencia", "cancelar_cita"]);
 const EDIT_INTENT = /\b(?:cambi(?:a|alo|ar|ame|o|arlo)|modific\w*|reprogram\w*|mover|muev\w*|misma hora|quise decir|no (?:es|era) (?:para |a )?las?|era (?:a |para )?las?)\b/i;
@@ -170,6 +171,7 @@ export function systemPrompt(
     `No ofrezcas ni sugieras al dueño${owner ? " (" + owner + ")" : ""} por iniciativa propia. Si el cliente pregunta qué profesionales hay, menciónalo al final. Si pide a Luis, Lucho o al dueño, respeta su preferencia. Si pregunta por su cita con él o dice que ya separó o va en camino, consulta sus citas antes de sugerir otra reserva.`,
     `Si acepta cualquier profesional u hora, conserva las preferencias que sí indicó y usa ${FIRST_AVAILABLE_BARBER} cuando no eligió uno, respetando la visibilidad del dueño. Consulta con limit 2. Ofrece 2 horas concretas que devolvió la agenda, o la única si solo hay una. Pídele elegir entre esas opciones y confirma antes de reservar.`,
     "Aprovecha el BORRADOR VIGENTE y los datos del chat. Pregunta solo lo que falte y aclara una hora ambigua. No pidas el celular. Cuando tengas el servicio, la hora y el nombre, llama directamente a reservar_cita en ese mismo turno sin escribir una pregunta previa de confirmación. La herramienta valida el cupo y el servidor guarda la propuesta y pide el único sí. Si solo hay una propuesta, no digas que la cita está guardada. Usa confirmar_asistencia si pide confirmar que asistirá a una cita existente.",
+    "Si dice ‘ahí estaré’, ‘nos vemos a esa hora’ o ‘ya quedamos’, comprueba si la cita existe. Si el turno todavía no está separado, dilo en una frase corta y pide confirmar el nombre o el servicio que falte para guardarlo. No des por hecha una reserva por un cupo consultado.",
     "Para localizar, cambiar o cancelar una cita, usa listar_catalogo_y_mis_citas. Si hay varias, pregunta cuál. Usa modificar_cita para cambios y cancelar_cita solo ante una solicitud explícita. No canceles para editar ni anuncies un cambio antes de que el servidor lo confirme.",
     "Cuando sepas qué cita y qué datos cambiar, llama a modificar_cita en ese mismo turno. Con una sola cita activa puedes omitir appointmentId. Omite también el día, la hora o el barbero que el cliente quiera conservar, por ejemplo si dice misma hora. No pidas que confirme antes de llamar a modificar_cita: el servidor guarda la propuesta y hace la única pregunta de confirmación.",
     "Si dice que hoy no podrá asistir, gestiona su cita de hoy enseguida. Un aviso inequívoco sin solicitud de cambio permite al servidor cancelar la única cita aplicable. Si quiere moverla, prepara la reprogramación y conserva la cita hasta que confirme. Si hay varias citas de hoy, pregunta cuál.",
@@ -203,7 +205,7 @@ export class ConversationAssistant implements AiAssistantPort {
     }
     // Foto, audio…: respuesta fija, sin modelo ni historial.
     if (message.media) {
-      await this.sendIfActive(phone, MEDIA_REPLY);
+      await this.sendIfActive(phone, message.media === "audio" ? AUDIO_REPLY : MEDIA_REPLY);
       return { kind: "answered" };
     }
     const text = message.text.slice(0, MAX_INPUT_CHARS);
@@ -507,6 +509,26 @@ export class ConversationAssistant implements AiAssistantPort {
     ]);
     let draft = remembered?.draft;
     let pending = remembered?.pending;
+    if (EXPECTS_RESERVATION.test(plain) && !EDIT_INTENT.test(plain)) {
+      const result = await this.deps.tools.executeTool({ name: "listar_catalogo_y_mis_citas", arguments: {} }, { verifiedPhone: phone, now });
+      if (!result.ok) return "No pude comprobar tu turno. ¿Me confirmas el corte y el nombre?";
+      const expected = pending?.kind === "BOOKING_OFFER" ? new Date(pending.booking.startTime) : undefined;
+      const date = patch.date ?? (expected ? shopDateOf(expected) : draft?.date);
+      const time = patch.time ?? (expected ? shopTime(expected) : draft?.time);
+      const { myActiveAppointments } = result.data as { myActiveAppointments: { startTime: string; when: string }[] };
+      const matches = myActiveAppointments.filter(({ startTime }) => {
+        const start = new Date(startTime);
+        return (!date || shopDateOf(start) === date) && (!time || shopTime(start) === time);
+      });
+      if (matches.length === 1) return `Tu cita está guardada para el ${whatsappHours(matches[0].when).replace(/\.$/u, "")}.`;
+      if (matches.length > 1) return "Tienes más de una cita guardada. ¿A cuál te refieres?";
+      const warning = "Ese turno aún no está separado";
+      if (pending?.kind === "BOOKING_OFFER") return `${warning}; dime «sí» para guardarlo a nombre de ${pending.booking.customerName}.`;
+      const name = patch.customerName ?? draft?.customerName;
+      const cutKnown = !!(patch.serviceIds ?? draft?.serviceIds)?.length;
+      const missing = cutKnown && !name ? "el nombre" : !cutKnown && name ? "el corte" : "el corte y el nombre";
+      return `${warning}; confírmame ${missing} para guardarlo.`;
+    }
     if (!patch.customerName && draft?.serviceIds?.length && draft.time && previous?.role === "assistant" &&
       /\b(?:a nombre de quien|tu nombre|como te llamas)\b/u.test(normalizeText(previous.content)) &&
       /^[\p{L}][\p{L}'-]+(?: [\p{L}][\p{L}'-]+){0,3}$/u.test(text.trim()) &&
