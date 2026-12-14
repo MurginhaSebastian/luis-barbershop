@@ -40,7 +40,7 @@ const MEDIA_REPLY = "Por ahora solo leo texto. ¿Me cuentas por aquí en qué te
 export const BUSY_HANDOFF_REPLY = "Para atenderte mejor, ya le avisé a Luis. Te responderá en unos momentos por este mismo chat.";
 export const RATE_LIMIT_REPLY = "En un momento te vuelvo a responder, o Luis lo hará en persona.";
 const CATALOG_URL = "https://dluissbarbershop.com/#servicios";
-const INTRO = `¡Hola! Soy el asistente de ${SHOP_NAME}.`;
+const INTRO = `¡Hola! Soy el bot de ${SHOP_NAME}. Te ayudo a agendar, cambiar o cancelar citas.`;
 const LOCAL_HOURS = /\b(?:horario (?:de atencion|del local|de la barberia)|a que hora (?:abren?|abrimos|cierran?|cerramos))\b/u;
 const WEEKDAYS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
 const BOOK_CUT = /\b(?:reserv\w*|agend\w*|separ\w*|dame (?:una )?hora|quiero (?:una )?cita)\b/i;
@@ -157,7 +157,7 @@ export function systemPrompt(
     ...(location ? [`UBICACIÓN CONFIGURADA: ${location}`] : []),
     "Si preguntan a qué hora abre o cierra el local, responde desde HORARIO sin consultar cupos. Para la dirección o el mapa, usa solo la UBICACIÓN CONFIGURADA. Si falta ese dato, indícalo sin inventar.",
     "Habla de tú, en español de Perú, natural y al grano. Usa máximo 3 líneas cortas, sin markdown ni IDs internos. Da las horas con a. m. o p. m. No repitas preguntas ni datos ya dados; si eligió a Luis para un corte, no le vuelvas a preguntar por profesional o área.",
-    `Si no hay historial reciente en el chat, preséntate una sola vez con una línea: ${INTRO} Luego responde a lo que pidió. En los siguientes mensajes sigue el hilo sin volver a saludar. Menciona los recordatorios solo después de guardar la cita.`,
+    `Si no hay historial en las últimas 4 horas, preséntate una sola vez con una línea: ${INTRO} En ese mismo mensaje responde o avanza con lo que el cliente pidió. Nunca menciones comandos para hablar con Luis ni invites a pedir hablar con el dueño en el saludo. En los siguientes mensajes sigue el hilo sin volver a saludar. Menciona los recordatorios solo después de guardar la cita.`,
     "Si CONTEXTO indica INICIO DE CHAT, haz la presentación aunque el cliente ya haya dado el servicio o la hora.",
     "Ante un mensaje neutro como disculpe u ok, contesta brevemente según el hilo y sin ofrecer horarios. Si hay una propuesta pendiente, respeta el flujo de confirmación.",
     "No listes servicios, precios ni duraciones. Solo indica el precio o la duración de un servicio concreto si el cliente pregunta explícitamente cuánto cuesta o cuánto demora.",

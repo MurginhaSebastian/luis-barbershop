@@ -22,8 +22,10 @@ test("el CONTEXTO lleva la hora y los próximos días con su fecha", () => {
 });
 test("el primer turno se presenta en una línea y reserva los avisos para después de guardar", () => {
   const prompt = systemPrompt("51900000000");
-  expect(prompt).toContain("Si no hay historial reciente en el chat, preséntate una sola vez");
-  expect(prompt).toContain("¡Hola! Soy el asistente de D'luiss Barber Shop.");
+  expect(prompt).toContain("Si no hay historial en las últimas 4 horas, preséntate una sola vez");
+  expect(prompt).toContain("¡Hola! Soy el bot de D'luiss Barber Shop. Te ayudo a agendar, cambiar o cancelar citas.");
+  expect(prompt).toContain("En ese mismo mensaje responde o avanza con lo que el cliente pidió");
+  expect(prompt).toContain("Nunca menciones comandos para hablar con Luis ni invites a pedir hablar con el dueño en el saludo");
   expect(prompt).toContain("Menciona los recordatorios solo después de guardar la cita");
   expect(prompt).not.toContain("sin crear cuenta");
   expect(prompt).toContain("En los siguientes mensajes sigue el hilo sin volver a saludar");
@@ -83,8 +85,8 @@ test("la primera consulta de horario presenta al asistente una sola vez", async 
   const t = makeAssistant([]);
   await t.assistant.handleMessage(message("¿A qué hora abren hoy?"));
   await t.assistant.handleMessage(message("¿A qué hora cierran hoy?"));
-  expect(t.sendText).toHaveBeenNthCalledWith(1, ME, expect.stringMatching(/^¡Hola! Soy el asistente de D'luiss Barber Shop\.\n/));
-  expect(t.sendText.mock.calls[1][1]).not.toContain("asistente virtual");
+  expect(t.sendText).toHaveBeenNthCalledWith(1, ME, expect.stringMatching(/^¡Hola! Soy el bot de D'luiss Barber Shop\. Te ayudo a agendar, cambiar o cancelar citas\.\nHoy atendemos/u));
+  expect(t.sendText.mock.calls[1][1]).not.toContain("Soy el bot");
 });
 
 test("el prompt señala el inicio y entiende servicios, vocativos y mensajes neutros", async () => {
