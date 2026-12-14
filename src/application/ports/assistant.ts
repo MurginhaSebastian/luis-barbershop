@@ -6,8 +6,8 @@ export interface IncomingMessage {
   from: string;
   /** El texto escrito, o el que devuelve el botón o la opción de lista que tocó. */
   text: string;
-  /** Audio o archivo sin texto. `true` identifica fotos, videos y documentos. */
-  media?: true | "audio";
+  /** `text-only` pide una respuesta fija; `audio` se conserva para mensajes ya encolados. */
+  media?: true | "text-only" | "audio";
 }
 
 export type MessageOutcome =

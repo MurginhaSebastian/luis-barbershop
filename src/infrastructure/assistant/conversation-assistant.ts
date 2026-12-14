@@ -25,7 +25,7 @@ import { codeInMessage } from "@/core/entities/confirmation";
 import { normalizePhone } from "@/core/entities/customer";
 import { cleanModelText } from "./clean-model-text";
 import { IdAliases } from "./id-aliases";
-import { AUDIO_REPLY, HANDOFF_REPLY, isPromptInjection, OFFTOPIC_REPLY, requestsHuman } from "@/application/use-cases/assistant/quick-replies";
+import { HANDOFF_REPLY, isPromptInjection, OFFTOPIC_REPLY, requestsHuman } from "@/application/use-cases/assistant/quick-replies";
 
 const MAX_TOOL_ROUNDS = 3;
 /** El texto del cliente se recorta antes de guardarlo y de mandarlo: cuida el límite de tokens por minuto. */
@@ -197,7 +197,7 @@ export class ConversationAssistant implements AiAssistantPort {
     }
     // Foto, audio…: respuesta fija, sin modelo ni historial.
     if (message.media) {
-      await this.sendIfActive(phone, message.media === "audio" ? AUDIO_REPLY : MEDIA_REPLY);
+      await this.sendIfActive(phone, MEDIA_REPLY);
       return { kind: "answered" };
     }
     const text = message.text.slice(0, MAX_INPUT_CHARS);

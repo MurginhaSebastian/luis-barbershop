@@ -6,6 +6,7 @@ import { CONSULTATION_CUT_ID } from "@/core/entities/catalog";
 import { CONSULTATION_INVITE, type AppointmentProposal, type BotToolExecutor, type ToolCall, type ToolContext, type ToolResult } from "@/application/use-cases/assistant/bot-tool-executor";
 import { DEFAULT_SITE_SETTINGS } from "@/core/entities/site";
 import { HANDOFF_REPLY } from "@/application/use-cases/assistant/quick-replies";
+import { WhatsAppMediaNotice } from "@/infrastructure/whatsapp/media-notice";
 import { MessageBatcher } from "@/application/use-cases/assistant/message-batcher";
 import { contextBlock, FALLBACK_GROQ_MODEL, GroqAssistant, RATE_LIMIT_REPLY, systemPrompt } from "./groq-assistant";
 
@@ -746,10 +747,11 @@ describe("ausencia de hoy", () => {
 describe("multimedia", () => {
   test("un audio recibe una sola línea fija sin consultar al modelo", async () => {
     const t = makeAssistant([]);
-    await t.assistant.handleMessage({ ...message(""), media: "audio" });
+    const reception = new WhatsAppMediaNotice().wrap(t.assistant, { sendText: t.sendText, sendTemplate: async () => {} }, t.pause);
+    await reception.handleMessage({ ...message(""), media: "text-only" });
     expect(t.fetchImpl).not.toHaveBeenCalled();
     expect(t.executeTool).not.toHaveBeenCalled();
-    expect(t.sendText).toHaveBeenCalledExactlyOnceWith(ME, "Por ahora solo leo mensajes de texto; escríbeme por aquí qué corte y hora deseas.");
+    expect(t.sendText).toHaveBeenCalledExactlyOnceWith(ME, "Soy el bot IA de D'luiss Barber Shop y por ahora solo leo mensajes de texto. Escríbeme por aquí qué corte y hora deseas.");
   });
   test("respuesta fija, sin llamar a Groq ni guardar historial", async () => {
     const t = makeAssistant([]);

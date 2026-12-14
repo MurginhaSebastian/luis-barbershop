@@ -7,7 +7,7 @@ import type { IConfirmationRepository } from "@/application/ports/repositories/c
 import type { ICustomerRepository } from "@/application/ports/repositories/customer-repository";
 import type { ISiteSettingsRepository } from "@/application/ports/repositories/site-settings-repository";
 import { shopDateTime } from "@/application/shop-time";
-import { AUDIO_REPLY, reachLuis, SAME_CHAT_HANDOFF, sharesChat } from "@/application/use-cases/assistant/quick-replies";
+import { reachLuis, SAME_CHAT_HANDOFF, sharesChat } from "@/application/use-cases/assistant/quick-replies";
 import { type Appointment, AppointmentStatus } from "@/core/entities/appointment";
 import {
   type BookingConfirmation,
@@ -86,10 +86,6 @@ export class BookingConfirmationUseCase implements AiAssistantPort {
     const messaging = this.deps.messaging;
     if (!messaging) return { kind: "ignored" };
     const phone = normalizePhone(message.from);
-    if (message.media === "audio") {
-      await messaging.sendText(phone, AUDIO_REPLY);
-      return { kind: "answered" };
-    }
     const outcome = await this.confirmFrom(phone, message.text);
     await messaging.sendText(phone, await this.reply(outcome));
     return outcome;

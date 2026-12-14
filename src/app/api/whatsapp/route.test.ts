@@ -85,20 +85,20 @@ describe("verificación de Meta (GET)", () => {
 });
 
 describe("agrupador de textos", () => {
-  test.each(["sticker", "reaction"])("ignora %s aun cuando llega firmado por Meta", async (type) => {
+  test("ignora reacciones aun cuando llegan firmadas por Meta", async () => {
     const payload = textMessage("x");
-    payload.entry[0].changes[0].value.messages[0].type = type;
+    payload.entry[0].changes[0].value.messages[0].type = "reaction";
     expect((await post(payload)).status).toBe(200);
     expect(mocks.enqueue).not.toHaveBeenCalled();
     expect(mocks.schedule).not.toHaveBeenCalled();
     expect(mocks.afterResponse).toHaveLength(0);
   });
 
-  test("encola el audio como multimedia directa", async () => {
+  test.each(["sticker", "audio", "image"])("encola %s como aviso directo de texto", async (type) => {
     const payload = textMessage("x");
-    payload.entry[0].changes[0].value.messages[0].type = "audio";
+    payload.entry[0].changes[0].value.messages[0].type = type;
     expect((await post(payload)).status).toBe(200);
-    expect(mocks.enqueue).toHaveBeenCalledWith(accepted({ text: "", media: "audio" }));
+    expect(mocks.enqueue).toHaveBeenCalledWith(accepted({ text: "", media: "text-only" }));
   });
   test("un texto queda guardado antes del 200 y se agrupa después", async () => {
     const response = await post(textMessage("quiero un fade"));
@@ -129,7 +129,7 @@ describe("agrupador de textos", () => {
     await post(image);
     expect(mocks.enqueue).toHaveBeenNthCalledWith(1, accepted({ text: "Confirmo mi cita KRT482" }));
     expect(mocks.enqueue).toHaveBeenNthCalledWith(2, accepted({ text: "quiero un fade" }));
-    expect(mocks.enqueue).toHaveBeenNthCalledWith(3, accepted({ media: true }));
+    expect(mocks.enqueue).toHaveBeenNthCalledWith(3, accepted({ media: "text-only" }));
     expect(mocks.schedule).not.toHaveBeenCalled();
   });
 });
@@ -206,7 +206,7 @@ describe("avisos de Meta (POST)", () => {
     const image = textMessage("x");
     image.entry[0].changes[0].value.messages[0].type = "image";
     await post(image);
-    expect(mocks.enqueue).toHaveBeenCalledWith(accepted({ id: "wamid.1", from: "51900000001", text: "", media: true }));
+    expect(mocks.enqueue).toHaveBeenCalledWith(accepted({ id: "wamid.1", from: "51900000001", text: "", media: "text-only" }));
   });
 
   test("mensajes de otro número del negocio, reacciones o sin remitente se ignoran", async () => {

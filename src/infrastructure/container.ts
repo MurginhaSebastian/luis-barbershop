@@ -35,8 +35,10 @@ import { DrizzleProcessedMessageRepository, type QueuedMessage } from "./db/repo
 import { readWhatsAppConfig, WhatsAppCloudSender } from "./whatsapp/whatsapp-cloud";
 import type { IMessagingService } from "@/application/ports/messaging";
 import { withDevReplies } from "./whatsapp/dev-replies";
+import { WhatsAppMediaNotice } from "./whatsapp/media-notice";
 
 const devReplies = (m: IMessagingService) => (process.env.NODE_ENV !== "production" ? withDevReplies(m) : m);
+const mediaNotice = new WhatsAppMediaNotice();
 
 /** Raíz de composición: único sitio donde los casos de uso reciben sus implementaciones concretas. */
 export function getUseCases() {
@@ -91,7 +93,7 @@ export function getUseCases() {
     /** Lo que escriben al número automático: se reclama cada mensaje y lo atiende el asistente elegido. */
     incomingMessages: new HandleIncomingMessageUseCase({
       processedMessages: deps.processedMessages,
-      assistant: selectAssistant(process.env, {
+      assistant: mediaNotice.wrap(selectAssistant(process.env, {
         ...deps,
         fallback: bookingConfirmation,
         botNumber: deps.confirmationNumber,
@@ -111,7 +113,7 @@ export function getUseCases() {
             date: appointment.slot.start,
           }));
         },
-      }),
+      }), deps.messaging, assistantPause),
     }),
     getAgenda: new GetAgendaUseCase(deps),
     assistantPause,
