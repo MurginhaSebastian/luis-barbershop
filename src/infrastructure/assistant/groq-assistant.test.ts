@@ -719,6 +719,14 @@ describe("traspaso a Luis en un chat compartido", () => {
     expect(t.sendText).toHaveBeenCalledWith(ME, HANDOFF_REPLY);
     expect(t.pause.handoff).toHaveBeenCalledWith(ME);
   });
+
+  test.each(["Hola Luis", "Quiero un Fade con Luis"])("%s mantiene el chat con el bot", async (incoming) => {
+    const t = makeAssistant([groq({ content: "¿Para qué día?" })], undefined, undefined, undefined, SHARED);
+    await t.assistant.handleMessage(message(incoming));
+    expect(t.sendText).toHaveBeenCalledExactlyOnceWith(ME, "¿Para qué día?");
+    expect(t.executeTool).not.toHaveBeenCalled();
+    expect(t.pause.handoff).not.toHaveBeenCalled();
+  });
 });
 
 describe("ausencia de hoy", () => {
