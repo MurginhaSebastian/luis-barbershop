@@ -46,6 +46,7 @@ const WEEKDAYS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes
 const BOOK_CUT = /\b(?:reserv\w*|agend\w*|separ\w*|dame (?:una )?hora|quiero (?:una )?cita)\b/i;
 const ASKS_FOR_SLOT = /\b(?:libres?|disponib\w*|desocupad\w*|cupos?|huecos?|hay (?:hora|espacio)|tienes? (?:hora|espacio))\b/u;
 const OTHER_SERVICE = /\b(?:barbas?|fade|taper|mullet|mohicano|tinte|platinado|mechas|lavado|cejas|pestanas|unas|manicure|pedicure|balayage|keratina|dama|spa)\b/u;
+const TEXT_BOOKING_CONFIRMATION = /¿(?:me )?confirmas\b|¿(?:te )?(?:reservo|separo|agendo)\b|¿confirmo (?:tu |la )?(?:cita|reserva)\b/iu;
 
 const MUTATING = new Set(["reservar_cita", "confirmar_asistencia", "cancelar_cita"]);
 const EDIT_INTENT = /\b(?:cambi(?:a|alo|ar|ame|o|arlo)|modific\w*|reprogram\w*|mover|muev\w*|misma hora|quise decir|no (?:es|era) (?:para |a )?las?|era (?:a |para )?las?)\b/i;
@@ -168,7 +169,7 @@ export function systemPrompt(
     `Consulta consultar_huecos_dinamicos sin serviceIds si pregunta por una hora concreta y aún no eligió servicio. Es una consulta de corte base, no una reserva. Contesta si está libre u ofrece hasta 2 horas cercanas y en la misma línea pregunta qué corte quiere y su nombre. Usa las fechas de CONTEXTO y el HORARIO semanal. La tarde empieza a las ${AFTERNOON_FROM_HOUR}:00 en Lima. Pasa la hora concreta en time. Si hay servicio, consulta sus cupos y ofrece hasta 3 horas reales. Si el turno no está libre, ofrece las alternativas disponibles. Nunca inventes disponibilidad.`,
     `No ofrezcas ni sugieras al dueño${owner ? " (" + owner + ")" : ""} por iniciativa propia. Si el cliente pregunta qué profesionales hay, menciónalo al final. Si pide a Luis, Lucho o al dueño, respeta su preferencia. Si pregunta por su cita con él o dice que ya separó o va en camino, consulta sus citas antes de sugerir otra reserva.`,
     `Si acepta cualquier profesional u hora, conserva las preferencias que sí indicó y usa ${FIRST_AVAILABLE_BARBER} cuando no eligió uno, respetando la visibilidad del dueño. Consulta con limit 2. Ofrece 2 horas concretas que devolvió la agenda, o la única si solo hay una. Pídele elegir entre esas opciones y confirma antes de reservar.`,
-    "Aprovecha el BORRADOR VIGENTE y los datos del chat. Pregunta solo lo que falte y aclara una hora ambigua. No pidas el celular. Para preparar una cita, usa reservar_cita con la hora devuelta por la agenda y espera la confirmación del cliente. El servidor confirma la propuesta pendiente. Si quedó pendiente, no digas que está confirmada. Usa confirmar_asistencia si pide confirmar que asistirá a una cita existente.",
+    "Aprovecha el BORRADOR VIGENTE y los datos del chat. Pregunta solo lo que falte y aclara una hora ambigua. No pidas el celular. Cuando tengas el servicio, la hora y el nombre, llama directamente a reservar_cita en ese mismo turno sin escribir una pregunta previa de confirmación. La herramienta valida el cupo y el servidor guarda la propuesta y pide el único sí. Si solo hay una propuesta, no digas que la cita está guardada. Usa confirmar_asistencia si pide confirmar que asistirá a una cita existente.",
     "Para localizar, cambiar o cancelar una cita, usa listar_catalogo_y_mis_citas. Si hay varias, pregunta cuál. Usa modificar_cita para cambios y cancelar_cita solo ante una solicitud explícita. No canceles para editar ni anuncies un cambio antes de que el servidor lo confirme.",
     "Cuando sepas qué cita y qué datos cambiar, llama a modificar_cita en ese mismo turno. Con una sola cita activa puedes omitir appointmentId. Omite también el día, la hora o el barbero que el cliente quiera conservar, por ejemplo si dice misma hora. No pidas que confirme antes de llamar a modificar_cita: el servidor guarda la propuesta y hace la única pregunta de confirmación.",
     "Si dice que hoy no podrá asistir, gestiona su cita de hoy enseguida. Un aviso inequívoco sin solicitud de cambio permite al servidor cancelar la única cita aplicable. Si quiere moverla, prepara la reprogramación y conserva la cita hasta que confirme. Si hay varias citas de hoy, pregunta cuál.",
@@ -385,10 +386,10 @@ export class ConversationAssistant implements AiAssistantPort {
     return this.deps.memory ? { text, pending: { kind: "APPOINTMENT_PROPOSAL", proposal } } : proposalTurn(text, proposal);
   }
 
-  private bookingReply(result: { message: string; data?: unknown }): AssistantReply {
+  private bookingReply(result: { message: string; data?: unknown }, isNew = false): AssistantReply {
     const data = result.data as { booking?: BookingOffer; allowConsultation?: boolean } | undefined;
     return this.deps.memory && data?.booking
-      ? { text: result.message, pending: { kind: "BOOKING_OFFER", booking: data.booking, allowConsultation: !!data.allowConsultation } }
+      ? { text: `${isNew ? `${INTRO}\n` : ""}${conciseReply(result.message)}`, pending: { kind: "BOOKING_OFFER", booking: data.booking, allowConsultation: !!data.allowConsultation } }
       : result.message;
   }
 
@@ -506,6 +507,12 @@ export class ConversationAssistant implements AiAssistantPort {
     ]);
     let draft = remembered?.draft;
     let pending = remembered?.pending;
+    if (!patch.customerName && draft?.serviceIds?.length && draft.time && previous?.role === "assistant" &&
+      /\b(?:a nombre de quien|tu nombre|como te llamas)\b/u.test(normalizeText(previous.content)) &&
+      /^[\p{L}][\p{L}'-]+(?: [\p{L}][\p{L}'-]+){0,3}$/u.test(text.trim()) &&
+      !/\b(?:si|dale|ok|no|hola|gracias|listo|confirmo|manana|hoy|libre|puedo|quiero)\b/u.test(plain) && !isGenericName(text)) {
+      patch.customerName = text.trim();
+    }
     const askedTime = patch.time;
     if (askedTime && ASKS_FOR_SLOT.test(plain) && !OTHER_SERVICE.test(plain) && !editing && !pending && !patch.serviceIds?.length && !draft?.serviceIds?.length &&
       (patch.date || !/\b(?:proxim[oa]|semana)\b|\d{1,2}\/\d{1,2}/u.test(plain))) {
@@ -530,6 +537,19 @@ export class ConversationAssistant implements AiAssistantPort {
         await memory.mergeDraft(phone, patch, now);
         draft = { ...draft, ...patch };
       }
+    }
+    const bookingIntent = !editing && !CANCEL_INTENT.test(plain) && !ASKS_FOR_SLOT.test(plain) && !requestsHuman(text) &&
+      !/\b(?:si|o|sino|no|quizas|tal vez)\b/u.test(plain) &&
+      (!!patch.customerName || (Object.keys(patch).length > 0 && BOOK_CUT.test(plain)));
+    if (memory && !pending && bookingIntent && draft?.serviceIds?.length && draft.time && draft.customerName &&
+      (draft.date || !/\b(?:proxim[oa]|semana)\b|\d{1,2}\/\d{1,2}/u.test(plain))) {
+      if (await this.deps.pause.active(phone)) return "";
+      const booking = { serviceIds: draft.serviceIds, barberId: draft.barberId, customerName: draft.customerName,
+        startTime: `${draft.date ?? shopDateOf(now)}T${draft.time}:00-05:00` };
+      const result = await this.deps.tools.executeTool({ name: "reservar_cita", arguments: booking }, {
+        verifiedPhone: phone, now, prepareBooking: true, ...(allowConsultation && { allowConsultation }),
+      });
+      if (!result.ok) return result.error === "BOOKING_OFFER" ? this.bookingReply(result, history.length === 0) : result.message;
     }
     const visibleDraft = draft && {
       ...draft,
@@ -557,6 +577,14 @@ export class ConversationAssistant implements AiAssistantPort {
       if (calls.length === 0 || !withTools) {
         const text = cleanModelText(answer.content ?? "");
         if (calls.length > 0 || !text || readProposalTurn(text).proposal) throw new ModelProviderError("sin respuesta en texto", true);
+        if (!editing && !pending && TEXT_BOOKING_CONFIRMATION.test(text)) {
+          if (round === 0) {
+            messages.push({ role: "user", content: "Control del sistema: no hagas una confirmación en texto libre. Si sabes servicio, hora y nombre, llama a reservar_cita ahora. Si falta algo, pregunta solo por ese dato." });
+            continue;
+          }
+          const missing = [!draft?.serviceIds?.length && "el corte", !draft?.time && "la hora", !draft?.customerName && "tu nombre"].filter(Boolean);
+          return missing.length ? `Para separar el turno me falta ${missing.join(", ")}.` : "Todavía no pude separar ese turno. ¿Te reviso otra hora?";
+        }
         // WhatsApp marca la negrita con un solo asterisco.
         return aliases.strip(text).replace(/\*\*(.+?)\*\*/g, "*$1*");
       }
@@ -584,7 +612,7 @@ export class ConversationAssistant implements AiAssistantPort {
           if (!result.ok && result.error === "APPOINTMENT_PROPOSAL") return this.editReply(result.message, result.data as AppointmentProposal);
           if (!result.ok && result.error === "CONSULTATION_INVITE") return result.message;
           if (!result.ok && result.error === "BOOKING_OFFER") {
-            const reply = this.bookingReply(result);
+            const reply = this.bookingReply(result, history.length === 0);
             if (typeof reply !== "string" && reply.pending?.kind === "BOOKING_OFFER") {
               const { booking } = reply.pending;
               const start = new Date(booking.startTime);
@@ -755,11 +783,12 @@ function draftFromText(
       : /(?<!\bla )\bmanana\b/.test(plain) ? addDays(today, 1)
         : /\bhoy\b/.test(plain) ? today
           : weekday >= 0 ? addDays(today, (weekday - shopWeekday(today) + 7) % 7) : undefined;
-  const clock = /(?:^[ \t]*|\ba las? )([01]?\d|2[0-3])(?::([0-5]\d))?[ \t]*([ap])?\.?[ \t]*m?\.?(?=\s|[?!,;.]|$)/m.exec(plain);
+  const clock = /(?:^[ \t]*|\ba las? )([01]?\d|2[0-3])(?::([0-5]\d))?[ \t]*([ap])?\.?[ \t]*m?\.?(?=\s|[?!,;.]|$)/m.exec(plain) ??
+    /\b([01]?\d|2[0-3])(?::([0-5]\d))?[ \t]*([ap])\.?[ \t]*m\b/u.exec(plain);
   const hour = clock ? Number(clock[1]) : -1;
   const time = clock && (clock[3] ? hour >= 1 && hour <= 12 : hour === 0 || hour > 12 || clock[1].startsWith("0"))
     ? String(clock[3] ? hour % 12 + (clock[3] === "p" ? 12 : 0) : hour).padStart(2, "0") + ":" + (clock[2] ?? "00") : undefined;
-  const name = /(?:^|\b)(?:a nombre de|me llamo|mi nombre es)\s+([\p{L}][\p{L} '-]{1,58})(?=$|[.,!?;\n])/iu.exec(text)?.[1].trim();
+  const name = /(?:^|\b)(?:a nombre de|me llamo|mi nombre es|soy)\s+([\p{L}][\p{L} '-]{1,58})(?=$|[.,!?;\n])/iu.exec(text)?.[1].trim();
   return {
     ...(serviceIds.length && { serviceIds }),
     ...(barber && { barberId: barber.id }),

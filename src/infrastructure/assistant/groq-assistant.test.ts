@@ -402,7 +402,7 @@ describe("varias rondas de herramientas", () => {
   test("el prompt prohíbe decir confirmada si quedó pendiente, y la negrita sale en formato WhatsApp", async () => {
     const t = makeAssistant([groq({ content: "Tu cita de **Fade** con **Luis**" })]);
     await t.assistant.handleMessage(message("quiero info"));
-    expect(t.bodies()[0].messages[0].content).toContain("no digas que está confirmada");
+    expect(t.bodies()[0].messages[0].content).toContain("no digas que la cita está guardada");
     expect(t.sendText).toHaveBeenCalledWith(ME, "Tu cita de *Fade* con *Luis*");
     expect(t.history.at(-1)).toEqual({ role: "assistant", content: "Tu cita de *Fade* con *Luis*" });
   });
