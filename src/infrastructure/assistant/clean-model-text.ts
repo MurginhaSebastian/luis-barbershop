@@ -14,11 +14,25 @@ const SERVICE_EXAMPLES = /(¿qu[eé] servicio\b[^?¿()\r\n]*?\??)[ \t]*\((?:por 
 /** Caracteres invisibles y asteriscos de negrita sin texto: basura del modelo. */
 const INVISIBLE = /[\u200b-\u200d\u2060\ufeff]/g;
 const EMPTY_BOLD = /(^|\s)\*{1,2}(?=\s*[?!.,]|\s*$)/gm;
+const REASONING_TAG = /<(think|thinking|analysis|reasoning)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi;
+const META_START = /^(?:[>#*\s-]*)(?:(?:an[aá]lisis|razonamiento|verificaci[oó]n de reglas|notas? internas?|analysis|reasoning|thinking)\b|(?:es|no es) (?:el )?inicio de chat\b|como el cliente (?:pidi[oó]|pregunt[oó]|dijo)\b|puedo preguntar sin consultar\b|(?:debo|tengo que|hay que) (?:verificar|revisar|seguir|responder|consultar|llamar|preguntar)\b)/iu;
+const FINAL_LABEL = /^[>*#\s-]*(?:respuesta final|mensaje (?:final|al cliente)|final answer)\s*:?\**[ \t]*/imu;
+
+/** Descarta el preámbulo interno y conserva el mensaje separado por párrafo o con etiqueta de respuesta. */
+function stripReasoning(text: string): string {
+  const clean = text.replace(REASONING_TAG, "").trim();
+  const paragraphs = clean.split(/\n[ \t]*\n/u);
+  while (paragraphs.length && META_START.test(paragraphs[0])) {
+    const paragraph = paragraphs.shift()!;
+    const final = FINAL_LABEL.exec(paragraph);
+    if (final) return [paragraph.slice(final.index + final[0].length), ...paragraphs].join("\n\n");
+  }
+  return paragraphs.join("\n\n").replace(FINAL_LABEL, "");
+}
 
 /** Quita el relleno basura que el modelo a veces antepone a su respuesta. Si no queda nada, devuelve "". */
 export function cleanModelText(text: string): string {
-  return text
-    .replace(INVISIBLE, "")
+  return stripReasoning(text.replace(INVISIBLE, "").replace(/\r\n/g, "\n"))
     .replace(EMPTY_BOLD, "$1")
     .replace(FORMAT_HINT, "")
     .replace(SERVICE_EXAMPLES, "$1")
