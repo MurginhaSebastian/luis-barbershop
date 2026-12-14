@@ -85,6 +85,21 @@ describe("verificación de Meta (GET)", () => {
 });
 
 describe("agrupador de textos", () => {
+  test.each(["sticker", "reaction"])("ignora %s aun cuando llega firmado por Meta", async (type) => {
+    const payload = textMessage("x");
+    payload.entry[0].changes[0].value.messages[0].type = type;
+    expect((await post(payload)).status).toBe(200);
+    expect(mocks.enqueue).not.toHaveBeenCalled();
+    expect(mocks.schedule).not.toHaveBeenCalled();
+    expect(mocks.afterResponse).toHaveLength(0);
+  });
+
+  test("encola el audio como multimedia directa", async () => {
+    const payload = textMessage("x");
+    payload.entry[0].changes[0].value.messages[0].type = "audio";
+    expect((await post(payload)).status).toBe(200);
+    expect(mocks.enqueue).toHaveBeenCalledWith(accepted({ text: "", media: "audio" }));
+  });
   test("un texto queda guardado antes del 200 y se agrupa después", async () => {
     const response = await post(textMessage("quiero un fade"));
     expect(response.status).toBe(200);

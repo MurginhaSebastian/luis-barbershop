@@ -834,8 +834,8 @@ function provisionalSlotReply(result: ToolResult, requested: string, name?: stri
   const sameDay = times(data.slots);
   const next = data.alternatives?.nextFree;
   const nextHours = times(next?.slots);
-  const alternatives = sameDay ? ` Tengo ${whatsappHours(sameDay)}.`
-    : next && nextHours ? ` Tengo el ${dayMonth(next.date)} a las ${whatsappHours(nextHours)}.` : "";
+  const alternatives = sameDay ? ` Tengo ${whatsappHours(sameDay).replace(/\.$/u, "")}.`
+    : next && nextHours ? ` Tengo el ${dayMonth(next.date)} a las ${whatsappHours(nextHours).replace(/\.$/u, "")}.` : "";
   return { exact, text: `A las ${hour} no hay espacio para un corte base.${alternatives} ${ask}` };
 }
 
