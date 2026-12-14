@@ -803,9 +803,9 @@ describe("contexto", () => {
     expect(content).toContain("¿Te refieres al área de Barbería o al área de Spa y estilista?");
     expect(content).toContain("pasar por el local con una foto");
     expect(content).toContain("llama invitar_a_barberia");
-    expect(content).toContain("Consulta consultar_huecos_dinamicos únicamente con un servicio conocido");
+    expect(content).toContain("Consulta consultar_huecos_dinamicos sin serviceIds si pregunta por una hora concreta y aún no eligió servicio");
     expect(content).toContain("La tarde empieza a las 13:00");
-    expect(content).toContain("hasta 3 horas concretas");
+    expect(content).toContain("hasta 3 horas reales");
     expect(content).toContain("sin markdown ni IDs internos");
     expect(content).not.toContain("Atiendes todos los días");
   });

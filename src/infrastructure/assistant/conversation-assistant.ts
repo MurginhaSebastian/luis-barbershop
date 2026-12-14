@@ -44,6 +44,8 @@ const INTRO = `¡Hola! Soy el asistente de ${SHOP_NAME}.`;
 const LOCAL_HOURS = /\b(?:horario (?:de atencion|del local|de la barberia)|a que hora (?:abren?|abrimos|cierran?|cerramos))\b/u;
 const WEEKDAYS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
 const BOOK_CUT = /\b(?:reserv\w*|agend\w*|separ\w*|dame (?:una )?hora|quiero (?:una )?cita)\b/i;
+const ASKS_FOR_SLOT = /\b(?:libres?|disponib\w*|desocupad\w*|cupos?|huecos?|hay (?:hora|espacio)|tienes? (?:hora|espacio))\b/u;
+const OTHER_SERVICE = /\b(?:barbas?|fade|taper|mullet|mohicano|tinte|platinado|mechas|lavado|cejas|pestanas|unas|manicure|pedicure|balayage|keratina|dama|spa)\b/u;
 
 const MUTATING = new Set(["reservar_cita", "confirmar_asistencia", "cancelar_cita"]);
 const EDIT_INTENT = /\b(?:cambi(?:a|alo|ar|ame|o|arlo)|modific\w*|reprogram\w*|mover|muev\w*|misma hora|quise decir|no (?:es|era) (?:para |a )?las?|era (?:a |para )?las?)\b/i;
@@ -163,7 +165,7 @@ export function systemPrompt(
     "- Cliente recurrente (HISTORIAL DEL CLIENTE en CONTEXTO): en el primer mensaje salúdalo por su nombre si figura en CLIENTE. Pregunta si desea reservar su servicio habitual, mencionando el servicio y el profesional de su última atención, o revisar otras opciones. No inventes un nombre ni un profesional. Añade el enlace del catálogo solo si aún corresponde.",
     "Si un servicio existe en ambas áreas y el cliente no indicó cuál, por ejemplo corte o tinte, pregunta primero: ¿Te refieres al área de Barbería o al área de Spa y estilista? Si solo existe en una, continúa. No mezcles áreas ni supongas que un estilo específico está disponible.",
     "Si el cliente está indeciso sobre el servicio, oriéntalo en máximo una frase o sugiere reservar el servicio base del área elegida, como un corte en Barbería, y explícale que el profesional lo asesora en silla antes de empezar. Luego pregunta qué día y a qué hora quiere venir, sin volver a pedir datos que ya dio.",
-    `Consulta consultar_huecos_dinamicos únicamente con un servicio conocido. Usa las fechas de CONTEXTO y el HORARIO semanal. La tarde empieza a las ${AFTERNOON_FROM_HOUR}:00 en Lima. Si pide una hora concreta, pásala en time. Ofrece hasta 3 horas concretas que devolvió la agenda, priorizando la que pidió. Para reservar, copia el startTime devuelto para la opción elegida y conserva el barbero de esa consulta u opción. Si está cerrado o el servicio no cabe, ofrece las alternativas disponibles. Nunca inventes disponibilidad.`,
+    `Consulta consultar_huecos_dinamicos sin serviceIds si pregunta por una hora concreta y aún no eligió servicio. Es una consulta de corte base, no una reserva. Contesta si está libre u ofrece hasta 2 horas cercanas y en la misma línea pregunta qué corte quiere y su nombre. Usa las fechas de CONTEXTO y el HORARIO semanal. La tarde empieza a las ${AFTERNOON_FROM_HOUR}:00 en Lima. Pasa la hora concreta en time. Si hay servicio, consulta sus cupos y ofrece hasta 3 horas reales. Si el turno no está libre, ofrece las alternativas disponibles. Nunca inventes disponibilidad.`,
     `No ofrezcas ni sugieras al dueño${owner ? " (" + owner + ")" : ""} por iniciativa propia. Si el cliente pregunta qué profesionales hay, menciónalo al final. Si pide a Luis, Lucho o al dueño, respeta su preferencia. Si pregunta por su cita con él o dice que ya separó o va en camino, consulta sus citas antes de sugerir otra reserva.`,
     `Si acepta cualquier profesional u hora, conserva las preferencias que sí indicó y usa ${FIRST_AVAILABLE_BARBER} cuando no eligió uno, respetando la visibilidad del dueño. Consulta con limit 2. Ofrece 2 horas concretas que devolvió la agenda, o la única si solo hay una. Pídele elegir entre esas opciones y confirma antes de reservar.`,
     "Aprovecha el BORRADOR VIGENTE y los datos del chat. Pregunta solo lo que falte y aclara una hora ambigua. No pidas el celular. Para preparar una cita, usa reservar_cita con la hora devuelta por la agenda y espera la confirmación del cliente. El servidor confirma la propuesta pendiente. Si quedó pendiente, no digas que está confirmada. Usa confirmar_asistencia si pide confirmar que asistirá a una cita existente.",
@@ -504,6 +506,16 @@ export class ConversationAssistant implements AiAssistantPort {
     ]);
     let draft = remembered?.draft;
     let pending = remembered?.pending;
+    const askedTime = patch.time;
+    if (askedTime && ASKS_FOR_SLOT.test(plain) && !OTHER_SERVICE.test(plain) && !editing && !pending && !patch.serviceIds?.length && !draft?.serviceIds?.length &&
+      (patch.date || !/\b(?:proxim[oa]|semana)\b|\d{1,2}\/\d{1,2}/u.test(plain))) {
+      const date = patch.date ?? draft?.date ?? shopDateOf(now);
+      const barberId = patch.barberId ?? draft?.barberId;
+      const result = await this.deps.tools.executeTool({ name: "consultar_huecos_dinamicos", arguments: { date, time: askedTime, barberId, limit: 2 } }, { verifiedPhone: phone, now });
+      const reply = provisionalSlotReply(result, askedTime, patch.customerName ?? draft?.customerName);
+      if (reply.exact) await memory?.mergeDraft(phone, { ...patch, date }, now);
+      return history.length === 0 ? `${INTRO}\n${reply.text}` : reply.text;
+    }
     if (memory && editing && pending?.kind === "APPOINTMENT_PROPOSAL" && pending.proposal.kind === "edit" &&
       changesSlot(patch, pending.proposal.start, pending.proposal.barberId)) {
       await memory.clearPending(phone);
@@ -635,7 +647,7 @@ export class ConversationAssistant implements AiAssistantPort {
     if (result.ok && name === "consultar_huecos_dinamicos" && this.deps.memory) {
       const { data } = BOT_TOOLS.consultar_huecos_dinamicos.schema.safeParse(decoded);
       if (data) await this.deps.memory.mergeDraft(phone, {
-        serviceIds: data.serviceIds, date: data.date,
+        ...(data.serviceIds && { serviceIds: data.serviceIds }), date: data.date,
         ...(data.barberId !== undefined && { barberId: data.barberId }),
       }, now);
     }
@@ -735,10 +747,14 @@ function draftFromText(
       (item.isOwner && (lines.includes("lucho") || words.includes(" con lucho ")));
   });
   const iso = /\b\d{4}-\d{2}-\d{2}\b/.exec(plain)?.[0];
+  const today = shopDateOf(now);
+  const weekday = WEEKDAYS.findIndex((day) => new RegExp(`\\b${normalizeText(day)}\\b`, "u").test(plain));
   const date = iso && Number.isFinite(Date.parse(iso)) && new Date(iso).toISOString().startsWith(iso)
     ? iso
-    : /(?<!\bla )\bmanana\b/.test(plain)
-      ? addDays(shopDateOf(now), 1) : /\bhoy\b/.test(plain) ? shopDateOf(now) : undefined;
+    : /\bpasado manana\b/u.test(plain) ? addDays(today, 2)
+      : /(?<!\bla )\bmanana\b/.test(plain) ? addDays(today, 1)
+        : /\bhoy\b/.test(plain) ? today
+          : weekday >= 0 ? addDays(today, (weekday - shopWeekday(today) + 7) % 7) : undefined;
   const clock = /(?:^[ \t]*|\ba las? )([01]?\d|2[0-3])(?::([0-5]\d))?[ \t]*([ap])?\.?[ \t]*m?\.?(?=\s|[?!,;.]|$)/m.exec(plain);
   const hour = clock ? Number(clock[1]) : -1;
   const time = clock && (clock[3] ? hour >= 1 && hour <= 12 : hour === 0 || hour > 12 || clock[1].startsWith("0"))
@@ -756,6 +772,21 @@ function draftFromText(
 type SlotList = { time?: string }[];
 const times = (slots: SlotList | undefined) => (slots ?? []).slice(0, 2).map((s) => s.time).filter(Boolean).join(", ");
 const dayMonth = (date: string) => date.split("-").reverse().slice(0, 2).join("/");
+
+function provisionalSlotReply(result: ToolResult, requested: string, name?: string): { exact: boolean; text: string } {
+  const ask = name ? "¿Qué corte deseas?" : "¿Qué corte deseas y a nombre de quién?";
+  if (!result.ok) return { exact: false, text: result.message };
+  const data = result.data as { slots?: SlotList; alternatives?: { nextFree?: { date: string; slots: SlotList } } };
+  const exact = data.slots?.some(({ time }) => time === requested) ?? false;
+  const hour = whatsappHours(requested);
+  if (exact) return { exact, text: `Sí, hay espacio a las ${hour} para un corte base. ${ask}` };
+  const sameDay = times(data.slots);
+  const next = data.alternatives?.nextFree;
+  const nextHours = times(next?.slots);
+  const alternatives = sameDay ? ` Tengo ${whatsappHours(sameDay)}.`
+    : next && nextHours ? ` Tengo el ${dayMonth(next.date)} a las ${whatsappHours(nextHours)}.` : "";
+  return { exact, text: `A las ${hour} no hay espacio para un corte base.${alternatives} ${ask}` };
+}
 
 /**
  * Sin respuesta del modelo pero con consultas ya hechas en este mensaje: las horas libres (o sus alternativas) o las

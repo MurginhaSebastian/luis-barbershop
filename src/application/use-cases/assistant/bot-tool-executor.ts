@@ -375,8 +375,10 @@ export class BotToolExecutor {
   }
 
   private async freeSlots(args: Args<"consultar_huecos_dinamicos">, context: ToolContext): Promise<ToolResult> {
-    const services = await loadBookableServices(this.deps.services, args.serviceIds, context.allowConsultation);
-    const query = { barberId: args.barberId ?? null, serviceIds: args.serviceIds, date: args.date, ...(context.allowConsultation && { allowConsultation: true }) };
+    const serviceIds = args.serviceIds ?? await this.baseCutIds();
+    if (!serviceIds.length) return fail("DOMAIN_ERROR", "¿Qué corte quieres hacerte? Así reviso si hay cupo a esa hora.");
+    const services = await loadBookableServices(this.deps.services, serviceIds, context.allowConsultation);
+    const query = { barberId: args.barberId ?? null, serviceIds, date: args.date, ...(context.allowConsultation && { allowConsultation: true }) };
     const all = await this.deps.availability.execute(query, context.now);
     // La franja se filtra aquí y no en el prompt: el modelo mezclaba horas de la mañana con las de la tarde.
     const slots = args.franja ? all.filter((s) => (Number(shopTime(s.start).slice(0, 2)) >= AFTERNOON_FROM_HOUR) === (args.franja === "tarde")) : all;
@@ -387,7 +389,7 @@ export class BotToolExecutor {
       const ranked = typeof requested === "number" ? list.toSorted((a, b) => distance(a, requested) - distance(b, requested)) : list;
       return ranked.slice(0, count).map(slotView);
     };
-    const base = { date: args.date, ...(args.serviceIds.includes(CONSULTATION_CUT_ID) ? {} : { totalDurationMinutes: totalDuration(services) }), slots: options(slots) };
+    const base = { date: args.date, ...(serviceIds.includes(CONSULTATION_CUT_ID) ? {} : { totalDurationMinutes: totalDuration(services) }), slots: options(slots) };
     if (slots.length > 0) return { ok: true, data: base };
     // Ese día sí hay horas, pero no en la franja pedida: se dicen aparte.
     if (all.length > 0) return { ok: true, data: { ...base, noSlotsInFranja: true, otherSlots: options(all) } };
@@ -409,6 +411,15 @@ export class BotToolExecutor {
       nextFree: remaining > 0 && alt.nextFree ? { date: alt.nextFree.date, slots: options(alt.nextFree.slots, remaining) } : null,
     };
     return { ok: true, data: { ...base, alternatives } };
+  }
+
+  private async baseCutIds(): Promise<string[]> {
+    const cuts = (await this.deps.services.findAllActive()).filter((s) => s.active && s.area !== "spa" && s.id !== CONSULTATION_CUT_ID);
+    for (const label of [/^(?:corte )?cl[aá]sico$/i, /^corte(?: de cabello| est[aá]ndar)?$/i, /^fade$/i]) {
+      const cut = cuts.find((s) => label.test(s.name.trim()));
+      if (cut) return [cut.id];
+    }
+    return [];
   }
 
   /** Citas futuras del celular verificado que aún cuentan: pendientes, confirmadas o en riesgo. */

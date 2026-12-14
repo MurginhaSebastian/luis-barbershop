@@ -201,6 +201,12 @@ describe("listar_catalogo_y_mis_citas", () => {
 });
 
 describe("consultar_huecos_dinamicos", () => {
+  test("sin servicio usa la duración real del corte base de Barbería sin crear cita", async () => {
+    w.deps.schedule.findBusinessHours = async () => [{ openMinute: 1080, closeMinute: 1200 }];
+    const result = await call("consultar_huecos_dinamicos", { date: "2026-11-12", time: "19:00", limit: 2 });
+    expect(result).toMatchObject({ ok: true, data: { totalDurationMinutes: 30, slots: [{ time: "19:00" }, { time: "18:30" }] } });
+    expect(w.appointments.size).toBe(0);
+  });
   test("la duración es la suma de los servicios y las horas van en hora de Lima con su desfase", async () => {
     w.book(id(31), OTHER, lima("10:00"));
     const result = await call("consultar_huecos_dinamicos", { serviceIds: [CORTE, CEJAS], date: "2026-11-12", barberId: LUIS });

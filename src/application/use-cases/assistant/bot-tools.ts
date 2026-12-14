@@ -17,7 +17,7 @@ export const BOT_TOOLS = {
   consultar_huecos_dinamicos: {
     description: "Horas libres de un día (hora de Lima).",
     schema: z.object({
-      serviceIds,
+      serviceIds: serviceIds.optional().describe("Omite solo para consultar una hora sin servicio indicado. Se usa un corte base, sin elegirlo ni reservarlo."),
       date: z.iso.date(),
       barberId,
       time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional().describe("Hora concreta solicitada en HH:mm, para priorizarla."),
