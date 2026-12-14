@@ -12,12 +12,12 @@ describe("filtro de prompt injection", () => {
   );
 });
 
-describe("traspaso después de responder", () => {
-  it.each(["quiero hablar con Luis", "tengo una queja", "hablar con el encargado"])(
+describe("peticiones de traspaso", () => {
+  it.each(["quiero hablar con Luis", "Pásame con Luis", "tengo una queja", "hablar con el encargado", "¿hacen cortes a domicilio?", "¿hay descuento especial?"])(
     "reconoce %s", (text) => expect(requestsHuman(text)).toBe(true),
   );
 
-  it.each(["¿Luis va a estar mañana?", "quiero un fade mañana con Luis", "estoy en camino"])(
+  it.each(["¿Luis va a estar mañana?", "quiero un fade mañana con Luis", "estoy en camino", "no quiero hablar con Luis", "¿Tengo que hablar con Luis para reservar?"])(
     "no deriva %s", (text) => expect(requestsHuman(text)).toBe(false),
   );
 

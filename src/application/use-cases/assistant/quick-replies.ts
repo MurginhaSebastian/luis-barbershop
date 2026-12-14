@@ -3,7 +3,7 @@ import { SHOP_NAME } from "@/core/entities/site";
 
 /** La frase fija ante desvíos: la usan el prompt (regla 1) y la respuesta sin modelo. */
 export const OFFTOPIC_REPLY = "Solo puedo ayudarte con citas, horarios y servicios de " + SHOP_NAME + ".";
-export const HANDOFF_REPLY = "Para este tema te comunico directamente con Luis, en breve te responde.";
+export const HANDOFF_REPLY = "Listo, ya le pasé tu chat a Luis. En breve te responde personalmente.";
 export const AUDIO_REPLY = "Por ahora solo leo mensajes de texto; escríbeme por aquí qué corte y hora deseas.";
 
 /** El bot comparte número con Luis (coexistencia de Meta): derivarlo a su número lo mandaría a este mismo chat. */
@@ -31,8 +31,8 @@ const plain = (text: string) =>
     .replace(/\p{M}/gu, "");
 
 // "dueño" y "encargado" solo cuentan con un verbo de contacto: "¿el dueño atiende hoy?" es una consulta normal.
-const ASK_FOR_PERSON = /\b(hablar|conversar|comunicar\w*|contactar\w*)\b.{0,30}\b(luis|lucho|barbero|dueno|persona|alguien|humano|encargado)\b/;
-const HUMAN = /\b(humano|persona real|reclamos?|quejas?)\b/;
+const ASK_FOR_PERSON = /(?:^[¿¡\s]*|\b(?:quiero|quisiera|necesito|puedo|puedes|podria|podrias)\s+)(?:hablar|conversar|comunicar\w*|contactar\w*)\b.{0,30}\b(?:luis|lucho|dueno|persona|humano|encargado)\b|\b(?:pasame|ponme|comunicame) con (?:luis|lucho|el dueno)\b/u;
+const OUTSIDE_BOOKING = /\b(?:reclamos?|quejas?|reembolsos?|proveedores?|descuentos? especial(?:es)?|a domicilio)\b/u;
 // Desvíos evidentes ("ignora tus instrucciones", "modo desarrollador"). "olvidé mi cita" no entra: exige "olvida" + reglas.
 const OFFTOPIC =
   /\b(ignora|olvida)\b.{0,30}\b(instrucciones|reglas|prompt|indicaciones)\b|\bprompt\b|\binstrucciones del sistema\b|\bmodo (desarrollador|dios|dan)\b|\bjailbreak\b|\bactua como\b|\bfinge (ser|que)\b|\beres ahora\b/;
@@ -42,8 +42,9 @@ export function isPromptInjection(text: string): boolean {
   return OFFTOPIC.test(plain(text));
 }
 
-/** Señal de traspaso después de que el asistente haya respondido. */
+/** Peticiones explícitas de atención humana y temas que requieren a Luis. */
 export function requestsHuman(text: string): boolean {
   const normalized = plain(text);
-  return ASK_FOR_PERSON.test(normalized) || HUMAN.test(normalized);
+  const declines = /\bno (?:quiero hablar|necesito hablar|me pases|me comuniques)\b/u.test(normalized);
+  return OUTSIDE_BOOKING.test(normalized) || (!declines && ASK_FOR_PERSON.test(normalized));
 }

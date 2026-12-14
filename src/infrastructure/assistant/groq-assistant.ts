@@ -3,7 +3,7 @@ import { isBotTool } from "@/application/use-cases/assistant/bot-tools";
 import { ConversationAssistant, type ConversationAssistantDeps } from "./conversation-assistant";
 import { ModelProviderError, ModelRateLimitError, type ModelAnswer, type ModelMessage, type ModelProvider, type ModelRequest } from "./model-provider";
 
-export { BUSY_HANDOFF_REPLY, RATE_LIMIT_REPLY, contextBlock, systemPrompt } from "./conversation-assistant";
+export { RATE_LIMIT_REPLY, contextBlock, systemPrompt } from "./conversation-assistant";
 
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
 /** llama-3.3-70b-versatile se retiró el 16-ago-2026 (salvo contratos empresariales); este es su reemplazo. */

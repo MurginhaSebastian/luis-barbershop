@@ -5,9 +5,9 @@ import type { ConversationTurn } from "@/application/ports/repositories/conversa
 import { CONSULTATION_CUT_ID } from "@/core/entities/catalog";
 import { CONSULTATION_INVITE, type AppointmentProposal, type BotToolExecutor, type ToolCall, type ToolContext, type ToolResult } from "@/application/use-cases/assistant/bot-tool-executor";
 import { DEFAULT_SITE_SETTINGS } from "@/core/entities/site";
-import { HANDOFF_REPLY, humanHandoffText } from "@/application/use-cases/assistant/quick-replies";
+import { HANDOFF_REPLY } from "@/application/use-cases/assistant/quick-replies";
 import { MessageBatcher } from "@/application/use-cases/assistant/message-batcher";
-import { BUSY_HANDOFF_REPLY, contextBlock, FALLBACK_GROQ_MODEL, GroqAssistant, RATE_LIMIT_REPLY, systemPrompt } from "./groq-assistant";
+import { contextBlock, FALLBACK_GROQ_MODEL, GroqAssistant, RATE_LIMIT_REPLY, systemPrompt } from "./groq-assistant";
 
 const NOW = new Date("2026-11-16T15:30:00-05:00");
 
@@ -21,7 +21,7 @@ test("el CONTEXTO lleva la hora y los próximos días con su fecha", () => {
   expect(contextBlock(NOW, "Pedro")).toContain("CLIENTE: Pedro.");
 });
 test("el primer turno se presenta en una línea y reserva los avisos para después de guardar", () => {
-  const prompt = systemPrompt("51900000000");
+  const prompt = systemPrompt();
   expect(prompt).toContain("Si no hay historial en las últimas 4 horas, preséntate una sola vez");
   expect(prompt).toContain("¡Hola! Soy el bot de D'luiss Barber Shop. Te ayudo a agendar, cambiar o cancelar citas.");
   expect(prompt).toContain("En ese mismo mensaje responde o avanza con lo que el cliente pidió");
@@ -32,7 +32,7 @@ test("el primer turno se presenta en una línea y reserva los avisos para despu�
 });
 
 test("el prompt distingue clientes nuevos y recurrentes y dirige al catálogo web", () => {
-  const prompt = systemPrompt("51900000000");
+  const prompt = systemPrompt();
   expect(prompt).toContain("No listes servicios, precios ni duraciones.");
   expect(prompt).toContain("si el cliente pregunta explícitamente cuánto cuesta o cuánto demora");
   expect(prompt).toContain("Cliente nuevo: comparte el enlace del catálogo si aún corresponde");
@@ -531,7 +531,7 @@ describe("barreras de tokens", () => {
 });
 
 describe("límite de uso por celular", () => {
-  const LIMITED = "Has enviado muchos mensajes seguidos. Para seguir, escribe directamente a Luis al +51900000000.";
+  const LIMITED = "Has enviado muchos mensajes seguidos. Vuelve a escribirme más tarde.";
 
   test.each([
     ["hora", 19, { hour: 19, day: 19 }, false],
@@ -547,13 +547,13 @@ describe("límite de uso por celular", () => {
     expect(t.history).toEqual(blocked ? [] : expect.any(Array));
   });
 
-  test("en un chat compartido, pasar el límite es un traspaso: aviso a Luis y pausa", async () => {
+  test("en un chat compartido, pasar el límite no deriva ni pausa", async () => {
     Object.assign(counts, { hour: 20, day: 20 });
     const t = makeAssistant([], undefined, undefined, undefined, "+51 900 000 000");
     await t.assistant.handleMessage(message("quiero info"));
-    expect(t.sendText).toHaveBeenCalledWith(ME, BUSY_HANDOFF_REPLY);
-    expect(t.pause.handoff).toHaveBeenCalledWith(ME);
-    expect(t.push.notifyHandoff).toHaveBeenCalledWith("Pedro");
+    expect(t.sendText).toHaveBeenCalledWith(ME, LIMITED);
+    expect(t.pause.handoff).not.toHaveBeenCalled();
+    expect(t.push.notifyHandoff).not.toHaveBeenCalled();
     expect(t.fetchImpl).not.toHaveBeenCalled();
   });
 
@@ -612,10 +612,11 @@ describe("respuestas fijas", () => {
     expect(t.sendText).toHaveBeenCalledWith(ME, "Perfecto");
   });
 
-  test("el prompt deriva a Luis con su WhatsApp", async () => {
+  test("el prompt reserva la derivación para una petición explícita o un asunto ajeno", async () => {
     const t = makeAssistant([groq({ content: "ok" })]);
     await t.assistant.handleMessage(message("quiero info"));
-    expect(t.bodies()[0].messages[0].content).toContain("puede escribir directamente a Luis al +51900000000");
+    expect(t.bodies()[0].messages[0].content).toContain("Usa derivar_a_luis solo si el cliente pide por iniciativa propia hablar con Luis");
+    expect(t.bodies()[0].messages[0].content).not.toContain("+51900000000");
   });
 });
 
@@ -665,10 +666,9 @@ describe("traspaso a Luis en un chat compartido", () => {
 
   test("una consulta fuera de alcance usa la herramienta y pausa el chat sin crear una reserva", async () => {
     const t = makeAssistant([groq({ tool_calls: [call("booking", "reservar_cita"), call("transfer", "derivar_a_luis")] })]);
-    await t.assistant.handleMessage(message("¿Hacen cortes a domicilio?"));
+    await t.assistant.handleMessage(message("¿Me ayudan a buscar trabajo?"));
     const prompt = t.bodies()[0].messages[0].content;
-    expect(prompt).toContain("fuera de alcance y no es un saludo ni una respuesta al hilo de una reserva, llama solo a derivar_a_luis");
-    expect(prompt).toContain("No inventes datos ni prometas soluciones o plazos");
+    expect(prompt).toContain("No ofrezcas la derivación en el saludo ni durante una reserva");
     expect(prompt).toContain(HANDOFF_REPLY);
     expect(t.executeTool).toHaveBeenCalledExactlyOnceWith({ name: "derivar_a_luis", arguments: {} }, expect.objectContaining({ verifiedPhone: ME }));
     expect(t.sendText).toHaveBeenCalledExactlyOnceWith(ME, HANDOFF_REPLY);
@@ -676,12 +676,12 @@ describe("traspaso a Luis en un chat compartido", () => {
     expect(t.push.notifyHandoff).toHaveBeenCalledWith("Pedro");
   });
 
-  test("pedir hablar con Luis: responde, pausa 30 min y avisa a Luis (sin celular)", async () => {
-    const reply = "Luis te responderá por este chat en cuanto pueda.";
-    const t = makeAssistant([groq({ content: reply })], undefined, undefined, undefined, SHARED);
-    expect(await t.assistant.handleMessage(message("quiero hablar con Luis"))).toEqual({ kind: "answered" });
-    expect(t.fetchImpl).toHaveBeenCalledTimes(1);
-    expect(t.sendText).toHaveBeenCalledWith(ME, reply);
+  test.each(["quiero hablar con Luis", "Pásame con Luis", "¿Hacen cortes a domicilio?"])("%s deriva por el mismo chat sin consultar al modelo", async (incoming) => {
+    const t = makeAssistant([], undefined, undefined, undefined, SHARED);
+    expect(await t.assistant.handleMessage(message(incoming))).toEqual({ kind: "answered" });
+    expect(t.fetchImpl).not.toHaveBeenCalled();
+    expect(t.executeTool).toHaveBeenCalledExactlyOnceWith({ name: "derivar_a_luis", arguments: {} }, { verifiedPhone: ME, now: NOW });
+    expect(t.sendText).toHaveBeenCalledExactlyOnceWith(ME, "Listo, ya le pasé tu chat a Luis. En breve te responde personalmente.");
     expect(t.pause.handoff).toHaveBeenCalledWith(ME);
     expect(t.push.notifyHandoff).toHaveBeenCalledWith("Pedro");
     expect(JSON.stringify(t.push.notifyHandoff.mock.calls)).not.toContain(ME);
@@ -711,13 +711,12 @@ describe("traspaso a Luis en un chat compartido", () => {
     expect(error).toHaveBeenCalled();
   });
 
-  test("con un número aparte sigue dando el WhatsApp de Luis, sin pausa", async () => {
-    const reply = humanHandoffText("51900000000");
-    const t = makeAssistant([groq({ content: reply })]);
+  test("con un número aparte también deriva por el mismo chat", async () => {
+    const t = makeAssistant([]);
     await t.assistant.handleMessage(message("quiero hablar con Luis"));
-    expect(t.fetchImpl).toHaveBeenCalledTimes(1);
-    expect(t.sendText).toHaveBeenCalledWith(ME, reply);
-    expect(t.pause.handoff).not.toHaveBeenCalled();
+    expect(t.fetchImpl).not.toHaveBeenCalled();
+    expect(t.sendText).toHaveBeenCalledWith(ME, HANDOFF_REPLY);
+    expect(t.pause.handoff).toHaveBeenCalledWith(ME);
   });
 });
 
@@ -917,7 +916,7 @@ describe("contexto", () => {
     expect(system.content).toContain("Solo puedo ayudarte con citas, horarios y servicios de D'luiss Barber Shop.");
     expect(system.content).toContain("Nunca inventes disponibilidad.");
     expect(system.content).toContain("Si hay varias, pregunta cuál.");
-    expect(system.content).toContain("+51900000000");
+    expect(system.content).not.toContain("+51900000000");
     // Un tema ajeno no ejecuta ninguna herramienta: solo la negativa breve.
     expect(t.executeTool).not.toHaveBeenCalled();
     expect(t.sendText).toHaveBeenCalledWith(ME, "Solo atiendo las citas y consultas de D'luiss Barber Shop.");
@@ -932,7 +931,7 @@ describe("contexto", () => {
 });
 
 const FRIENDLY =
-  "Perdona, ahora mismo no puedo responderte. Vuelve a escribirme en un minuto, o escribe a Luis al +51900000000.";
+  "Perdona, ahora mismo no puedo responderte. Vuelve a escribirme en un minuto.";
 
 describe("si Groq falla", () => {
   test.each([

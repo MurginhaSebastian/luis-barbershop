@@ -303,7 +303,7 @@ describe("lo que manda el modelo no es de fiar", () => {
   });
 
   test("la herramienta de derivación devuelve una respuesta fija sin parámetros", async () => {
-    expect(await call("derivar_a_luis", {})).toEqual({ ok: false, error: "HUMAN_HANDOFF", message: "Para este tema te comunico directamente con Luis, en breve te responde." });
+    expect(await call("derivar_a_luis", {})).toEqual({ ok: false, error: "HUMAN_HANDOFF", message: "Listo, ya le pasé tu chat a Luis. En breve te responde personalmente." });
   });
 });
 
