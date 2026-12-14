@@ -40,7 +40,7 @@ const MEDIA_REPLY = "Por ahora solo leo texto. ¿Me cuentas por aquí en qué te
 export const BUSY_HANDOFF_REPLY = "Para atenderte mejor, ya le avisé a Luis. Te responderá en unos momentos por este mismo chat.";
 export const RATE_LIMIT_REPLY = "En un momento te vuelvo a responder, o Luis lo hará en persona.";
 const CATALOG_URL = "https://dluissbarbershop.com/#servicios";
-const INTRO = `Hola, soy el asistente virtual de ${SHOP_NAME}. Por aquí puedes separar una cita sin crear cuenta y, si queda pendiente, recibirás un mensaje 35 minutos antes para confirmar.`;
+const INTRO = `¡Hola! Soy el asistente de ${SHOP_NAME}.`;
 const LOCAL_HOURS = /\b(?:horario (?:de atencion|del local|de la barberia)|a que hora (?:abren?|abrimos|cierran?|cerramos))\b/u;
 const WEEKDAYS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
 const BOOK_CUT = /\b(?:reserv\w*|agend\w*|separ\w*|dame (?:una )?hora|quiero (?:una )?cita)\b/i;
@@ -152,8 +152,8 @@ export function systemPrompt(
     ...(hours ? [`HORARIO: ${hours}.`] : []),
     ...(location ? [`UBICACIÓN CONFIGURADA: ${location}`] : []),
     "Si preguntan a qué hora abre o cierra el local, responde desde HORARIO sin consultar cupos. Para la dirección o el mapa, usa solo la UBICACIÓN CONFIGURADA. Si falta ese dato, indícalo sin inventar.",
-    "Escribe en español de Perú, con tono cordial y de tú. Usa 1 a 3 frases cortas en texto plano de WhatsApp, sin markdown ni IDs internos. Muestra al cliente las horas con a. m. o p. m.",
-    "Si no hay historial reciente en el chat, preséntate una sola vez como el asistente virtual de D'luiss Barber Shop. Di que por aquí puede separar una cita sin crear cuenta y que, si queda pendiente, recibirá un mensaje 35 minutos antes para confirmar. En los siguientes mensajes sigue el hilo sin volver a saludar.",
+    "Habla de tú, en español de Perú, natural y al grano. Usa máximo 3 líneas cortas, sin markdown ni IDs internos. Da las horas con a. m. o p. m. No repitas preguntas ni datos ya dados; si eligió a Luis para un corte, no le vuelvas a preguntar por profesional o área.",
+    `Si no hay historial reciente en el chat, preséntate una sola vez con una línea: ${INTRO} Luego responde a lo que pidió. En los siguientes mensajes sigue el hilo sin volver a saludar. Menciona los recordatorios solo después de guardar la cita.`,
     "Si CONTEXTO indica INICIO DE CHAT, haz la presentación aunque el cliente ya haya dado el servicio o la hora.",
     "Ante un mensaje neutro como disculpe u ok, contesta brevemente según el hilo y sin ofrecer horarios. Si hay una propuesta pendiente, respeta el flujo de confirmación.",
     "No listes servicios, precios ni duraciones. Solo indica el precio o la duración de un servicio concreto si el cliente pregunta explícitamente cuánto cuesta o cuánto demora.",
@@ -448,7 +448,7 @@ export class ConversationAssistant implements AiAssistantPort {
     const history = await this.deps.conversations.recent(phone, new Date(now.getTime() - HISTORY_WINDOW_MS), HISTORY_TURNS);
     if (LOCAL_HOURS.test(plain) && !/\b(?:cita|reserv\w*|agend\w*|cancel\w*|reprogram\w*)\b/u.test(plain)) {
       const hours = await this.openingHoursReply(plain, now);
-      return history.length === 0 ? `${INTRO} ${hours}` : hours;
+      return history.length === 0 ? `${INTRO}\n${hours}` : hours;
     }
     if (cannotAttendToday(plain)) {
       await this.deps.memory?.clearPending(phone);
@@ -663,8 +663,7 @@ export class ConversationAssistant implements AiAssistantPort {
     if (pending) await this.deps.memory?.savePending(phone, pending, now);
     try {
       const visible = typeof reply === "string" ? readProposalTurn(reply).text : reply.text;
-      const consultationDate = /^¿Confirmas esta reserva\?\nServicio: Corte a consultar\nProfesional: .+\nFecha: (.+)\nNombre: .+$/u.exec(visible)?.[1];
-      await this.deps.messaging.sendText(phone, consultationDate ? "¿Confirmas tu corte para el " + consultationDate + "?" : visible);
+      await this.deps.messaging.sendText(phone, conciseReply(visible));
     } catch (error) {
       if (pending) await this.deps.memory?.clearPending(phone);
       await this.recordIncoming(phone, text, now);
@@ -684,6 +683,18 @@ export class ConversationAssistant implements AiAssistantPort {
     const handoff = typeof reply !== "string" && reply.handoff;
     if (handoff || (shared && (reply === HANDOFF_REPLY || requestsHuman(text)))) await this.handOff(phone);
   }
+}
+
+function conciseReply(text: string): string {
+  const offer = /^¿Confirmas esta reserva\?\nServicio: (.+)\nProfesional: (.+)\nFecha: (.+)\nNombre: (.+)$/u.exec(text);
+  if (offer) {
+    const [, service, barber, date, name] = offer;
+    if (service === CONSULTATION_CUT_NAME) return `¿Confirmas tu corte para el ${date}?`;
+    const professional = barber === FIRST_AVAILABLE_BARBER ? "" : ` con ${barber}`;
+    return `¿Confirmas ${service}${professional} para el ${date}?\nA nombre de ${name}.`;
+  }
+  const lines = text.split("\n").map((line) => line.trim()).filter(Boolean);
+  return [...lines.slice(0, 2), lines.slice(2).join(" ")].filter(Boolean).join("\n");
 }
 
 function revisesBooking(patch: BookingDraft, offer: BookingOffer): boolean {

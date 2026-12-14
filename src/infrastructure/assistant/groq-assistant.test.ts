@@ -20,11 +20,12 @@ test("el CONTEXTO lleva la hora y los próximos días con su fecha", () => {
   expect(context).not.toContain("CLIENTE");
   expect(contextBlock(NOW, "Pedro")).toContain("CLIENTE: Pedro.");
 });
-test("el primer turno se presenta y ofrece reservar sin cuenta con aviso de confirmación", () => {
+test("el primer turno se presenta en una línea y reserva los avisos para después de guardar", () => {
   const prompt = systemPrompt("51900000000");
   expect(prompt).toContain("Si no hay historial reciente en el chat, preséntate una sola vez");
-  expect(prompt).toContain("separar una cita sin crear cuenta");
-  expect(prompt).toContain("recibirá un mensaje 35 minutos antes para confirmar");
+  expect(prompt).toContain("¡Hola! Soy el asistente de D'luiss Barber Shop.");
+  expect(prompt).toContain("Menciona los recordatorios solo después de guardar la cita");
+  expect(prompt).not.toContain("sin crear cuenta");
   expect(prompt).toContain("En los siguientes mensajes sigue el hilo sin volver a saludar");
 });
 
@@ -37,7 +38,8 @@ test("el prompt distingue clientes nuevos y recurrentes y dirige al catálogo we
   expect(prompt).toContain("Cliente recurrente (HISTORIAL DEL CLIENTE en CONTEXTO)");
   expect(prompt).toContain("el servicio y el profesional de su última atención");
   expect(prompt).toContain("Aprovecha el BORRADOR VIGENTE");
-  expect(prompt).toContain("1 a 3 frases cortas en texto plano de WhatsApp");
+  expect(prompt).toContain("máximo 3 líneas cortas");
+  expect(prompt).toContain("No repitas preguntas ni datos ya dados");
 });
 
 test("el prompt prohíbe repetir el enlace reciente salvo pedido explícito", () => {
@@ -73,7 +75,7 @@ test("la primera consulta de horario presenta al asistente una sola vez", async 
   const t = makeAssistant([]);
   await t.assistant.handleMessage(message("¿A qué hora abren hoy?"));
   await t.assistant.handleMessage(message("¿A qué hora cierran hoy?"));
-  expect(t.sendText).toHaveBeenNthCalledWith(1, ME, expect.stringContaining("puedes separar una cita sin crear cuenta"));
+  expect(t.sendText).toHaveBeenNthCalledWith(1, ME, expect.stringMatching(/^¡Hola! Soy el asistente de D'luiss Barber Shop\.\n/));
   expect(t.sendText.mock.calls[1][1]).not.toContain("asistente virtual");
 });
 
@@ -1091,7 +1093,7 @@ describe("si Groq falla", () => {
         data: { date: "2026-11-28", slots: [], alternatives: { otherBarbers: [{ name: "Ana", slots: [{ time: "10:00" }] }], nextFree: { date: "2026-11-30", slots: [{ time: "09:00" }] } } },
       });
       await t.assistant.handleMessage(message("horas para fade el sábado"));
-      expect(t.sendText).toHaveBeenCalledWith(ME, "Ese día no hay horas libres. Te ofrezco:\nCon Ana: 10:00\nEl 30/11: 09:00\n¿Cuál prefieres?");
+      expect(t.sendText).toHaveBeenCalledWith(ME, "Ese día no hay horas libres. Te ofrezco:\nCon Ana: 10:00\nEl 30/11: 09:00 ¿Cuál prefieres?");
     });
 
     test("tras listar, responde con las citas del cliente", async () => {
