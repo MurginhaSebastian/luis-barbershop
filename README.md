@@ -25,7 +25,9 @@ la web desde un panel propio. Precios en soles, horario de Lima.
   ir al aviso de -35 min.
 - Botón de WhatsApp y enlaces a redes, si la barbería los configura.
 
-**Para el barbero** (`/panel`, con una clave)
+**Para el equipo** (`/panel/entrar`, con PIN personal)
+- Luis accede a la agenda completa y a «Equipo y Accesos», donde puede crear perfiles y administrar sus PINs.
+- Cada profesional entra a «Mi silla» y ve las citas del día asignadas a su propio perfil.
 - Agenda en vistas Día, Semana y Mes, con filtro por profesional, huecos libres, estados y ficha de cita.
 - Reserva manual desde `/panel/reservar` o «+ Nueva cita»: elige servicio, profesional, día y hora libre, y
   guarda la cita confirmada con el nombre y celular del cliente.
@@ -83,6 +85,7 @@ npm run dev          # http://localhost:3000 (panel en /panel)
 |---|---|---|
 | `DATABASE_URL` | Postgres | Con Supabase solo cambia esta. |
 | `PANEL_PASSWORD_HASH`, `PANEL_SESSION_SECRET` | Entrar al panel | `npm run panel:clave`. Sin ellas nadie entra. |
+| `OWNER_INITIAL_PIN` | Configuración inicial de Luis | Opcional. PIN no trivial de 6 dígitos. Se aplica al arrancar después de migrar si Luis todavía no tiene PIN. |
 | `VAPID_SUBJECT`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | Avisos push | `npm run panel:push`. Cambiarlas obliga a reactivar cada dispositivo. |
 | `SUPABASE_URL` | Fotos en Supabase Storage | Debe existir **también al compilar**: `next.config.ts` la usa para permitir sus imágenes. |
 | `SUPABASE_SERVICE_ROLE_KEY` | Subir fotos | Solo servidor; nunca con prefijo `NEXT_PUBLIC_`. |
@@ -94,6 +97,12 @@ npm run dev          # http://localhost:3000 (panel en /panel)
 | `AI_PROVIDER`, `GROQ_API_KEY`, `AI_MODEL` | Asistente de IA en WhatsApp | Vacío: responde el asistente básico (código y palabras clave). `AI_PROVIDER=groq` con la clave de Groq: responde la IA, con el modelo `openai/gpt-oss-120b` salvo que `AI_MODEL` diga otro. |
 | `CRON_SECRET` | Ciclo de confirmaciones | La tarea `GET /api/cron/vencer` lo exige; se llama cada 5 minutos (aviso de -35 min, en riesgo a -15, vencida a su hora). |
 | `SITE_URL` | Enlaces en los mensajes | La dirección pública, con `https://`. |
+
+### Recuperar acceso al panel
+
+En `/panel/entrar`, abre «Acceso de Luis con contraseña maestra». En «Equipo y Accesos», cambia el PIN del perfil bloqueado y confirma con la contraseña maestra. El panel muestra el nuevo PIN al guardar y revoca las sesiones anteriores de ese perfil. Si cambias el PIN de Luis, vuelve a entrar al cerrar el aviso.
+
+Conserva `PANEL_SESSION_SECRET` al desplegar otra versión. Si lo rotas, asigna nuevos PINs con la contraseña maestra. El secreto se utiliza para firmar las sesiones y proteger los PINs junto con sus sales individuales.
 
 ## Comandos
 

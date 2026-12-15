@@ -13,6 +13,7 @@ test.beforeEach(async ({ context }) => {
 
 async function login(page: Page) {
   await page.goto("/panel/entrar");
+  await page.getByText("Acceso de Luis con contraseña maestra", { exact: true }).click();
   await page.getByLabel("Clave").fill(PANEL_PASSWORD);
   await page.getByRole("button", { name: "Entrar" }).click();
   await expect(page.getByRole("heading", { name: "Agenda", level: 1 })).toBeVisible();
@@ -45,6 +46,7 @@ test.describe("acceso", () => {
 
   test("la clave equivocada no entra y la correcta sí; cerrar sesión cierra de verdad", async ({ page }) => {
     await page.goto("/panel/entrar");
+    await page.getByText("Acceso de Luis con contraseña maestra", { exact: true }).click();
     await page.getByLabel("Clave").fill("clave-equivocada");
     await page.getByRole("button", { name: "Entrar" }).click();
     await expect(page.getByText("La clave no es correcta.")).toBeVisible();
@@ -59,7 +61,7 @@ test.describe("acceso", () => {
   test("una cookie inventada no da acceso", async ({ page, context }) => {
     const expires = String(Date.now() + 3_600_000);
     await context.addCookies([
-      { name: "panel_session", value: `${expires}.${"a".repeat(64)}`, url: "http://localhost:3100/panel" },
+      { name: "panel_staff_session", value: `${expires}.${"a".repeat(64)}`, url: "http://localhost:3100/panel" },
     ]);
     await page.goto("/panel");
     await expect(page).toHaveURL(/\/panel\/entrar$/);
@@ -67,10 +69,10 @@ test.describe("acceso", () => {
 
   test("la sesión va en una cookie que el JavaScript de la página no puede leer", async ({ page, context }) => {
     await login(page);
-    const cookie = (await context.cookies()).find((c) => c.name === "panel_session");
+    const cookie = (await context.cookies()).find((c) => c.name === "panel_staff_session");
     expect(cookie?.httpOnly).toBe(true);
-    expect(cookie?.sameSite).toBe("Lax");
-    expect(await page.evaluate(() => document.cookie)).not.toContain("panel_session");
+    expect(cookie?.sameSite).toBe("Strict");
+    expect(await page.evaluate(() => document.cookie)).not.toContain("panel_staff_session");
   });
 
   test("tras 5 intentos fallidos se bloquea, aunque luego se acierte", async ({ browser }) => {
@@ -79,6 +81,7 @@ test.describe("acceso", () => {
     const context = await browser.newContext({ extraHTTPHeaders: { "x-forwarded-for": origin } });
     const page = await context.newPage();
     await page.goto("http://localhost:3100/panel/entrar");
+    await page.getByText("Acceso de Luis con contraseña maestra", { exact: true }).click();
     // Espera la respuesta de cada envío: React vacía el campo al terminar y borraría el siguiente intento.
     const attempt = async (password: string) => {
       await page.getByLabel("Clave").fill(password);

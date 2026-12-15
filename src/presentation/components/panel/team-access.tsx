@@ -126,8 +126,8 @@ function PinForm({ profile, ownPin }: { profile: Profile; ownPin: boolean }) {
 
   function closeReveal() {
     setReveal(undefined);
-    if (ownPin) window.location.assign("/panel/entrar");
-    else router.refresh();
+    if (ownPin) router.replace("/panel/entrar");
+    router.refresh();
   }
 
   return (

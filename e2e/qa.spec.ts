@@ -11,6 +11,7 @@ const BASE = "http://localhost:3100";
 
 async function login(page: Page) {
   await page.goto("/panel/entrar");
+  await page.getByText("Acceso de Luis con contraseña maestra", { exact: true }).click();
   await page.getByLabel("Clave").fill(PANEL_PASSWORD);
   await page.getByRole("button", { name: "Entrar" }).click();
   await expect(page.getByRole("heading", { name: "Agenda", level: 1 })).toBeVisible();

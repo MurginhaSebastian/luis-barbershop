@@ -36,6 +36,7 @@ export function e2ePanelEnv() {
   return {
     PANEL_PASSWORD_HASH: `${salt}:${scryptSync(PANEL_PASSWORD, salt, 64).toString("hex")}`,
     PANEL_SESSION_SECRET: "secreto-solo-para-pruebas-e2e-0123456789",
+    OWNER_INITIAL_PIN: "",
     // Claves VAPID nuevas en cada ejecución: los avisos van a un servicio de push inexistente.
     VAPID_SUBJECT: "mailto:pruebas@example.com",
     VAPID_PUBLIC_KEY: vapid.publicKey,
@@ -89,6 +90,7 @@ export function resetCatalog(): Promise<void> {
   return withE2eDatabase(async (client) => {
     await client.query("TRUNCATE appointments, customers, schedule_blocks, services, products, barbers, business_hours, site_settings, push_subscriptions, booking_confirmations CASCADE");
     await client.query(readFileSync("src/infrastructure/db/seed.sql", "utf8"));
+    await client.query(readFileSync("src/infrastructure/db/migrations/0019_seed_staff_profiles.sql", "utf8"));
   });
 }
 
