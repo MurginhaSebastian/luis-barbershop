@@ -53,21 +53,21 @@ export class DrizzleBarberRepository implements IBarberRepository {
   constructor(private readonly db: Db) {}
 
   async findById(id: string): Promise<Barber | null> {
-    const [row] = await this.db.select().from(barbers).where(eq(barbers.id, id));
+    const [row] = await this.db.select(barberFields).from(barbers).where(eq(barbers.id, id));
     return row ?? null;
   }
 
   async findByIds(ids: readonly string[]): Promise<Barber[]> {
     if (ids.length === 0) return [];
-    return this.db.select().from(barbers).where(inArray(barbers.id, [...ids]));
+    return this.db.select(barberFields).from(barbers).where(inArray(barbers.id, [...ids]));
   }
 
   async findAllActive(): Promise<Barber[]> {
-    return this.db.select().from(barbers).where(eq(barbers.active, true)).orderBy(barbers.name);
+    return this.db.select(barberFields).from(barbers).where(eq(barbers.active, true)).orderBy(barbers.name);
   }
 
   async findAll(): Promise<Barber[]> {
-    return this.db.select().from(barbers).orderBy(barbers.name);
+    return this.db.select(barberFields).from(barbers).orderBy(barbers.name);
   }
 
   async save(barber: Barber): Promise<void> {
@@ -75,3 +75,5 @@ export class DrizzleBarberRepository implements IBarberRepository {
     await this.db.insert(barbers).values(row).onConflictDoUpdate({ target: barbers.id, set: row });
   }
 }
+
+const barberFields = { id: barbers.id, name: barbers.name, active: barbers.active, isOwner: barbers.isOwner, areas: barbers.areas };
