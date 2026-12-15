@@ -52,6 +52,7 @@ beforeAll(async () => {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.requirePanelSession.mockResolvedValue(undefined);
+  mocks.startPanelSession.mockResolvedValue(true);
   mocks.execute.mockResolvedValue(undefined);
   vi.stubEnv("PANEL_PASSWORD_HASH", hash);
   vi.stubEnv("PANEL_SESSION_SECRET", SECRET);

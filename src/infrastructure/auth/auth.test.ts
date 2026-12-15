@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { LoginThrottle } from "./login-throttle";
 import { hashPassword, verifyPassword } from "./password";
-import { createSessionToken, getPanelConfig, isValidSessionToken, SESSION_HOURS } from "./session";
+import { createSessionToken, getPanelConfig, readSessionToken, sessionMaxAge } from "./session";
 
 const SECRET = "s".repeat(32);
 const NOW = new Date("2026-11-02T15:00:00Z");
 const hoursLater = (h: number) => new Date(NOW.getTime() + h * 3_600_000);
+const SESSION = { staffId: "40000000-0000-4000-8000-000000000001", role: "OWNER", tokenVersion: 1 } as const;
 
 describe("clave", () => {
   test("acepta la clave correcta y rechaza cualquier otra", async () => {
@@ -30,21 +31,21 @@ describe("clave", () => {
 
 describe("sesión", () => {
   test("vale hasta que caduca", () => {
-    const token = createSessionToken(SECRET, NOW);
-    expect(isValidSessionToken(token, SECRET, hoursLater(SESSION_HOURS - 1))).toBe(true);
-    expect(isValidSessionToken(token, SECRET, hoursLater(SESSION_HOURS + 1))).toBe(false);
+    const token = createSessionToken(SESSION, SECRET, NOW);
+    expect(readSessionToken(token, SECRET, hoursLater(sessionMaxAge("OWNER") / 3600 - 1))).toEqual(SESSION);
+    expect(readSessionToken(token, SECRET, hoursLater(12))).toBeNull();
   });
 
   test("no se puede alargar ni falsificar", () => {
-    const token = createSessionToken(SECRET, NOW);
+    const token = createSessionToken(SESSION, SECRET, NOW);
     const [, signature] = token.split(".");
     const later = String(hoursLater(1000).getTime());
-    expect(isValidSessionToken(`${later}.${signature}`, SECRET, NOW)).toBe(false);
-    expect(isValidSessionToken(token, "otro-secreto".repeat(4), NOW)).toBe(false);
+    expect(readSessionToken(`${later}.${signature}`, SECRET, NOW)).toBeNull();
+    expect(readSessionToken(token, "otro-secreto".repeat(4), NOW)).toBeNull();
   });
 
   test.each([undefined, "", "basura", ".", "123.", ".abc"])("rechaza %j", (token) => {
-    expect(isValidSessionToken(token, SECRET, NOW)).toBe(false);
+    expect(readSessionToken(token, SECRET, NOW)).toBeNull();
   });
 });
 

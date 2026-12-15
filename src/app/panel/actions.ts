@@ -42,7 +42,7 @@ export async function loginAction(_prev: LoginState, form: FormData): Promise<Lo
   }
 
   throttle.reset(origin);
-  await startPanelSession(config.sessionSecret);
+  if (!await startPanelSession(config.sessionSecret)) return { error: "El perfil de Luis no está disponible." };
   redirect("/panel");
 }
 
