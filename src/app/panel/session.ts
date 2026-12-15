@@ -1,12 +1,13 @@
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { createSessionToken, getPanelConfig, resolveStaffSession, sessionMaxAge } from "@/infrastructure/auth/session";
 import type { StaffSession } from "@/core/entities/staff-access";
 import { getDb } from "@/infrastructure/db/client";
 import { DrizzleStaffRepository } from "@/infrastructure/db/repositories/staff-repository";
+import { isPanelOrigin } from "./origin";
 
-const COOKIE = "panel_session";
+const COOKIE = "panel_staff_session";
 
 export async function getPanelSession() {
   await connection(); // La caducidad se compara con la hora actual: solo en tiempo de petición.
@@ -20,9 +21,22 @@ export async function hasPanelSession(): Promise<boolean> {
   return !!await getPanelSession();
 }
 
-/** Cada página y cada acción del panel la llama: proteger la página no protege sus acciones. */
-export async function requirePanelSession(): Promise<void> {
-  if (!(await hasPanelSession())) redirect("/panel/entrar");
+export async function requireSession() {
+  const account = await getPanelSession();
+  if (!account) redirect("/panel/entrar");
+  return account;
+}
+
+export async function requireOwner() {
+  const account = await requireSession();
+  if (account.role !== "OWNER") redirect("/panel/mi-silla");
+  return account;
+}
+
+/** Las secciones existentes del panel y sus acciones son exclusivas del dueño. */
+export async function requirePanelSession(options?: { mutation: true }): Promise<void> {
+  await requireOwner();
+  if (options?.mutation && !isPanelOrigin(await headers())) throw new Error("Origen del panel no autorizado.");
 }
 
 export async function startPanelSession(sessionSecret: string, session?: StaffSession): Promise<boolean> {
@@ -43,5 +57,5 @@ export async function startPanelSession(sessionSecret: string, session?: StaffSe
 
 export async function endPanelSession(): Promise<void> {
   (await cookies()).delete({ name: COOKIE, path: "/" });
-  (await cookies()).delete({ name: COOKIE, path: "/panel" });
+  (await cookies()).delete({ name: "panel_session", path: "/panel" });
 }

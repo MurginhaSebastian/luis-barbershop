@@ -8,7 +8,7 @@ import { requirePanelSession } from "./session";
 import { parseContactForm, parseImageTarget, parseSectionsForm } from "./site-schema";
 
 export async function saveContactAction(_prev: AdminState, form: FormData): Promise<AdminState> {
-  await requirePanelSession();
+  await requirePanelSession({ mutation: true });
   const parsed = parseContactForm(form);
   if (!parsed.success) return firstIssue(parsed.error);
   return runAdmin(async () => {
@@ -18,7 +18,7 @@ export async function saveContactAction(_prev: AdminState, form: FormData): Prom
 }
 
 export async function saveSectionsAction(_prev: AdminState, form: FormData): Promise<AdminState> {
-  await requirePanelSession();
+  await requirePanelSession({ mutation: true });
   const sections = parseSectionsForm(form);
   return runAdmin(async () => {
     await getUseCases().manageSite.saveSections(sections);
@@ -27,7 +27,7 @@ export async function saveSectionsAction(_prev: AdminState, form: FormData): Pro
 }
 
 export async function uploadImageAction(_prev: AdminState, form: FormData): Promise<AdminState> {
-  await requirePanelSession();
+  await requirePanelSession({ mutation: true });
   const target = parseImageTarget(form.get("target"));
   if (!target) return { error: "No se pudo identificar qué foto cambiar." };
   const file = form.get("file");
@@ -45,7 +45,7 @@ export async function uploadImageAction(_prev: AdminState, form: FormData): Prom
 }
 
 export async function removeImageAction(_prev: AdminState, form: FormData): Promise<AdminState> {
-  await requirePanelSession();
+  await requirePanelSession({ mutation: true });
   const target = parseImageTarget(form.get("target"));
   if (!target) return { error: "No se pudo identificar qué foto quitar." };
   return runAdmin(async () => {

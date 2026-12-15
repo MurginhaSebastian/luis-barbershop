@@ -21,7 +21,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("next/cache", () => ({ refresh: mocks.refresh }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 vi.mock("next/headers", () => ({
-  headers: async () => new Headers({ "x-forwarded-for": mocks.forwardedFor.value, "x-real-ip": mocks.realIp.value }),
+  headers: async () => new Headers({ host: "barberia.example", origin: "https://barberia.example", "x-forwarded-for": mocks.forwardedFor.value, "x-real-ip": mocks.realIp.value }),
 }));
 vi.mock("@/infrastructure/container", () => ({
   getUseCases: () => ({

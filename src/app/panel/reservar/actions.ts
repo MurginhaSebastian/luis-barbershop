@@ -68,7 +68,7 @@ const createSchema = z.object({
 });
 
 export async function createPanelAppointmentAction(_prev: PanelBookingState, form: FormData): Promise<PanelBookingState> {
-  await requirePanelSession();
+  await requirePanelSession({ mutation: true });
   const parsed = createSchema.safeParse({
     barberId: form.get("barberId"),
     serviceIds: form.getAll("serviceIds"),

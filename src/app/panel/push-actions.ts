@@ -13,7 +13,7 @@ const subscriptionSchema = z.object({
 });
 
 export async function subscribePushAction(input: unknown): Promise<AdminState> {
-  await requirePanelSession();
+  await requirePanelSession({ mutation: true });
   const parsed = subscriptionSchema.safeParse(input);
   if (!parsed.success) return { error: "El navegador no dio una suscripción válida." };
   const { endpoint, keys } = parsed.data;
@@ -24,7 +24,7 @@ export async function subscribePushAction(input: unknown): Promise<AdminState> {
 }
 
 export async function unsubscribePushAction(endpoint: unknown): Promise<AdminState> {
-  await requirePanelSession();
+  await requirePanelSession({ mutation: true });
   const parsed = z.string().max(1000).safeParse(endpoint);
   if (!parsed.success) return { error: "No se pudo identificar el dispositivo." };
   return runAdmin(async () => {
@@ -34,7 +34,7 @@ export async function unsubscribePushAction(endpoint: unknown): Promise<AdminSta
 }
 
 export async function sendTestPushAction(): Promise<AdminState> {
-  await requirePanelSession();
+  await requirePanelSession({ mutation: true });
   return runAdmin(async () => {
     const { sent } = await getUseCases().managePush.sendTest();
     if (sent === 0) return { error: "No llegó a ningún dispositivo. Desactiva y vuelve a activar los avisos." };

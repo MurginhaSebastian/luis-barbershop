@@ -11,7 +11,7 @@ import { requirePanelSession } from "./session";
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
 export async function saveServiceAction(_prev: AdminState, form: FormData): Promise<AdminState> {
-  await requirePanelSession();
+  await requirePanelSession({ mutation: true });
   const parsed = parseServiceForm(form);
   if (!parsed.success) return firstIssue(parsed.error);
   return run(async () => {
@@ -21,7 +21,7 @@ export async function saveServiceAction(_prev: AdminState, form: FormData): Prom
 }
 
 export async function saveProductAction(_prev: AdminState, form: FormData): Promise<AdminState> {
-  await requirePanelSession();
+  await requirePanelSession({ mutation: true });
   const parsed = parseProductForm(form);
   if (!parsed.success) return firstIssue(parsed.error);
   return run(async () => {
@@ -31,7 +31,7 @@ export async function saveProductAction(_prev: AdminState, form: FormData): Prom
 }
 
 export async function saveBarberAction(_prev: AdminState, form: FormData): Promise<AdminState> {
-  await requirePanelSession();
+  await requirePanelSession({ mutation: true });
   const parsed = parseBarberForm(form);
   if (!parsed.success) return firstIssue(parsed.error);
   return run(async () => {
@@ -43,7 +43,7 @@ export async function saveBarberAction(_prev: AdminState, form: FormData): Promi
 }
 
 export async function saveDayHoursAction(_prev: AdminState, form: FormData): Promise<AdminState> {
-  await requirePanelSession();
+  await requirePanelSession({ mutation: true });
   const parsed = parseHoursForm(form);
   if (!parsed.success) return firstIssue(parsed.error);
   return run(async () => {
@@ -53,7 +53,7 @@ export async function saveDayHoursAction(_prev: AdminState, form: FormData): Pro
 }
 
 export async function addBlockAction(_prev: AdminState, form: FormData): Promise<AdminState> {
-  await requirePanelSession();
+  await requirePanelSession({ mutation: true });
   const parsed = parseBlockForm(form);
   if (!parsed.success) return firstIssue(parsed.error);
   return run(async () => {
@@ -67,7 +67,7 @@ export async function addBlockAction(_prev: AdminState, form: FormData): Promise
 }
 
 export async function removeBlockAction(id: string): Promise<AdminState> {
-  await requirePanelSession();
+  await requirePanelSession({ mutation: true });
   const parsed = z.uuid().safeParse(id);
   if (!parsed.success) return { error: "No se pudo identificar el bloqueo." };
   return run(async () => {
