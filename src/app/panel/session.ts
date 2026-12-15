@@ -1,6 +1,7 @@
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
+import { cache } from "react";
 import { createSessionToken, getPanelConfig, resolveStaffSession, sessionMaxAge } from "@/infrastructure/auth/session";
 import type { StaffSession } from "@/core/entities/staff-access";
 import { getDb } from "@/infrastructure/db/client";
@@ -9,13 +10,13 @@ import { isPanelOrigin } from "./origin";
 
 const COOKIE = "panel_staff_session";
 
-export async function getPanelSession() {
+export const getPanelSession = cache(async () => {
   await connection(); // La caducidad se compara con la hora actual: solo en tiempo de petición.
   const config = getPanelConfig();
   if (!config) return null;
   const token = (await cookies()).get(COOKIE)?.value;
   return resolveStaffSession(token, config.sessionSecret, new Date(), (id) => new DrizzleStaffRepository(getDb()).findAccount(id));
-}
+});
 
 export async function hasPanelSession(): Promise<boolean> {
   return !!await getPanelSession();
