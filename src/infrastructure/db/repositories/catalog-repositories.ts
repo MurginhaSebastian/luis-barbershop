@@ -1,4 +1,4 @@
-import { and, eq, inArray, ne } from "drizzle-orm";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import type { IBarberRepository } from "@/application/ports/repositories/barber-repository";
 import type { IProductRepository } from "@/application/ports/repositories/product-repository";
 import type { IServiceRepository } from "@/application/ports/repositories/service-repository";
@@ -72,7 +72,10 @@ export class DrizzleBarberRepository implements IBarberRepository {
 
   async save(barber: Barber): Promise<void> {
     const row = { ...barber, isOwner: barber.isOwner ?? false, areas: barber.areas ?? ["barberia"] };
-    await this.db.insert(barbers).values(row).onConflictDoUpdate({ target: barbers.id, set: row });
+    await this.db.insert(barbers).values(row).onConflictDoUpdate({ target: barbers.id, set: {
+      ...row, updatedAt: new Date(),
+      tokenVersion: sql`${barbers.tokenVersion} + CASE WHEN ${barbers.active} IS DISTINCT FROM excluded.active THEN 1 ELSE 0 END`,
+    } });
   }
 }
 
