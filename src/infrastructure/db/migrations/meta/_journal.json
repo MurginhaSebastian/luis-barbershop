@@ -134,6 +134,13 @@
       "when": 1797366428331,
       "tag": "0018_staff_profiles",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797366439887,
+      "tag": "0019_seed_staff_profiles",
+      "breakpoints": true
     }
   ]
 }
