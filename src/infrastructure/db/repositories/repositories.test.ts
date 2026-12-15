@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { DrizzleConversationStateRepository } from "./conversation-state-repository";
 import { CONSULTATION_CUT_ID } from "@/core/entities/catalog";
 import { sql } from "drizzle-orm";
@@ -33,6 +34,12 @@ import { DrizzleAppointmentRepository } from "./appointment-repository";
 import { DrizzleBarberRepository, DrizzleProductRepository, DrizzleServiceRepository } from "./catalog-repositories";
 import { DrizzleCustomerRepository } from "./customer-repository";
 import { DrizzleScheduleRepository } from "./schedule-repository";
+import { DrizzleStaffRepository } from "./staff-repository";
+import { consumePinAttempt } from "@/infrastructure/auth/pin-rate-limit";
+import { createSessionToken, resolveStaffSession } from "@/infrastructure/auth/session";
+import { hashStaffPin, verifyStaffPin } from "@/infrastructure/auth/staff-pin";
+import { AuthenticateStaffUseCase } from "@/application/use-cases/staff/authenticate-staff";
+import { GetStaffDayUseCase } from "@/application/use-cases/agenda/get-staff-day";
 
 // Necesita el Postgres local (`npm run db:up`); sin DATABASE_URL se salta.
 try {
@@ -82,7 +89,7 @@ describe.skipIf(!baseUrl)("repositorios Drizzle (Postgres)", () => {
   });
 
   beforeEach(async () => {
-    await db.execute(sql`TRUNCATE barbers, services, products, customers, business_hours, schedule_blocks, appointments, site_settings, push_subscriptions, booking_confirmations, processed_messages, assistant_messages, assistant_pauses, conversation_state CASCADE`);
+    await db.execute(sql`TRUNCATE barbers, services, products, customers, business_hours, schedule_blocks, appointments, site_settings, push_subscriptions, booking_confirmations, processed_messages, assistant_messages, assistant_pauses, conversation_state, panel_pin_attempts CASCADE`);
     await db.insert(schema.barbers).values({ id: BARBER, name: "Barbero A" });
     await db.insert(schema.services).values({ id: CORTE, name: "Corte", durationMinutes: 30, priceCents: 3000 });
     await db.insert(schema.products).values({ id: CERA, name: "Cera", priceCents: 2500 });
@@ -99,6 +106,58 @@ describe.skipIf(!baseUrl)("repositorios Drizzle (Postgres)", () => {
         start,
       })
     ).appointment;
+
+  test("el seed se puede repetir y conserva el profesional asociado a citas existentes", async () => {
+    const appointment = await book(utc("15:00"));
+    await db.execute(sql`UPDATE barbers SET name = 'keyler' WHERE id = ${BARBER}`);
+    const seed = readFileSync("src/infrastructure/db/migrations/0019_seed_staff_profiles.sql", "utf8");
+    await db.execute(sql.raw(seed));
+    await db.execute(sql.raw(seed));
+    const staff = new DrizzleStaffRepository(db);
+    const team = await staff.listTeam();
+    expect(team.map(({ slug, area, role }) => ({ slug, area, role }))).toEqual([
+      { slug: "luis", area: "BARBERIA", role: "OWNER" }, { slug: "jessi", area: "SPA", role: "STAFF" },
+      { slug: "keyler", area: "BARBERIA", role: "STAFF" }, { slug: "miguel", area: "BARBERIA", role: "STAFF" },
+    ]);
+    expect(team.find((profile) => profile.slug === "keyler")?.staffId).toBe(appointment.barberId);
+    const chair = await new GetStaffDayUseCase(deps.appointments).execute(BARBER, utc("14:00"));
+    expect(chair).toEqual([expect.objectContaining({ id: appointment.id, services: ["Corte"] })]);
+    expect(chair[0]).not.toHaveProperty("totalCents");
+    expect(await new GetStaffDayUseCase(deps.appointments).execute(team[0].staffId, utc("14:00"))).toEqual([]);
+  });
+
+  test("admite exactamente 10 intentos simultáneos por IP y reinicia tras 15 minutos", async () => {
+    const secret = "secreto pruebas";
+    const attempts = await Promise.all(Array.from({ length: 12 }, () => consumePinAttempt(db, "192.0.2.20", secret, NOW)));
+    expect(attempts.filter((attempt) => attempt === 0)).toHaveLength(10);
+    expect(attempts.filter(Boolean)).toEqual([900, 900]);
+    expect(await consumePinAttempt(db, "192.0.2.21", secret, NOW)).toBe(0);
+    expect(await consumePinAttempt(db, "192.0.2.20", secret, new Date(NOW.getTime() + 900_000))).toBe(0);
+  });
+
+  test("el cambio de PIN levanta el bloqueo e invalida la sesión previa de PostgreSQL", async () => {
+    const secret = "secreto para integración de PIN";
+    const staff = new DrizzleStaffRepository(db);
+    const original = await hashStaffPin("5049", secret);
+    await db.execute(sql`UPDATE barbers SET slug = 'keyler', pin_hash = ${original} WHERE id = ${BARBER}`);
+    await db.insert(schema.barbers).values({ id: OTHER_BARBER, name: "Luis", slug: "luis", isOwner: true });
+    const auth = new AuthenticateStaffUseCase({ staff, verifyPin: (pin, hash) => verifyStaffPin(pin, hash, secret), now: () => NOW });
+    const login = await auth.execute("keyler", "5049");
+    expect(login).toMatchObject({ staffId: BARBER, role: "STAFF", tokenVersion: 1 });
+    if (!login) throw new Error("Faltó la sesión de prueba");
+    const token = createSessionToken(login, secret, NOW);
+    const check = () => resolveStaffSession(token, secret, NOW, (id) => staff.findAccount(id));
+    expect(await check()).not.toBeNull();
+    const hash = await hashStaffPin("7382", secret);
+    expect(await staff.resetPin(login, BARBER, "STAFF", hash, NOW)).toBe(false);
+    await db.execute(sql`UPDATE barbers SET permanently_locked = true, failed_pin_attempts = 8 WHERE id = ${BARBER}`);
+    expect(await auth.execute("keyler", "5049")).toBeNull();
+    expect(await staff.resetPin({ staffId: OTHER_BARBER, role: "OWNER", tokenVersion: 1 }, BARBER, "STAFF", hash, NOW)).toBe(true);
+    expect(await check()).toBeNull();
+    expect(await auth.execute("keyler", "5049")).toBeNull();
+    expect(await auth.execute("keyler", "7382")).toMatchObject({ tokenVersion: 2 });
+    expect(await deps.barbers.findById(BARBER)).not.toHaveProperty("pinHash");
+  });
 
   test("la bandeja conserva un lote fallido, lo recupera y evita reprocesar ids completados", async () => {
     const inbox = new DrizzleProcessedMessageRepository(db);
