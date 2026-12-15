@@ -21,6 +21,12 @@ export const appointmentStatus = pgEnum("appointment_status", [
 export const staffRole = pgEnum("staff_role", STAFF_ROLES);
 export const staffArea = pgEnum("staff_area", STAFF_AREAS);
 
+export const panelPinAttempts = pgTable("panel_pin_attempts", {
+  ipKey: text("ip_key").primaryKey(),
+  expiresAt: instant("expires_at").notNull(),
+  attempts: integer().notNull(),
+}, (t) => [index("panel_pin_attempts_expiry_idx").on(t.expiresAt)]);
+
 export const barbers = pgTable(
   "barbers",
   {

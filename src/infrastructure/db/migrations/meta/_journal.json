@@ -141,6 +141,13 @@
       "when": 1797366439887,
       "tag": "0019_seed_staff_profiles",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797366498232,
+      "tag": "0020_panel_pin_rate_limit",
+      "breakpoints": true
     }
   ]
 }
