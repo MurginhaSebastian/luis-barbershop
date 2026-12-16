@@ -133,8 +133,7 @@ Conserva `PANEL_SESSION_SECRET` al desplegar otra versión. Si lo rotas, asigna 
 ## Producción y pendientes
 
 Producción corre en Railway con PostgreSQL y un volumen persistente para las fotos. La migración `0014` quedó
-aplicada. El 4 de diciembre se verificaron la portada, la reserva pública, el acceso al panel y el desafío del webhook.
-
+aplicada. El 4 de diciembre se verificaron la portada, la reserva pública, el acceso al panel y el desafío del webhook y con miras a mejoras
 Para preparar otro entorno, ejecuta `npm run db:migrate`, genera claves propias `PANEL_*` y `VAPID_*`, configura
 HTTPS y define el almacenamiento de fotos. Con Supabase, `SUPABASE_URL` debe estar disponible al compilar y ejecutar.
 Para WhatsApp, configura el webhook, `SITE_URL` y el cron de confirmaciones cada cinco minutos.
