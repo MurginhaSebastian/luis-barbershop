@@ -1,6 +1,6 @@
 # D'luiss Barber Shop
 
-Web de una barbería en Trujillo: los clientes reservan su hora en línea y el barbero lleva la agenda, el catálogo y
+Web de una barbería en Trujillo: los clientes reservan su hora en línea y el barbero lleva la agenda automatizado con un bot de whatsapp, el catálogo y
 la web desde un panel propio. Precios en soles, horario de Lima.
 
 [Web en producción](https://dluissbarbershop.com) · [Informe del proyecto](docs/informe-del-proyecto.md) · [Registro de QA](docs/qa-2026-11.md)
