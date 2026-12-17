@@ -48,6 +48,7 @@ const nextConfig: NextConfig = {
       : [],
   },
   experimental: {
+    authInterrupts: true,
     // Fotos de hasta 5 MB más el sobrante del formulario multipart.
     serverActions: { bodySizeLimit: "6mb" },
   },
