@@ -1,4 +1,6 @@
-import type { StaffArea } from "./staff-access";
+import type { AppointmentStatus } from "./appointment";
+import type { StaffArea, StaffSession } from "./staff-access";
+import { MINUTE_MS } from "./time-slot";
 
 export const STATION_LABELS = {
   luis: "Silla 1",
@@ -18,4 +20,21 @@ export function stationBookingMessage(name: string, area: StaffArea): string {
   return area === "SPA"
     ? `Hola, quiero reservar una cita en Spa con ${name}`
     : `Hola, quiero reservar una cita con ${name}`;
+}
+
+export const WAITING_FOR_CHAIR = ["PENDING", "CONFIRMED", "AT_RISK"] as const;
+export const NEXT_CHAIR_MINUTES = 15;
+
+export function canOperateStation(actor: StaffSession, staffId: string): boolean {
+  return actor.role === "OWNER" || actor.staffId === staffId;
+}
+
+export function canSeat(status: AppointmentStatus, start: Date, end: Date, now: Date): boolean {
+  return (WAITING_FOR_CHAIR as readonly AppointmentStatus[]).includes(status)
+    && start.getTime() <= now.getTime() + NEXT_CHAIR_MINUTES * MINUTE_MS
+    && end > now;
+}
+
+export function isShortService(startedAt: Date, completedAt: Date, durationMinutes: number): boolean {
+  return (completedAt.getTime() - startedAt.getTime()) * 100 < durationMinutes * MINUTE_MS * 35;
 }
