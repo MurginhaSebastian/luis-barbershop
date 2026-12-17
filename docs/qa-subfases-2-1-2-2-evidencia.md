@@ -43,3 +43,9 @@ Se agregó a la base desechable un segundo perfil activo con nombre Keyler y slu
 **Punto 3, PASS.** Las pruebas rechazan repeticiones y secuencias ascendentes o descendentes. [`staff-pin.ts`](../src/infrastructure/auth/staff-pin.ts#L6) aplica HMAC antes del hash derivado con [`scrypt`](../src/infrastructure/auth/password.ts#L7). La comparación usa [`timingSafeEqual`](../src/infrastructure/auth/password.ts#L22). El dato persistido es `pinHash`.
 
 **Punto 4, PASS.** La ruta prueba 429 y `Retry-After`. En PostgreSQL diez intentos concurrentes entran por IP y los siguientes se limitan. STAFF se bloquea 2 min al tercer fallo, 15 min al quinto y de forma permanente al octavo. OWNER se bloquea 5 min al tercero y de forma permanente al quinto. El reset verifica el rol y limpia el contador.
+
+## 5. Autorización y revocación
+
+**Punto 5, PASS.** [`requireOwner`](../src/app/panel/session.ts#L31) redirige STAFF a `/panel/mi-silla` desde la vista panorámica y Equipo. El [endpoint de Equipo](../src/app/api/panel/equipo/route.ts#L21) devuelve 403 antes de procesar cambios del perfil, incluido el PIN propio. [La ruta de estaciones](../src/app/api/panel/stations/route.ts#L20) devuelve 403 por otra silla. No aparece ruta de ingresos/finanzas en el árbol ni campos monetarios en la proyección STAFF.
+
+**Punto 6, PASS.** El [reset](../src/infrastructure/db/repositories/staff-repository.ts#L69) incrementa `tokenVersion` bajo transacción. La [sesión](../src/infrastructure/auth/session.ts#L38) compara esa versión y el rol contra el perfil actual. El test de PostgreSQL valida revocación y el [navegador](../e2e/staff.spec.ts#L60) confirma que la sesión previa vuelve a la pantalla de entrada en el siguiente request.
