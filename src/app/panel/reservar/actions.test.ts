@@ -63,6 +63,12 @@ describe("getPanelSlotsAction", () => {
 });
 
 describe("createPanelAppointmentAction", () => {
+  test("exige autorización OWNER antes de procesar una reserva manual", async () => {
+    mocks.requirePanelSession.mockRejectedValueOnce(new Error("NEXT_HTTP_ERROR_FALLBACK;403"));
+    await expect(createPanelAppointmentAction({ status: "idle" }, new FormData())).rejects.toThrow(";403");
+    expect(mocks.requirePanelSession).toHaveBeenCalledWith({ mutation: true, forbiddenForStaff: true });
+    expect(mocks.execute).not.toHaveBeenCalled();
+  });
   test("exige sesión del panel antes de crear una cita", async () => {
     mocks.requirePanelSession.mockRejectedValueOnce(new Error("REDIRECT /panel/entrar"));
     await expect(

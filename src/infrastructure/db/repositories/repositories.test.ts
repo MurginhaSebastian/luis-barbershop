@@ -35,6 +35,7 @@ import { DrizzleBarberRepository, DrizzleProductRepository, DrizzleServiceReposi
 import { DrizzleCustomerRepository } from "./customer-repository";
 import { DrizzleScheduleRepository } from "./schedule-repository";
 import { DrizzleStaffRepository } from "./staff-repository";
+import { DrizzleStationRepository } from "./station-repository";
 import { consumePinAttempt } from "@/infrastructure/auth/pin-rate-limit";
 import { createSessionToken, resolveStaffSession } from "@/infrastructure/auth/session";
 import { hashStaffPin, verifyStaffPin } from "@/infrastructure/auth/staff-pin";
@@ -655,6 +656,55 @@ describe.skipIf(!baseUrl)("repositorios Drizzle (Postgres)", () => {
       return { bot, at, sendTemplate };
     }
     const statuses = async () => (await db.select({ status: schema.appointments.status }).from(schema.appointments)).map((r) => r.status);
+
+    test("Al paso reserva una sola silla, toma el precio de BD y libera temprano la hora del bot", async () => {
+      const { bot } = world();
+      const station = new DrizzleStationRepository(db);
+      const actor = { staffId: BARBER, role: "STAFF", tokenVersion: 1 } as const;
+      const startedAt = new Date(`${DATE}T14:45:23Z`);
+      const completedAt = utc("14:50");
+      const turn = { action: "walk-in", staffId: BARBER, serviceId: CORTE } as const;
+      const query = (now: Date) => bot.executeTool({
+        name: "consultar_huecos_dinamicos", arguments: { barberId: BARBER, date: DATE, serviceIds: [CORTE], time: "10:00" },
+      }, { verifiedPhone: "51900000077", now });
+
+      expect(await query(startedAt)).toMatchObject({ ok: true, data: { slots: [expect.objectContaining({ time: "10:00" }), expect.anything(), expect.anything()] } });
+      const starts = await Promise.all([station.operate(actor, turn, () => startedAt), station.operate(actor, turn, () => startedAt)]);
+      expect(starts.sort()).toEqual(["conflict", "ok"]);
+      const [row] = await db.select().from(schema.appointments);
+      expect(row).toMatchObject({
+        status: "IN_PROGRESS", source: "WALK_IN", customerName: "Cliente al paso", startsAt: utc("14:45"),
+        endsAt: utc("15:15"), startedAt, createdByStaffId: BARBER,
+      });
+      const [line] = await db.select().from(schema.appointmentServices);
+      expect(line).toMatchObject({ serviceId: CORTE, priceCents: 3000, durationMinutes: 30 });
+      expect(JSON.stringify(await query(startedAt))).not.toContain('"time":"10:00"');
+      const finish = { action: "finish", staffId: BARBER, appointmentId: row.id } as const;
+      expect(await station.operate(actor, finish, () => completedAt)).toBe("ok");
+      expect(await station.operate(actor, finish, () => completedAt)).toBe("conflict");
+      const [finished] = await db.select().from(schema.appointments);
+      expect(finished).toMatchObject({ status: "COMPLETED", completedAt, completedByStaffId: BARBER, shortDurationFlag: true });
+      expect(JSON.stringify(await query(completedAt))).toContain('"time":"10:00"');
+    });
+
+    test("sentar conserva la cita, el cron respeta la atención en curso y otro profesional no la termina", async () => {
+      const { at } = world();
+      const station = new DrizzleStationRepository(db);
+      const appointment = await book(utc("15:00"));
+      await db.insert(schema.barbers).values({ id: OTHER_BARBER, name: "Barbero B" });
+      const actor = { staffId: BARBER, role: "STAFF", tokenVersion: 1 } as const;
+      const startedAt = utc("14:50");
+      const completedAt = utc("15:35");
+      const turn = { action: "seat", staffId: BARBER, appointmentId: appointment.id } as const;
+      expect(await station.operate(actor, turn, () => startedAt)).toBe("ok");
+      expect(await at("15:31")).toMatchObject({ completed: 0 });
+      expect(await deps.appointments.findById(appointment.id)).toMatchObject({ status: "IN_PROGRESS", startedAt });
+      const finish = { ...turn, action: "finish" } as const;
+      expect(await station.operate({ ...actor, staffId: OTHER_BARBER }, finish, () => completedAt)).toBe("forbidden");
+      expect(await station.operate(actor, finish, () => completedAt)).toBe("ok");
+      const [row] = await db.select().from(schema.appointments);
+      expect(row).toMatchObject({ id: appointment.id, status: "COMPLETED", completedAt, shortDurationFlag: false });
+    });
 
     test("una reserva del asistente con 2 h o más entra en el ciclo: -35, -15 y 0 min, sin repetir el aviso", async () => {
       const { bot, at, sendTemplate } = world();
