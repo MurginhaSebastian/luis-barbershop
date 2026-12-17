@@ -50,10 +50,10 @@ describe("Appointment", () => {
     expect(a.blocksSchedule()).toBe(true);
   });
 
-  test("solo pendiente y confirmada ocupan agenda: en riesgo, atendida, cancelada, no vino y vencida la dejan libre", () => {
+  test("pendiente, confirmada y en silla ocupan agenda; los otros estados la dejan libre", () => {
     const a = Appointment.book(base);
-    const { PENDING, CONFIRMED, ...free } = AppointmentStatus;
-    for (const status of [PENDING, CONFIRMED]) expect(Appointment.restore({ ...a, status }).blocksSchedule()).toBe(true);
+    const { PENDING, CONFIRMED, IN_PROGRESS, ...free } = AppointmentStatus;
+    for (const status of [PENDING, CONFIRMED, IN_PROGRESS]) expect(Appointment.restore({ ...a, status }).blocksSchedule()).toBe(true);
     for (const status of Object.values(free)) expect(Appointment.restore({ ...a, status }).blocksSchedule()).toBe(false);
   });
 
