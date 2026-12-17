@@ -5,6 +5,7 @@ import { MINUTE_MS, TimeSlot } from "./time-slot";
 export const AppointmentStatus = {
   PENDING: "PENDING",
   CONFIRMED: "CONFIRMED",
+  IN_PROGRESS: "IN_PROGRESS",
   COMPLETED: "COMPLETED",
   CANCELLED: "CANCELLED",
   NO_SHOW: "NO_SHOW",
@@ -15,8 +16,8 @@ export const AppointmentStatus = {
 } as const;
 export type AppointmentStatus = (typeof AppointmentStatus)[keyof typeof AppointmentStatus];
 
-// Debe coincidir con el WHERE de appointments_no_overlap (migración 0009). Una cita en riesgo no bloquea.
-const BLOCKING_STATUSES: ReadonlySet<AppointmentStatus> = new Set([AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED]);
+// Debe coincidir con el WHERE de appointments_no_overlap. Una cita en riesgo no bloquea.
+const BLOCKING_STATUSES: ReadonlySet<AppointmentStatus> = new Set([AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED, AppointmentStatus.IN_PROGRESS]);
 
 // Una cita cancelada o vencida no se reabre: su hora ya podría ser de otro cliente. Una confirmada no vence.
 const ALLOWED_CHANGES: Record<AppointmentStatus, readonly AppointmentStatus[]> = {
@@ -24,6 +25,7 @@ const ALLOWED_CHANGES: Record<AppointmentStatus, readonly AppointmentStatus[]> =
   // riesgo (no confirmó a tiempo) y el asistente puede decir con certeza que otro tomó su hora o que pasó.
   PENDING: ["CONFIRMED", "CANCELLED", "NO_SHOW", "AT_RISK"],
   CONFIRMED: ["COMPLETED", "CANCELLED", "NO_SHOW"],
+  IN_PROGRESS: ["COMPLETED"],
   // Confirma tarde (si nadie tomó el hueco), llega igual o se pierde.
   AT_RISK: ["CONFIRMED", "COMPLETED", "CANCELLED", "NO_SHOW", "EXPIRED"],
   COMPLETED: [],
@@ -57,7 +59,11 @@ export interface AppointmentProps {
   status: AppointmentStatus;
   services: readonly ServiceLine[];
   products: readonly ProductLine[];
+  source?: AppointmentSource;
 }
+
+export const APPOINTMENT_SOURCES = ["LEGACY", "WHATSAPP", "PANEL", "WALK_IN"] as const;
+export type AppointmentSource = (typeof APPOINTMENT_SOURCES)[number];
 
 export class Appointment {
   private constructor(
@@ -69,6 +75,7 @@ export class Appointment {
     readonly status: AppointmentStatus,
     readonly services: readonly ServiceLine[],
     readonly products: readonly ProductLine[],
+    readonly source: AppointmentSource,
   ) {}
 
   /**
@@ -101,7 +108,7 @@ export class Appointment {
 
   /** Reconstruye una cita ya persistida (uso de los repositorios). */
   static restore(p: AppointmentProps): Appointment {
-    return new Appointment(p.id, p.barberId, p.customerId, p.customerName, p.slot, p.status, p.services, p.products);
+    return new Appointment(p.id, p.barberId, p.customerId, p.customerName, p.slot, p.status, p.services, p.products, p.source ?? "LEGACY");
   }
 
   changeStatus(status: AppointmentStatus): Appointment {
