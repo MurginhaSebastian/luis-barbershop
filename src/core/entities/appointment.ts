@@ -60,6 +60,7 @@ export interface AppointmentProps {
   services: readonly ServiceLine[];
   products: readonly ProductLine[];
   source?: AppointmentSource;
+  startedAt?: Date | null;
 }
 
 export const APPOINTMENT_SOURCES = ["LEGACY", "WHATSAPP", "PANEL", "WALK_IN"] as const;
@@ -76,6 +77,7 @@ export class Appointment {
     readonly services: readonly ServiceLine[],
     readonly products: readonly ProductLine[],
     readonly source: AppointmentSource,
+    readonly startedAt: Date | null,
   ) {}
 
   /**
@@ -108,7 +110,8 @@ export class Appointment {
 
   /** Reconstruye una cita ya persistida (uso de los repositorios). */
   static restore(p: AppointmentProps): Appointment {
-    return new Appointment(p.id, p.barberId, p.customerId, p.customerName, p.slot, p.status, p.services, p.products, p.source ?? "LEGACY");
+    return new Appointment(p.id, p.barberId, p.customerId, p.customerName, p.slot, p.status, p.services, p.products,
+      p.source ?? "LEGACY", p.startedAt ?? null);
   }
 
   changeStatus(status: AppointmentStatus): Appointment {
@@ -130,12 +133,25 @@ export class Appointment {
     return BLOCKING_STATUSES.has(this.status);
   }
 
+  occupiedSlot(now: Date): TimeSlot | null {
+    if (this.status === AppointmentStatus.IN_PROGRESS && this.startedAt) return inChairSlot(this.slot, this.startedAt, now);
+    return this.blocksSchedule() ? this.slot : null;
+  }
+
   get totalCents(): number {
     return (
       this.services.reduce((sum, s) => sum + s.priceCents, 0) +
       this.products.reduce((sum, p) => sum + p.unitPriceCents * p.quantity, 0)
     );
   }
+}
+
+export function inChairSlot(slot: TimeSlot, startedAt: Date, now: Date): TimeSlot {
+  // La entrada real puede adelantarse o retrasarse. Si se supera la estimación, protege el turno inmediato.
+  return TimeSlot.create(
+    new Date(Math.min(slot.start.getTime(), startedAt.getTime())),
+    new Date(Math.max(slot.end.getTime(), startedAt.getTime() + slot.durationMinutes * MINUTE_MS, now.getTime() + MINUTE_MS)),
+  );
 }
 
 export function totalDuration(services: readonly { durationMinutes: number }[]): number {
