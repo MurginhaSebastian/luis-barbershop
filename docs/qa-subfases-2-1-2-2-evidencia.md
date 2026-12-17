@@ -49,3 +49,9 @@ Se agregó a la base desechable un segundo perfil activo con nombre Keyler y slu
 **Punto 5, PASS.** [`requireOwner`](../src/app/panel/session.ts#L31) redirige STAFF a `/panel/mi-silla` desde la vista panorámica y Equipo. El [endpoint de Equipo](../src/app/api/panel/equipo/route.ts#L21) devuelve 403 antes de procesar cambios del perfil, incluido el PIN propio. [La ruta de estaciones](../src/app/api/panel/stations/route.ts#L20) devuelve 403 por otra silla. No aparece ruta de ingresos/finanzas en el árbol ni campos monetarios en la proyección STAFF.
 
 **Punto 6, PASS.** El [reset](../src/infrastructure/db/repositories/staff-repository.ts#L69) incrementa `tokenVersion` bajo transacción. La [sesión](../src/infrastructure/auth/session.ts#L38) compara esa versión y el rol contra el perfil actual. El test de PostgreSQL valida revocación y el [navegador](../e2e/staff.spec.ts#L60) confirma que la sesión previa vuelve a la pantalla de entrada en el siguiente request.
+
+## 6. Panel y Mi silla
+
+**Punto 7, PASS.** `/panel` exige OWNER y presenta las cuatro tarjetas con cuadrícula de dos columnas en pantalla amplia. En dos tamaños de navegador se verificó el conteo y la estación de Keyler. [Vista del dueño](../src/app/panel/page.tsx#L71) · [Prueba](../e2e/stations.spec.ts#L20)
+
+**Punto 8, PASS.** `/panel/mi-silla` toma la identidad de la sesión. La [proyección](../src/application/use-cases/agenda/get-station-day.ts#L21) usa el profesional propio, entrega los nombres/duraciones de servicios y un contador de atenciones completadas. La [acción de consulta de horas de reserva manual](../e2e/staff.spec.ts#L48) devolvió 403 cuando se reprodujo con la sesión STAFF. La acción de crear aplica el mismo guard antes de validar o persistir.
