@@ -11,7 +11,7 @@ import { appointmentProducts, appointments, appointmentServices, bookingConfirma
 const EXCLUSION_VIOLATION = "23P01";
 
 /** Drizzle envuelve el error de pg en `cause`: se recorre la cadena buscando el código. */
-function isOverlapViolation(error: unknown): boolean {
+export function isOverlapViolation(error: unknown): boolean {
   for (let e: unknown = error; e instanceof Error; e = e.cause) {
     if ((e as { code?: string }).code === EXCLUSION_VIOLATION) return true;
   }
@@ -22,7 +22,7 @@ function isOverlapViolation(error: unknown): boolean {
  * La restricción anti-solape se comprueba tras escribir: dos escrituras simultáneas del mismo barbero se
  * esperarían entre sí (deadlock). En fila por barbero, la segunda ve la primera ya guardada.
  */
-function lockBarber(tx: Pick<Db, "execute">, barberId: string) {
+export function lockBarber(tx: Pick<Db, "execute">, barberId: string) {
   return tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${barberId}, 0))`);
 }
 
