@@ -231,6 +231,7 @@ export class BotToolExecutor {
       ].join("\n"), { booking: args, allowConsultation });
     }
     const { appointment, displaced } = await this.deps.booking.execute({
+      source: "WHATSAPP",
       barberId: args.barberId ?? null,
       serviceIds: args.serviceIds,
       ...(allowConsultation && { allowConsultation }),

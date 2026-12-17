@@ -111,6 +111,7 @@ export class DrizzleAppointmentRepository implements IAppointmentRepository {
         customerName: r.customerName,
         slot: TimeSlot.create(r.startsAt, r.endsAt),
         status: r.status,
+        source: r.source,
         services: serviceRows
           .filter((s) => s.appointmentId === r.id)
           .map(({ serviceId, name, durationMinutes, priceCents }) => ({ serviceId, name, durationMinutes, priceCents })),
@@ -188,6 +189,7 @@ export class DrizzleAppointmentRepository implements IAppointmentRepository {
       startsAt: appointment.slot.start,
       endsAt: appointment.slot.end,
       status: appointment.status,
+      source: appointment.source,
     };
     try {
       await this.db.transaction(async (tx) => {

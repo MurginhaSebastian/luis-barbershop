@@ -32,7 +32,7 @@ function unionSlots(byBarber: readonly BarberSlots[]): TimeSlot[] {
 }
 
 /**
- * Reserva manual desde `/panel/reservar` (hecha por Luis o un barbero con sesión):
+ * Reserva manual desde `/panel/reservar` (hecha por el dueño):
  * verifica que el horario esté libre (incluyendo atención inmediata hoy), nace siempre CONFIRMED,
  * permite clientes de paso sin celular y no aplica el tope público de 2 citas por celular.
  */
@@ -118,6 +118,7 @@ export class BookFromPanelUseCase {
         start: input.start,
         services: lines,
         products: [],
+        source: "PANEL",
       });
       try {
         await this.deps.appointments.save(appointment, displacing);
