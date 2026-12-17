@@ -29,3 +29,9 @@ Se verificó el destino de `DATABASE_URL` sin exponer credenciales. `.env` apunt
 | `npm run build` | 0, Next.js 16.4.6 compiló y generó 24 páginas durante el build |
 
 La ejecución de Playwright enfocada en perfiles, estaciones y una regresión representativa terminó con código 1. Pasaron cuatro casos de perfiles y estaciones en móvil y escritorio. Fallaron dos ejecuciones del caso que todavía espera el formulario público anterior. La evidencia del caso está en la sección 9.
+
+## 3. Perfiles base y repetición del seed
+
+**Punto 1, FAIL para inventarios existentes.** En PostgreSQL sin perfiles anteriores, el seed produjo exactamente Luis (OWNER, Barbería), Keyler y Miguel (STAFF, Barbería), y Jessi (STAFF, Spa). Las dos repeticiones preservaron los cuatro perfiles. El test del repositorio verifica asimismo que reutilizar un profesional legado conserva el identificador asociado con sus citas.
+
+Se agregó a la base desechable un segundo perfil activo con nombre Keyler y slug `legacy-keyler`. La siguiente ejecución de `0019_seed_staff_profiles.sql` preservó ambos perfiles activos, con cinco en total. La [línea 14](../src/infrastructure/db/migrations/0019_seed_staff_profiles.sql#L14) salta las filas cuyo slug canónico ya existe, y la [línea 17](../src/infrastructure/db/migrations/0019_seed_staff_profiles.sql#L17) solo busca perfiles reutilizables con slug nulo. Las altas deliberadas de otros profesionales también están permitidas. Queda por decidir qué duplicados deben reconciliarse y cómo conservar vínculos con citas.
