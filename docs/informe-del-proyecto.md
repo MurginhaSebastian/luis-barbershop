@@ -43,6 +43,19 @@ datos reales (teléfonos, direcciones, clientes) ni contraseñas.
   se crea una cita «Corte a consultar» con un bloque interno de 70 minutos, que se conserva al reprogramarla.
 - La confirmación por WhatsApp indica el día y la hora. La agenda marca el precio como por cotizar en el local.
 
+### Subfase 2.2 en revisión
+
+- `/panel` muestra a Luis las cuatro estaciones y los turnos de hoy. `/panel/mi-silla` limita los datos y las
+  acciones al perfil que inició sesión. El agendamiento manual queda disponible para el dueño.
+- El autoservicio pasa por el bot oficial. La portada acepta un `barbero` o `profesional` activo y prellena
+  el mensaje de WhatsApp. El PNG de cada estación se genera en el navegador.
+- «Al paso» toma de PostgreSQL la duración y el precio del servicio y registra el inicio real y su autor.
+  «Terminar corte» guarda quién completó la atención. El dueño ve la alerta cuando la duración real es
+  menor al 35 % de la estimación. El turno próximo puede sentarse hasta 15 minutos antes de su hora.
+- La migración `0021_station_appointments.sql` añade estado, canal y auditoría. Las citas previas mantienen
+  su estado y quedan con canal histórico sin registrar. Para futuras publicaciones se conserva
+  `npm run db:migrate` y la configuración existente de WhatsApp.
+
 ## 2. Alcance pedido (en orden cronológico)
 
 Lo que se fue pidiendo durante el proyecto, en resumen:

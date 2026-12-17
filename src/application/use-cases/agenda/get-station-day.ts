@@ -2,6 +2,7 @@ import type { IAppointmentRepository } from "@/application/ports/repositories/ap
 import type { IServiceRepository } from "@/application/ports/repositories/service-repository";
 import type { StationAppointment, StationProfile } from "@/application/ports/repositories/station-repository";
 import { totalDuration } from "@/core/entities/appointment";
+import type { TimeSlot } from "@/core/entities/time-slot";
 import { CONSULTATION_CUT_ID } from "@/core/entities/catalog";
 import { canOperateStation, canSeat, stationLabel, WAITING_FOR_CHAIR } from "@/core/entities/station";
 import type { StaffSession } from "@/core/entities/staff-access";
@@ -11,6 +12,7 @@ interface StationDayDeps {
   appointments: IAppointmentRepository;
   services: IServiceRepository;
   shortAppointments: (ids: string[]) => Promise<Set<string>>;
+  countCompleted: (staffId: string, range: TimeSlot) => Promise<number>;
 }
 
 export class GetStationDayUseCase {
@@ -19,9 +21,10 @@ export class GetStationDayUseCase {
   async execute(actor: StaffSession, profile: StationProfile, now: Date) {
     if (!canOperateStation(actor, profile.staffId)) return null;
     const range = shopDayRange(shopDateOf(now));
-    const [appointments, services] = await Promise.all([
+    const [appointments, services, completedCount] = await Promise.all([
       this.deps.appointments.findByBarberInRange(profile.staffId, range),
       this.deps.services.findAllActive(),
+      this.deps.countCompleted(profile.staffId, range),
     ]);
     const today = appointments.filter((a) => a.slot.overlaps(range));
     const flags = actor.role === "OWNER" ? await this.deps.shortAppointments(today.map(({ id }) => id)) : null;
@@ -42,7 +45,7 @@ export class GetStationDayUseCase {
       next: upcoming && canSeat(upcoming.status, upcoming.start, upcoming.end, now) ? upcoming : null,
       freeUntil: upcoming?.start ?? null,
       timeline,
-      completedCount: timeline.filter(({ status }) => status === "COMPLETED").length,
+      completedCount,
       services: services.filter((service) => service.id !== CONSULTATION_CUT_ID
         && (service.area ?? "barberia") === (profile.area === "SPA" ? "spa" : "barberia"))
         .map(({ id, name, durationMinutes }) => ({ id, name, durationMinutes })),

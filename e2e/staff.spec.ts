@@ -10,6 +10,12 @@ test("Luis asigna el PIN, el equipo entra a su silla y el cambio cierra su sesi�
   await page.getByText("Acceso de Luis con contraseña maestra", { exact: true }).click();
   await page.getByLabel("Clave").fill(PANEL_PASSWORD);
   await page.getByRole("button", { name: "Entrar", exact: true }).click();
+  await expect(page).toHaveURL(/\/panel$/u);
+  await page.goto("/panel/reservar");
+  const slotsRequest = page.waitForRequest((request) =>
+    request.method() === "POST" && request.url().includes("/panel/reservar") && !!request.headers()["next-action"]);
+  await page.getByRole("button", { name: /^Fade / }).click();
+  const ownerRequest = await slotsRequest;
   await page.getByRole("link", { name: "Equipo y Accesos" }).click();
 
   const keyler = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: "Keyler" }) });
@@ -32,12 +38,19 @@ test("Luis asigna el PIN, el equipo entra a su silla y el cambio cierra su sesi�
     for (const digit of pin) await staff.getByRole("button", { name: digit, exact: true }).click();
     await staff.getByRole("button", { name: "Entrar", exact: true }).click();
     await expect(staff).toHaveURL(/\/panel\/mi-silla$/u);
-    await expect(staff.getByRole("heading", { name: /Keyler.*Barbería/u })).toBeVisible();
+    await expect(staff.getByRole("heading", { name: "Keyler", exact: true })).toBeVisible();
+    await expect(staff.getByText("Mi silla · Barbería")).toBeVisible();
     await expect(staff.getByRole("link", { name: "Equipo y Accesos" })).toHaveCount(0);
     await staff.goto("/panel/equipo");
     await expect(staff).toHaveURL(/\/panel\/mi-silla$/u);
     const blocked = await staff.request.post("/api/panel/equipo", { headers: { origin }, data: { role: "OWNER" } });
     expect(blocked.status()).toBe(403);
+    const ownerHeaders = ownerRequest.headers();
+    const manual = await staff.request.post(ownerRequest.url(), {
+      headers: { origin, "next-action": ownerHeaders["next-action"], "content-type": ownerHeaders["content-type"], accept: "text/x-component" },
+      data: ownerRequest.postDataBuffer()!,
+    });
+    expect(manual.status()).toBe(403);
 
     await expect(keyler.getByText("Cambiar PIN", { exact: true })).toBeVisible();
     if (!await keyler.getByRole("button", { name: "Guardar PIN" }).isVisible()) await keyler.getByText("Cambiar PIN", { exact: true }).click();

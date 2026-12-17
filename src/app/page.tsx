@@ -1,5 +1,5 @@
 import { connection } from "next/server";
-import { Suspense } from "react";
+import { cache, Suspense } from "react";
 import { getAssistantWhatsApp, getUseCases } from "@/infrastructure/container";
 import { BookLink } from "@/presentation/components/landing/book-link";
 import { Hero, HeroActions, HeroMedia, HeroPerks } from "@/presentation/components/landing/hero";
@@ -44,9 +44,7 @@ export default function Home({ searchParams }: PageProps<"/">) {
           </Suspense>
         }
       />
-      <Suspense fallback={<HeroPerks />}>
-        <HeroPerksWithSettings />
-      </Suspense>
+      <HeroPerks />
 
       <Suspense fallback={<p className={`${container} min-h-[40rem] bg-dark-canvas py-20 text-dark-muted`}>Cargando servicios…</p>}>
         <CatalogSections />
@@ -83,7 +81,7 @@ async function HeroMediaWithSettings() {
   return <HeroMedia image={images.hero} />;
 }
 
-async function bookingContact(searchParams: HomeParams) {
+const bookingContact = cache(async (searchParams: HomeParams) => {
   await connection();
   const assistant = getAssistantWhatsApp();
   const params = await searchParams;
@@ -91,7 +89,7 @@ async function bookingContact(searchParams: HomeParams) {
   const profile = assistant && typeof slug === "string" && /^[a-z0-9-]{1,80}$/.test(slug)
     ? await getUseCases().findActiveStation(slug) : null;
   return { assistant, text: profile ? stationBookingMessage(profile.name, profile.area) : "Hola, quiero reservar una cita" };
-}
+});
 
 async function HeroActionsWithSettings({ searchParams }: { searchParams: HomeParams }) {
   const { assistant, text } = await bookingContact(searchParams);
@@ -111,10 +109,6 @@ async function HeroCornersWithSettings() {
       ]}
     />
   );
-}
-
-async function HeroPerksWithSettings() {
-  return <HeroPerks />;
 }
 
 async function ClosingWithSettings() {
@@ -149,7 +143,7 @@ async function CatalogSections() {
           {barberia.length > 0 ? (
             <>
               <p className="mx-auto mt-4 max-w-md text-center font-body text-body-lg text-dark-muted">
-                Toca un servicio para reservarlo. Puedes sumar otros en el siguiente paso.
+                Toca un servicio para pedirlo por WhatsApp.
               </p>
               <div className="mt-14">
                 <ServiceGallery services={barberia} assistant={assistant} />
@@ -181,7 +175,7 @@ async function CatalogSections() {
           whatsappHref={contact.whatsapp ? whatsappLink(contact.whatsapp, assistant ? "Hola, tengo una consulta." : undefined) : undefined}
         />
       )}
-      {sections.howToBook && <HowToBook assistant={assistant} address={contact.address} mapsUrl={mapsHref(contact)} />}
+      {sections.howToBook && <HowToBook address={contact.address} mapsUrl={mapsHref(contact)} />}
       {sections.about && <About image={images.about} />}
       {sections.whyUs && <WhyUs />}
       {sections.products && <Products products={products} />}

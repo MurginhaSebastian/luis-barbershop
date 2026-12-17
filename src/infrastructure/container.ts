@@ -125,7 +125,11 @@ export function getUseCases() {
     getAgenda: new GetAgendaUseCase(deps),
     getStaffDay: new GetStaffDayUseCase(deps.appointments),
     operateStation: new OperateStationUseCase(stations, deps.now),
-    getStationDay: new GetStationDayUseCase({ ...deps, shortAppointments: (ids) => stations.shortAppointments(ids) }),
+    getStationDay: new GetStationDayUseCase({
+      ...deps,
+      shortAppointments: (ids) => stations.shortAppointments(ids),
+      countCompleted: (staffId, range) => stations.countCompleted(staffId, range),
+    }),
     listActiveStations: () => staff.listActiveStations(),
     findActiveStation: (slug: string) => staff.findActiveStation(slug),
     assistantPause,

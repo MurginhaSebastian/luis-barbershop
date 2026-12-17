@@ -35,7 +35,8 @@ export default defineConfig({
       DATABASE_URL: e2eDatabaseUrl(),
       ...e2ePanelEnv(),
       ...e2eWhatsAppEnv(),
-      AI_PROVIDER: "", // sin IA aunque el .env la active: las pruebas cubren el camino por la web
+      AI_PROVIDER: process.env.PLAYWRIGHT_STATIONS === "1" ? "groq" : "",
+      GROQ_API_KEY: process.env.PLAYWRIGHT_STATIONS === "1" ? "clave-ficticia-estaciones-e2e" : "",
       IMAGE_STORAGE: "local",
       UPLOADS_DIR: E2E_UPLOADS_DIR,
     },

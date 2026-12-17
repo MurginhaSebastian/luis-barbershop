@@ -117,7 +117,7 @@ export function StationCard({ day, asOf, staff }: { day: StationDay; asOf: numbe
             <legend className="text-sm text-dark-muted">Servicio</legend>
             <div className="grid grid-cols-2 gap-2">
               {services.map((service) => (
-                <label key={service.id} className="cursor-pointer">
+                <label key={service.id} aria-label={`${service.name}, ${service.durationMinutes} minutos`} className="cursor-pointer">
                   <input type="radio" name="service" value={service.id} checked={serviceId === service.id}
                     onChange={() => setServiceId(service.id)} className="peer sr-only" />
                   <span className="flex min-h-16 flex-col justify-center rounded-lg border border-dark-outline px-3 py-2 peer-checked:border-gold peer-checked:bg-gold/10 peer-focus-visible:outline-2 peer-focus-visible:outline-gold">

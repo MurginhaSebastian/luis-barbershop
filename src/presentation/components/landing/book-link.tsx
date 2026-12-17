@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { bookingCta } from "@/presentation/lib/booking-cta";
 
-/** Botón de reservar: con asistente activo abre su WhatsApp; sin él, la reserva web. */
+/** Botón de reservar: abre el bot o el aviso de disponibilidad del canal. */
 export function BookLink({
   assistant,
   text,

@@ -1,7 +1,7 @@
 import type { AppointmentStatus } from "@/core/entities/appointment";
 import { SHOP_UTC_OFFSET_MINUTES } from "@/core/scheduling/booking-policy";
 
-const OPERATIONAL: ReadonlySet<AppointmentStatus> = new Set(["PENDING", "CONFIRMED", "AT_RISK", "COMPLETED", "NO_SHOW"]);
+const OPERATIONAL: ReadonlySet<AppointmentStatus> = new Set(["PENDING", "CONFIRMED", "AT_RISK", "IN_PROGRESS", "COMPLETED", "NO_SHOW"]);
 
 /** Las que van en la grilla; canceladas y vencidas van aparte, para no confundir lo que está en pie. */
 export const isOperational = (status: AppointmentStatus) => OPERATIONAL.has(status);

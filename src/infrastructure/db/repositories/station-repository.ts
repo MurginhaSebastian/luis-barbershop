@@ -1,13 +1,17 @@
-import { and, eq, gt, inArray, lt, sum } from "drizzle-orm";
+import { and, count, eq, gt, gte, inArray, lt, sum } from "drizzle-orm";
 import type { IStationRepository, StationCommand, StationResult } from "@/application/ports/repositories/station-repository";
 import { canOperateStation, canSeat, isShortService, WAITING_FOR_CHAIR } from "@/core/entities/station";
 import type { StaffSession } from "@/core/entities/staff-access";
+import { CONSULTATION_CUT_ID } from "@/core/entities/catalog";
 import { MINUTE_MS, TimeSlot } from "@/core/entities/time-slot";
 import type { Db } from "../client";
 import { appointments, appointmentServices, barbers, customers, services } from "../schema";
 import { isOverlapViolation, lockBarber } from "./appointment-repository";
 
 type Transaction = Parameters<Parameters<Db["transaction"]>[0]>[0];
+const stationFields = {
+  id: barbers.id, active: barbers.active, tokenVersion: barbers.tokenVersion, role: barbers.role, area: barbers.area,
+};
 
 export class DrizzleStationRepository implements IStationRepository {
   constructor(private readonly db: Db) {}
@@ -19,17 +23,23 @@ export class DrizzleStationRepository implements IStationRepository {
     return new Set(rows.map(({ id }) => id));
   }
 
+  async countCompleted(staffId: string, range: TimeSlot): Promise<number> {
+    const [row] = await this.db.select({ total: count() }).from(appointments)
+      .where(and(eq(appointments.barberId, staffId), eq(appointments.status, "COMPLETED"),
+        gte(appointments.completedAt, range.start), lt(appointments.completedAt, range.end)));
+    return row.total;
+  }
+
   async operate(actor: StaffSession, command: StationCommand, clock: () => Date): Promise<StationResult> {
     if (!canOperateStation(actor, command.staffId)) return "forbidden";
     try {
       return await this.db.transaction(async (tx) => {
         await lockBarber(tx, command.staffId);
-        // Bloquear ambos perfiles en el mismo orden también cuando un dueño opera otra silla.
-        const profiles = await tx.select().from(barbers)
-          .where(inArray(barbers.id, [actor.staffId, command.staffId])).orderBy(barbers.id).for("share");
-        const account = profiles.find(({ id }) => id === actor.staffId);
+        // El dueño se bloquea primero, igual que cuando administra otro perfil.
+        const loadProfile = (id: string) => tx.select(stationFields).from(barbers).where(eq(barbers.id, id)).for("share");
+        const [account] = await loadProfile(actor.staffId);
         if (!account?.active || account.tokenVersion !== actor.tokenVersion || account.role !== actor.role) return "forbidden";
-        const station = profiles.find(({ id }) => id === command.staffId);
+        const [station] = actor.staffId === command.staffId ? [account] : await loadProfile(command.staffId);
         if (!station?.active) return "not-found";
         const now = clock();
         const scope = eq(appointments.barberId, station.id);
@@ -62,8 +72,9 @@ export class DrizzleStationRepository implements IStationRepository {
     }
   }
 
-  private async walkIn(tx: Transaction, actor: StaffSession, station: typeof barbers.$inferSelect,
+  private async walkIn(tx: Transaction, actor: StaffSession, station: Pick<typeof barbers.$inferSelect, "id" | "area">,
     command: Extract<StationCommand, { action: "walk-in" }>, now: Date): Promise<StationResult> {
+    if (command.serviceId === CONSULTATION_CUT_ID) return "not-found";
     const [service] = await tx.select().from(services)
       .where(and(eq(services.id, command.serviceId), eq(services.active, true),
         eq(services.area, station.area === "SPA" ? "spa" : "barberia"))).for("share");
