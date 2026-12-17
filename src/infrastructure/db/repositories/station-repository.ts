@@ -12,6 +12,13 @@ type Transaction = Parameters<Parameters<Db["transaction"]>[0]>[0];
 export class DrizzleStationRepository implements IStationRepository {
   constructor(private readonly db: Db) {}
 
+  async shortAppointments(ids: string[]): Promise<Set<string>> {
+    if (ids.length === 0) return new Set();
+    const rows = await this.db.select({ id: appointments.id }).from(appointments)
+      .where(and(inArray(appointments.id, ids), eq(appointments.shortDurationFlag, true)));
+    return new Set(rows.map(({ id }) => id));
+  }
+
   async operate(actor: StaffSession, command: StationCommand, clock: () => Date): Promise<StationResult> {
     if (!canOperateStation(actor, command.staffId)) return "forbidden";
     try {

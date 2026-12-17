@@ -1,4 +1,4 @@
-import type { StaffSession } from "@/core/entities/staff-access";
+import type { StaffArea, StaffSession } from "@/core/entities/staff-access";
 import type { AppointmentSource, AppointmentStatus } from "@/core/entities/appointment";
 
 export type StationCommand =
@@ -6,6 +6,13 @@ export type StationCommand =
   | { action: "seat" | "finish"; staffId: string; appointmentId: string };
 
 export type StationResult = "ok" | "forbidden" | "not-found" | "conflict";
+
+export interface StationProfile {
+  staffId: string;
+  slug: string | null;
+  name: string;
+  area: StaffArea;
+}
 
 export interface StationAppointment {
   id: string;

@@ -6,6 +6,7 @@ import { ChangeAppointmentStatusUseCase } from "@/application/use-cases/agenda/c
 import { GetAgendaUseCase } from "@/application/use-cases/agenda/get-agenda";
 import { GetStaffDayUseCase } from "@/application/use-cases/agenda/get-staff-day";
 import { OperateStationUseCase } from "@/application/use-cases/agenda/operate-station";
+import { GetStationDayUseCase } from "@/application/use-cases/agenda/get-station-day";
 import { ManageCatalogUseCase } from "@/application/use-cases/admin/manage-catalog";
 import { ManageSiteUseCase } from "@/application/use-cases/admin/manage-site";
 import { ManagePushUseCase } from "@/application/use-cases/push/manage-push";
@@ -22,6 +23,7 @@ import { aiAssistantEnabled, selectAssistant } from "./assistant/select-assistan
 import { getDb, getWhatsAppQueueDb } from "./db/client";
 import { DrizzleAppointmentRepository } from "./db/repositories/appointment-repository";
 import { DrizzleStationRepository } from "./db/repositories/station-repository";
+import { DrizzleStaffRepository } from "./db/repositories/staff-repository";
 import { DrizzleBarberRepository, DrizzleProductRepository, DrizzleServiceRepository } from "./db/repositories/catalog-repositories";
 import { DrizzleCustomerRepository } from "./db/repositories/customer-repository";
 import { DrizzleScheduleRepository } from "./db/repositories/schedule-repository";
@@ -49,6 +51,8 @@ export function getUseCases() {
   const vapid = readVapidKeys(process.env);
   const whatsapp = readWhatsAppConfig(process.env);
   const processedMessages = new DrizzleProcessedMessageRepository(db);
+  const stations = new DrizzleStationRepository(db);
+  const staff = new DrizzleStaffRepository(db);
   const deps = {
     barbers: new DrizzleBarberRepository(db),
     services: new DrizzleServiceRepository(db),
@@ -120,7 +124,10 @@ export function getUseCases() {
     }),
     getAgenda: new GetAgendaUseCase(deps),
     getStaffDay: new GetStaffDayUseCase(deps.appointments),
-    operateStation: new OperateStationUseCase(new DrizzleStationRepository(db), deps.now),
+    operateStation: new OperateStationUseCase(stations, deps.now),
+    getStationDay: new GetStationDayUseCase({ ...deps, shortAppointments: (ids) => stations.shortAppointments(ids) }),
+    listActiveStations: () => staff.listActiveStations(),
+    findActiveStation: (slug: string) => staff.findActiveStation(slug),
     assistantPause,
     getChats: new GetChatsUseCase({ ...deps, conversations }),
     manageCatalog: new ManageCatalogUseCase(deps),
