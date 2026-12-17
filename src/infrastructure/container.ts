@@ -4,6 +4,7 @@ import { BotToolExecutor } from "@/application/use-cases/assistant/bot-tool-exec
 import { HandleIncomingMessageUseCase } from "@/application/use-cases/assistant/handle-incoming-message";
 import { ChangeAppointmentStatusUseCase } from "@/application/use-cases/agenda/change-appointment-status";
 import { GetAgendaUseCase } from "@/application/use-cases/agenda/get-agenda";
+import { GetStaffDayUseCase } from "@/application/use-cases/agenda/get-staff-day";
 import { ManageCatalogUseCase } from "@/application/use-cases/admin/manage-catalog";
 import { ManageSiteUseCase } from "@/application/use-cases/admin/manage-site";
 import { ManagePushUseCase } from "@/application/use-cases/push/manage-push";
@@ -116,6 +117,7 @@ export function getUseCases() {
       }), deps.messaging, assistantPause),
     }),
     getAgenda: new GetAgendaUseCase(deps),
+    getStaffDay: new GetStaffDayUseCase(deps.appointments),
     assistantPause,
     getChats: new GetChatsUseCase({ ...deps, conversations }),
     manageCatalog: new ManageCatalogUseCase(deps),

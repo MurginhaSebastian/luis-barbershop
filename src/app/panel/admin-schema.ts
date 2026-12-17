@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { SERVICE_AREAS } from "@/core/entities/catalog";
 import { shopInstant } from "@/core/scheduling/availability";
+import { staffName } from "./staff-schema";
 
 // Frontera de confianza del panel: el formato aquí; las reglas de negocio en core/catalog/rules.ts.
 
@@ -36,10 +37,10 @@ const serviceSchema = z.object({
 const productSchema = z.object({ id: optionalId, name, priceCents: price, active: z.boolean() });
 const barberSchema = z.object({
   id: optionalId,
-  name,
+  name: staffName,
   active: z.boolean(),
   areas: z.array(z.enum(SERVICE_AREAS)).min(1, "Elige al menos un área."),
-});
+}).strict();
 
 export const parseServiceForm = (form: FormData) =>
   serviceSchema.safeParse({

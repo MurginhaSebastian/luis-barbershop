@@ -1,33 +1,62 @@
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
-import { createSessionToken, getPanelConfig, isValidSessionToken, SESSION_HOURS } from "@/infrastructure/auth/session";
+import { cache } from "react";
+import { createSessionToken, getPanelConfig, resolveStaffSession, sessionMaxAge } from "@/infrastructure/auth/session";
+import type { StaffSession } from "@/core/entities/staff-access";
+import { getDb } from "@/infrastructure/db/client";
+import { DrizzleStaffRepository } from "@/infrastructure/db/repositories/staff-repository";
+import { isPanelOrigin } from "./origin";
 
-const COOKIE = "panel_session";
+const COOKIE = "panel_staff_session";
 
-export async function hasPanelSession(): Promise<boolean> {
+export const getPanelSession = cache(async () => {
   await connection(); // La caducidad se compara con la hora actual: solo en tiempo de petición.
   const config = getPanelConfig();
-  if (!config) return false;
+  if (!config) return null;
   const token = (await cookies()).get(COOKIE)?.value;
-  return isValidSessionToken(token, config.sessionSecret, new Date());
+  return resolveStaffSession(token, config.sessionSecret, new Date(), (id) => new DrizzleStaffRepository(getDb()).findAccount(id));
+});
+
+export async function hasPanelSession(): Promise<boolean> {
+  return !!await getPanelSession();
 }
 
-/** Cada página y cada acción del panel la llama: proteger la página no protege sus acciones. */
-export async function requirePanelSession(): Promise<void> {
-  if (!(await hasPanelSession())) redirect("/panel/entrar");
+export async function requireSession() {
+  const account = await getPanelSession();
+  if (!account) redirect("/panel/entrar");
+  return account;
 }
 
-export async function startPanelSession(sessionSecret: string): Promise<void> {
-  (await cookies()).set(COOKIE, createSessionToken(sessionSecret, new Date()), {
+export async function requireOwner() {
+  const account = await requireSession();
+  if (account.role !== "OWNER") redirect("/panel/mi-silla");
+  return account;
+}
+
+/** Las secciones existentes del panel y sus acciones son exclusivas del dueño. */
+export async function requirePanelSession(options?: { mutation: true }): Promise<void> {
+  await requireOwner();
+  if (options?.mutation && !isPanelOrigin(await headers())) throw new Error("Origen del panel no autorizado.");
+}
+
+export async function startPanelSession(sessionSecret: string, session?: StaffSession): Promise<boolean> {
+  if (!session) {
+    const owner = await new DrizzleStaffRepository(getDb()).findOwner();
+    if (!owner?.isActive) return false;
+    session = owner;
+  }
+  (await cookies()).set(COOKIE, createSessionToken(session, sessionSecret, new Date()), {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    path: "/panel",
-    maxAge: SESSION_HOURS * 3600,
+    sameSite: "strict",
+    path: "/",
+    maxAge: sessionMaxAge(session.role),
   });
+  return true;
 }
 
 export async function endPanelSession(): Promise<void> {
-  (await cookies()).delete({ name: COOKIE, path: "/panel" });
+  (await cookies()).delete({ name: COOKIE, path: "/" });
+  (await cookies()).delete({ name: "panel_session", path: "/panel" });
 }

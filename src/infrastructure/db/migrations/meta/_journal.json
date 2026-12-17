@@ -127,6 +127,27 @@
       "when": 1796946265680,
       "tag": "0017_whatsapp_inbox",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797366428331,
+      "tag": "0018_staff_profiles",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797366439887,
+      "tag": "0019_seed_staff_profiles",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797366498232,
+      "tag": "0020_panel_pin_rate_limit",
+      "breakpoints": true
     }
   ]
 }

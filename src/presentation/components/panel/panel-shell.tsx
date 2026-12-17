@@ -1,11 +1,12 @@
 "use client";
 
-import { CalendarDays, CalendarPlus, Clock, ExternalLink, Globe, LogOut, MessageSquare, Package, Scissors, Users } from "lucide-react";
+import { CalendarDays, CalendarPlus, Clock, ExternalLink, Globe, KeyRound, LogOut, MessageSquare, Package, Scissors, Users } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, type ReactNode } from "react";
 import { SHOP_NAME } from "@/core/entities/site";
+import type { StaffRole } from "@/core/entities/staff-access";
 import { cn } from "@/presentation/lib/utils";
 
 const SECTIONS = [
@@ -15,6 +16,7 @@ const SECTIONS = [
   { href: "/panel/servicios", label: "Servicios", Icon: Scissors },
   { href: "/panel/productos", label: "Productos", Icon: Package },
   { href: "/panel/barberos", label: "Barberos", Icon: Users },
+  { href: "/panel/equipo", label: "Equipo y Accesos", Icon: KeyRound },
   { href: "/panel/horario", label: "Horarios", Icon: Clock },
   { href: "/panel/web", label: "Web", Icon: Globe },
 ];
@@ -26,7 +28,7 @@ const item =
  * Cascarón del panel: barra lateral negra (en el móvil, una franja con las secciones deslizables) y contenido en crema.
  * Solo navegación: cada página y acción del panel comprueba la sesión por su cuenta. La entrada no lleva cascarón.
  */
-export function PanelShell({ logout, children }: { logout: () => Promise<void>; children: ReactNode }) {
+export function PanelShell({ role, logout, children }: { role?: StaffRole; logout: () => Promise<void>; children: ReactNode }) {
   const pathname = usePathname();
   const current = useRef<HTMLAnchorElement>(null);
   // En el móvil las secciones se deslizan: la actual debe quedar a la vista.
@@ -35,6 +37,7 @@ export function PanelShell({ logout, children }: { logout: () => Promise<void>; 
   }, [pathname]);
 
   if (pathname === "/panel/entrar") return children;
+  const sections = role === "OWNER" ? SECTIONS : role === "STAFF" ? [{ href: "/panel/mi-silla", label: "Mi silla", Icon: CalendarDays }] : [];
   return (
     <div data-panel-shell className="panel-light flex min-h-dvh flex-col bg-light-canvas text-on-light-canvas lg:flex-row">
       <aside className="flex shrink-0 flex-col border-b border-dark-outline bg-dark-canvas text-on-dark-canvas lg:sticky lg:top-0 lg:h-dvh lg:w-56 lg:border-r lg:border-b-0">
@@ -46,7 +49,7 @@ export function PanelShell({ logout, children }: { logout: () => Promise<void>; 
           </p>
         </div>
         <nav aria-label="Secciones del panel" className="flex min-w-0 gap-1 overflow-x-auto px-3 pb-2 lg:flex-1 lg:flex-col lg:overflow-visible lg:py-4">
-          {SECTIONS.map(({ href, label, Icon }) => {
+          {sections.map(({ href, label, Icon }) => {
             const active = pathname === href;
             return (
               <Link

@@ -4,6 +4,7 @@ import { bigserial, boolean, check, index, integer, jsonb, pgEnum, pgTable, prim
 import type { BookingDraft, PendingAction } from "@/infrastructure/assistant/conversation-memory";
 import type { IncomingMessage } from "@/application/ports/assistant";
 import type { ServiceArea } from "@/core/entities/catalog";
+import { STAFF_AREAS, STAFF_ROLES } from "@/core/entities/staff-access";
 
 const instant = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 
@@ -17,6 +18,15 @@ export const appointmentStatus = pgEnum("appointment_status", [
   "AT_RISK",
 ]);
 
+export const staffRole = pgEnum("staff_role", STAFF_ROLES);
+export const staffArea = pgEnum("staff_area", STAFF_AREAS);
+
+export const panelPinAttempts = pgTable("panel_pin_attempts", {
+  ipKey: text("ip_key").primaryKey(),
+  expiresAt: instant("expires_at").notNull(),
+  attempts: integer().notNull(),
+}, (t) => [index("panel_pin_attempts_expiry_idx").on(t.expiresAt)]);
+
 export const barbers = pgTable(
   "barbers",
   {
@@ -26,6 +36,18 @@ export const barbers = pgTable(
     /** El dueño no se renombra ni se oculta; solo puede haber uno. */
     isOwner: boolean("is_owner").notNull().default(false),
     areas: text().array().$type<ServiceArea[]>().notNull().default(sql`'{barberia}'`),
+    slug: text().unique(),
+    // Se derivan de los campos que ya usan la agenda y WhatsApp para evitar valores divergentes.
+    role: staffRole().generatedAlwaysAs(sql`CASE WHEN is_owner THEN 'OWNER'::staff_role ELSE 'STAFF'::staff_role END`).notNull(),
+    area: staffArea().generatedAlwaysAs(sql`CASE WHEN areas[1] = 'spa' THEN 'SPA'::staff_area ELSE 'BARBERIA'::staff_area END`).notNull(),
+    pinHash: text("pin_hash"),
+    failedPinAttempts: integer("failed_pin_attempts").notNull().default(0),
+    lockedUntil: instant("locked_until"),
+    permanentlyLocked: boolean("permanently_locked").notNull().default(false),
+    tokenVersion: integer("token_version").notNull().default(1),
+    pinUpdatedAt: instant("pin_updated_at"),
+    createdAt: instant("created_at").notNull().defaultNow(),
+    updatedAt: instant("updated_at").notNull().defaultNow(),
   },
   (t) => [
     uniqueIndex("barbers_one_owner_idx").on(t.isOwner).where(sql`${t.isOwner}`),

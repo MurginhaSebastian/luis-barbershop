@@ -13,6 +13,7 @@ import { getPanelConfig } from "@/infrastructure/auth/session";
 import { getUseCases } from "@/infrastructure/container";
 import type { LoginState } from "@/presentation/components/panel/login-form";
 import { endPanelSession, requirePanelSession, startPanelSession } from "./session";
+import { isPanelOrigin } from "./origin";
 
 const MAX_PASSWORD_LENGTH = 200;
 const throttle = new LoginThrottle();
@@ -24,6 +25,7 @@ export async function loginAction(_prev: LoginState, form: FormData): Promise<Lo
   // Railway pone la IP real en x-forwarded-for: probado el 2026-11-29, ignora una falsa enviada por el cliente.
   // x-real-ip (también de Railway) es el respaldo: sin ninguna, todos compartirían el mismo contador.
   const h = await headers();
+  if (!isPanelOrigin(h)) return { error: "Origen del panel no autorizado." };
   const origin = h.get("x-forwarded-for")?.split(",")[0]?.trim() || h.get("x-real-ip")?.trim() || "local";
   const now = new Date();
   if (throttle.isBlocked(origin, now)) return { error: "Demasiados intentos. Espera 15 minutos." };
@@ -42,15 +44,15 @@ export async function loginAction(_prev: LoginState, form: FormData): Promise<Lo
   }
 
   throttle.reset(origin);
-  await startPanelSession(config.sessionSecret);
+  if (!await startPanelSession(config.sessionSecret)) return { error: "El perfil de Luis no está disponible." };
   redirect("/panel");
 }
 
 // Poner en riesgo y vencer es cosa del sistema (ciclo de confirmaciones), no un botón del panel.
-const statusChange = z.object({ id: z.uuid(), status: z.enum(AppointmentStatus).exclude(["EXPIRED", "AT_RISK"]) });
+const statusChange = z.object({ id: z.uuid(), status: z.enum(AppointmentStatus).exclude(["EXPIRED", "AT_RISK"]) }).strict();
 
 export async function changeStatusAction(id: string, status: AppointmentStatus): Promise<{ error?: string }> {
-  await requirePanelSession();
+  await requirePanelSession({ mutation: true });
   const parsed = statusChange.safeParse({ id, status });
   if (!parsed.success) return { error: "No se pudo identificar la cita." };
 
@@ -65,11 +67,11 @@ export async function changeStatusAction(id: string, status: AppointmentStatus):
   return {};
 }
 
-const pauseChange = z.object({ phone: z.string().regex(/^\d{8,15}$/), paused: z.boolean() });
+const pauseChange = z.object({ phone: z.string().regex(/^\d{8,15}$/), paused: z.boolean() }).strict();
 
 /** "Atender yo" (3 h) o "Reactivar asistente" desde el panel de chats. */
 export async function setAssistantPauseAction(phone: string, paused: boolean): Promise<{ error?: string }> {
-  await requirePanelSession();
+  await requirePanelSession({ mutation: true });
   const parsed = pauseChange.safeParse({ phone, paused });
   if (!parsed.success) return { error: "No se pudo identificar el chat." };
 
@@ -85,6 +87,7 @@ export async function setAssistantPauseAction(phone: string, paused: boolean): P
 }
 
 export async function logoutAction(): Promise<void> {
+  if (!isPanelOrigin(await headers())) throw new Error("Origen del panel no autorizado.");
   await endPanelSession();
   redirect("/panel/entrar");
 }

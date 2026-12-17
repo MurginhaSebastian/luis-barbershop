@@ -1,0 +1,54 @@
+import { expect, test } from "@playwright/test";
+import { PANEL_PASSWORD, resetCatalog } from "./database";
+
+test.beforeEach(() => resetCatalog());
+
+test("Luis asigna el PIN, el equipo entra a su silla y el cambio cierra su sesión", async ({ page, browser, baseURL }) => {
+  const origin = baseURL!;
+  await page.goto("/panel/entrar");
+  await expect(page.getByRole("button", { name: /Jessi.*Spa/u })).toBeVisible();
+  await page.getByText("Acceso de Luis con contraseña maestra", { exact: true }).click();
+  await page.getByLabel("Clave").fill(PANEL_PASSWORD);
+  await page.getByRole("button", { name: "Entrar", exact: true }).click();
+  await page.getByRole("link", { name: "Equipo y Accesos" }).click();
+
+  const keyler = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: "Keyler" }) });
+  await keyler.getByText("Asignar PIN", { exact: true }).click();
+  await keyler.getByLabel("Confirmar como Luis").selectOption("password");
+  await keyler.getByLabel("Contraseña maestra", { exact: true }).fill(PANEL_PASSWORD);
+  await keyler.getByRole("button", { name: "Guardar PIN" }).click();
+  const modal = page.getByRole("dialog", { name: "PIN guardado" });
+  await expect(modal).toBeVisible();
+  const pin = await modal.locator("p.font-mono").innerText();
+  expect(pin).toMatch(/^\d{4}$/u);
+  await modal.getByRole("button", { name: "Cerrar" }).click();
+  await expect(modal).toHaveCount(0);
+
+  const staffContext = await browser.newContext({ baseURL: origin });
+  try {
+    const staff = await staffContext.newPage();
+    await staff.goto("/panel/entrar");
+    await staff.getByRole("button", { name: /Keyler.*Barbería/u }).click();
+    for (const digit of pin) await staff.getByRole("button", { name: digit, exact: true }).click();
+    await staff.getByRole("button", { name: "Entrar", exact: true }).click();
+    await expect(staff).toHaveURL(/\/panel\/mi-silla$/u);
+    await expect(staff.getByRole("heading", { name: /Keyler.*Barbería/u })).toBeVisible();
+    await expect(staff.getByRole("link", { name: "Equipo y Accesos" })).toHaveCount(0);
+    await staff.goto("/panel/equipo");
+    await expect(staff).toHaveURL(/\/panel\/mi-silla$/u);
+    const blocked = await staff.request.post("/api/panel/equipo", { headers: { origin }, data: { role: "OWNER" } });
+    expect(blocked.status()).toBe(403);
+
+    await expect(keyler.getByText("Cambiar PIN", { exact: true })).toBeVisible();
+    if (!await keyler.getByRole("button", { name: "Guardar PIN" }).isVisible()) await keyler.getByText("Cambiar PIN", { exact: true }).click();
+    await keyler.getByLabel("Confirmar como Luis").selectOption("password");
+    await keyler.getByLabel("Contraseña maestra", { exact: true }).fill(PANEL_PASSWORD);
+    await keyler.getByRole("button", { name: "Guardar PIN" }).click();
+    await expect(modal).toBeVisible();
+    await modal.getByRole("button", { name: "Cerrar" }).click();
+    await staff.reload();
+    await expect(staff).toHaveURL(/\/panel\/entrar$/u);
+  } finally {
+    await staffContext.close();
+  }
+});

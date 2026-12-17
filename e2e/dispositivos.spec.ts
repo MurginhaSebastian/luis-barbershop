@@ -83,6 +83,7 @@ test("agenda del panel: el calendario cabe y nada se tapa", async ({ page, brows
   const errors = collectErrors(page);
   const day = await seedAgendaDay();
   await page.goto("/panel/entrar");
+  await page.getByText("Acceso de Luis con contraseña maestra", { exact: true }).click();
   await page.getByLabel("Clave").fill(PANEL_PASSWORD);
   await page.getByRole("button", { name: "Entrar" }).click();
   await expect(page.getByRole("heading", { name: "Agenda", level: 1 })).toBeVisible();
@@ -117,8 +118,8 @@ test("agenda del panel: el calendario cabe y nada se tapa", async ({ page, brows
 
 test("entrada al panel", async ({ page }, testInfo) => {
   await page.goto("/panel/entrar");
-  await expect(page.getByLabel("Clave")).toBeInViewport();
-  await expect(page.getByRole("button", { name: "Entrar" })).toBeInViewport();
+  await expect(page.getByRole("button", { name: /Luis.*Barbería/ })).toBeInViewport();
+  await expect(page.getByText("Acceso de Luis con contraseña maestra", { exact: true })).toBeInViewport();
   await expectSoundLayout(page);
   await capture(page, testInfo, "panel-entrar");
 });
