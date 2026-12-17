@@ -55,3 +55,11 @@ Se agregó a la base desechable un segundo perfil activo con nombre Keyler y slu
 **Punto 7, PASS.** `/panel` exige OWNER y presenta las cuatro tarjetas con cuadrícula de dos columnas en pantalla amplia. En dos tamaños de navegador se verificó el conteo y la estación de Keyler. [Vista del dueño](../src/app/panel/page.tsx#L71) · [Prueba](../e2e/stations.spec.ts#L20)
 
 **Punto 8, PASS.** `/panel/mi-silla` toma la identidad de la sesión. La [proyección](../src/application/use-cases/agenda/get-station-day.ts#L21) usa el profesional propio, entrega los nombres/duraciones de servicios y un contador de atenciones completadas. La [acción de consulta de horas de reserva manual](../e2e/staff.spec.ts#L48) devolvió 403 cuando se reprodujo con la sesión STAFF. La acción de crear aplica el mismo guard antes de validar o persistir.
+
+## 7. Operaciones y auditoría
+
+**Punto 9, PASS.** El selector filtra servicios activos por área y PostgreSQL comprueba de nuevo el área del servicio. El precio y la duración salen de BD y se copian en la línea del servicio. La ruta rechaza `priceSnapshot` recibido por el cliente. Dos altas simultáneas a la misma silla originaron una cita `IN_PROGRESS`, canal `WALK_IN`, cliente «Cliente al paso», minuto inicial redondeado y usuario de creación. [Transacción](../src/infrastructure/db/repositories/station-repository.ts#L75) · [Prueba](../src/infrastructure/db/repositories/repositories.test.ts#L660)
+
+**Punto 10, PASS.** La prueba de PostgreSQL comprueba que `seat` cambia a `IN_PROGRESS` el mismo identificador y mantiene el inicio real. El cron respeta la atención en curso y otro profesional queda fuera. El turno se puede sentar desde 15 minutos antes. [Prueba](../src/infrastructure/db/repositories/repositories.test.ts#L690)
+
+**Punto 12, PASS.** La frontera del 35 % se comprueba justo por debajo y en igualdad. Finalizar guarda actor y hora. Repetir el comando da conflicto. El [servidor](../src/application/use-cases/agenda/get-station-day.ts#L30) proyecta la alerta solo para OWNER y el navegador la vio después de terminar. STAFF carece de ruta de borrado o edición de una cita completada. Los comandos de silla solo aceptan transiciones vigentes.
