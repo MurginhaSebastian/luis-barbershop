@@ -17,15 +17,21 @@ type Open = (id: string, anchor?: HTMLElement) => void;
 
 const DONE = "border-status-done-border bg-status-done-bg text-status-done-text";
 // Colores de Stitch: la etiqueta de cada cita dice el estado en palabras; el color solo lo refuerza.
-const LOOK: Record<AppointmentStatus, { cls: string; dot: string }> = {
-  CONFIRMED: { cls: "border-status-confirmed-border bg-status-confirmed-bg text-status-confirmed-text", dot: "bg-current" },
-  PENDING: { cls: "border-status-pending-border bg-status-pending-bg text-status-pending-text", dot: "bg-current" },
-  IN_PROGRESS: { cls: "border-gold bg-status-pending-bg text-status-pending-text", dot: "bg-current" },
-  AT_RISK: { cls: "border-2 border-status-risk-text bg-status-risk-bg text-status-risk-text", dot: "border border-current" },
-  COMPLETED: { cls: DONE, dot: "bg-current" },
-  NO_SHOW: { cls: DONE, dot: "bg-current" },
-  CANCELLED: { cls: DONE, dot: "bg-current" },
-  EXPIRED: { cls: DONE, dot: "bg-current" },
+const LOOK: Record<AppointmentStatus, string> = {
+  CONFIRMED: "border-status-confirmed-border bg-status-confirmed-bg text-status-confirmed-text",
+  PENDING: "border-status-pending-border bg-status-pending-bg text-status-pending-text",
+  IN_PROGRESS: "border-gold bg-status-pending-bg text-status-pending-text",
+  AT_RISK: "border-2 border-status-risk-text bg-status-risk-bg text-status-risk-text",
+  COMPLETED: DONE,
+  NO_SHOW: DONE,
+  CANCELLED: DONE,
+  EXPIRED: DONE,
+};
+const PROFESSIONAL_TONE: Record<string, string> = {
+  L: "border-amber-400 bg-amber-100 text-amber-950",
+  K: "border-teal-300 bg-teal-100 text-teal-950",
+  M: "border-sky-300 bg-sky-100 text-sky-950",
+  J: "border-rose-300 bg-rose-100 text-rose-950",
 };
 
 const MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
@@ -62,7 +68,7 @@ function dayMinutes(date: string, iv: Interval): [number, number] | null {
 }
 
 export function professionalInitials(name: string): string {
-  return name.trim().split(/\s+/u).slice(0, 2).map((word) => Array.from(word)[0]?.toUpperCase() ?? "").join("") || "—";
+  return Array.from(name.trim())[0]?.toUpperCase() || "—";
 }
 
 function EventButton(props: { item: PersonalCalendarItem; onOpen?: Open; label?: boolean; detail?: boolean; compact?: boolean; className?: string; style?: CSSProperties }) {
@@ -70,12 +76,13 @@ function EventButton(props: { item: PersonalCalendarItem; onOpen?: Open; label?:
   const time = formatTime(item.start);
   const { short } = STATUS[item.status];
   const label = `${time} ${item.customerName}, ${short} · ${item.barberName}`;
-  const className = cn("flex min-h-6 min-w-0 items-start gap-1 overflow-hidden rounded-sm border px-0.5 py-0.5 text-left text-xs", !props.compact && "sm:px-1.5", LOOK[item.status].cls, props.className);
+  const initial = professionalInitials(item.barberName);
+  const className = cn("flex min-h-6 min-w-0 items-start gap-1 overflow-hidden rounded-sm border px-0.5 py-0.5 text-left text-xs", !props.compact && "sm:px-1.5", LOOK[item.status], props.className);
   const content = (
     <>
       {props.onOpen && <span aria-hidden title={item.barberName}
-        className="inline-flex min-w-4 shrink-0 items-center justify-center rounded-sm bg-current/10 px-0.5 text-[10px] font-bold leading-4">
-        {professionalInitials(item.barberName)}
+        className={cn("inline-flex min-w-4 shrink-0 items-center justify-center rounded-sm border px-0.5 text-[10px] font-bold leading-4", PROFESSIONAL_TONE[initial] ?? "border-stone-300 bg-stone-100 text-stone-900")}>
+        {initial}
       </span>}
       <span className="min-w-0 flex-1 font-bold">
         <span className="block truncate">
@@ -92,7 +99,6 @@ function EventButton(props: { item: PersonalCalendarItem; onOpen?: Open; label?:
           · {short}
         </span>
       )}
-      {!props.compact && <span aria-hidden className={cn("mt-1 size-1.5 shrink-0 rounded-full", LOOK[item.status].dot)} />}
     </>
   );
   return props.onOpen
