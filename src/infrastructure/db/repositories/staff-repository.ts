@@ -5,6 +5,7 @@ import type { ServiceArea } from "@/core/entities/catalog";
 import { CLEARED_PIN_LOCK, type PinLock, type StaffRole, type StaffSession } from "@/core/entities/staff-access";
 import type { Db } from "../client";
 import { barbers } from "../schema";
+import { activeRealBarbers, realBarbers } from "./barber-visibility";
 
 const accountFields = {
   staffId: barbers.id, name: barbers.name, slug: barbers.slug, area: barbers.area,
@@ -27,22 +28,22 @@ export class DrizzleStaffRepository implements StaffPinRepository, StaffManageme
 
   listForLogin() {
     return this.db.select({ slug: barbers.slug, name: barbers.name, role: barbers.role, area: barbers.area })
-      .from(barbers).where(and(eq(barbers.active, true), isNotNull(barbers.slug))).orderBy(asc(barbers.role), asc(barbers.name));
+      .from(barbers).where(and(activeRealBarbers, isNotNull(barbers.slug))).orderBy(asc(barbers.role), asc(barbers.name));
   }
 
   listActiveStations() {
-    return this.db.select(stationFields).from(barbers).where(eq(barbers.active, true)).orderBy(asc(barbers.name));
+    return this.db.select(stationFields).from(barbers).where(activeRealBarbers).orderBy(asc(barbers.name));
   }
 
   async findActiveStation(slug: string) {
-    const [row] = await this.db.select(stationFields).from(barbers).where(and(eq(barbers.active, true), eq(barbers.slug, slug)));
+    const [row] = await this.db.select(stationFields).from(barbers).where(and(activeRealBarbers, eq(barbers.slug, slug)));
     return row ?? null;
   }
 
   listTeam() {
     return this.db.select({ ...accountFields, hasPin: sql<boolean>`${barbers.pinHash} IS NOT NULL`, pinUpdatedAt: barbers.pinUpdatedAt,
       failedPinAttempts: barbers.failedPinAttempts, lockedUntil: barbers.lockedUntil, permanentlyLocked: barbers.permanentlyLocked })
-      .from(barbers).orderBy(asc(barbers.role), asc(barbers.name));
+      .from(barbers).where(realBarbers).orderBy(asc(barbers.role), asc(barbers.name));
   }
 
   async saveProfile(owner: StaffSession, changes: StaffChanges): Promise<boolean> {
@@ -56,7 +57,7 @@ export class DrizzleStaffRepository implements StaffPinRepository, StaffManageme
         return true;
       }
       const [profile] = await tx.select({ role: barbers.role, areas: barbers.areas, active: barbers.active }).from(barbers)
-        .where(eq(barbers.id, changes.id)).for("update");
+        .where(and(eq(barbers.id, changes.id), realBarbers)).for("update");
       if (!profile || (profile.role === "OWNER" && !changes.isActive)) return false;
       await tx.update(barbers).set({
         name: changes.name, areas: profile.areas[0] === area ? profile.areas : [area], active: changes.isActive, updatedAt: now,
@@ -71,7 +72,7 @@ export class DrizzleStaffRepository implements StaffPinRepository, StaffManageme
       if (!await this.lockOwner(tx, owner)) return false;
       const changed = await tx.update(barbers).set({ pinHash: hash, pinUpdatedAt: now, ...CLEARED_PIN_LOCK,
         tokenVersion: sql`${barbers.tokenVersion} + 1`, updatedAt: now, slug: sql`coalesce(${barbers.slug}, ${`staff-${id}`})` })
-        .where(and(eq(barbers.id, id), eq(barbers.role, role))).returning({ id: barbers.id });
+        .where(and(eq(barbers.id, id), eq(barbers.role, role), realBarbers)).returning({ id: barbers.id });
       return changed.length === 1;
     });
   }

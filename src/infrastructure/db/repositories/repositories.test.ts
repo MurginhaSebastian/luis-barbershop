@@ -155,6 +155,39 @@ describe.skipIf(!baseUrl)("repositorios Drizzle (Postgres)", () => {
     expect((await deps.appointments.findById(appointment.id))?.barberId).toBe(BARBER);
   });
 
+  test("retira los perfiles demo conservando sus citas y permite altas reales posteriores", async () => {
+    const appointment = await book(utc("15:00"));
+    await db.execute(sql`UPDATE barbers SET name = '  LÚCÍA  ', slug = 'fase-1-lucia', pin_hash = 'hash-historico' WHERE id = ${BARBER}`);
+    await db.insert(schema.barbers).values([
+      { name: "Carlos" }, { name: "Juan" }, { name: "Barbero invitado" }, { name: "Estilista invitada" },
+    ]);
+    const seed = readFileSync("src/infrastructure/db/migrations/0019_seed_staff_profiles.sql", "utf8");
+    await db.execute(sql.raw(seed));
+    // Incluso si un perfil canónico se renombró, su slug real lo protege.
+    await db.execute(sql`UPDATE barbers SET name = 'Carlos' WHERE slug = 'keyler'`);
+    const migration = readFileSync("src/infrastructure/db/migrations/0023_retire_demo_staff.sql", "utf8")
+      .split("--> statement-breakpoint")[1];
+    await db.execute(sql.raw(migration));
+    await db.execute(sql.raw(migration));
+
+    const [legacy] = await db.select().from(schema.barbers).where(sql`${schema.barbers.id} = ${BARBER}`);
+    expect(legacy).toMatchObject({ active: false, isDemo: true, tokenVersion: 2, pinHash: "hash-historico" });
+    const canonical = (await new DrizzleStaffRepository(db).listActiveStations()).find((b) => b.slug === "keyler");
+    expect(canonical).toMatchObject({ name: "Carlos" });
+    await db.execute(sql`UPDATE barbers SET name = 'Keyler' WHERE slug = 'keyler'`);
+    const expected = ["Jessi", "Keyler", "Luis", "Miguel"];
+    expect((await deps.barbers.findAllActive()).map((b) => b.name)).toEqual(expected);
+    expect((await new DrizzleStaffRepository(db).listActiveStations()).map((b) => b.name)).toEqual(expected);
+    expect((await deps.appointments.findById(appointment.id))?.barberId).toBe(BARBER);
+    const agenda = await new GetAgendaUseCase({ ...deps, confirmations: new DrizzleConfirmationRepository(db) }).execute({ date: DATE });
+    expect(agenda.activeBarbers).toEqual(expected);
+    expect(agenda.items).toContainEqual(expect.objectContaining({ id: appointment.id, barberName: "  LÚCÍA  " }));
+
+    // La exclusión se persistió por identidad, no es una lista negra de nombres.
+    await db.insert(schema.barbers).values({ name: "Carlos", slug: "staff-real-carlos" });
+    expect((await deps.barbers.findAllActive()).map((b) => b.name)).toEqual(["Carlos", ...expected]);
+  });
+
   test("admite exactamente 10 intentos simultáneos por IP y reinicia tras 15 minutos", async () => {
     const secret = "secreto pruebas";
     const attempts = await Promise.all(Array.from({ length: 12 }, () => consumePinAttempt(db, "192.0.2.20", secret, NOW)));
