@@ -18,8 +18,8 @@ export function stationLabel(slug: string | null, area: StaffArea): string {
 
 export function stationBookingMessage(name: string, area: StaffArea): string {
   return area === "SPA"
-    ? `Hola, quiero reservar una cita en Spa con ${name}`
-    : `Hola, quiero reservar una cita con ${name}`;
+    ? `Hola, quiero reservar en Spa con ${name}`
+    : `Hola, quiero cortarme con ${name}`;
 }
 
 export const WAITING_FOR_CHAIR = ["PENDING", "CONFIRMED", "AT_RISK"] as const;

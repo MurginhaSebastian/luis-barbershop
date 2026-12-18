@@ -132,6 +132,8 @@ test("readWhatsAppConfig exige las cinco variables y deja el número en cifras",
   expect(readWhatsAppConfig({ ...env, WHATSAPP_APP_SECRET: "" })).toBeNull();
   // Sin número no hay a quién escribir para confirmar.
   expect(readWhatsAppConfig({ ...env, WHATSAPP_DISPLAY_NUMBER: "" })).toBeNull();
+  expect(readWhatsAppConfig({ ...env, WHATSAPP_DISPLAY_NUMBER: "texto51911111111" })).toBeNull();
+  expect(readWhatsAppConfig({ ...env, WHATSAPP_DISPLAY_NUMBER: "51" })).toBeNull();
   expect(readWhatsAppConfig({ ...env, WHATSAPP_API_URL: "http://localhost:3199" })?.apiUrl).toBe("http://localhost:3199");
 });
 

@@ -41,11 +41,11 @@ export function StationShare({ links, name }: { links: ReturnType<typeof station
       {links ? (
         <>
           <div className="flex flex-wrap gap-2">
-            <button type="button" className={buttonClass} onClick={() => void copyLink(links.publicLink)}>Copiar enlace</button>
+            <button type="button" className={buttonClass} onClick={() => void copyLink(links.whatsapp)}>Copiar enlace</button>
             <button type="button" className={buttonClass} onClick={() => void openQr(links.whatsapp)}>QR para espejo</button>
           </div>
           {copy === "copied" && <p role="status" className="text-sm text-gold">Enlace copiado</p>}
-          {copy === "manual" && <input ref={fallback} aria-label="Enlace para copiar" readOnly value={links.publicLink}
+          {copy === "manual" && <input ref={fallback} aria-label="Enlace para copiar" readOnly value={links.whatsapp}
             onFocus={() => fallback.current?.select()} className="w-full rounded border border-dark-outline bg-dark-canvas p-2 text-sm" />}
           <dialog ref={dialog} aria-labelledby={titleId}
             className="m-auto w-[min(90vw,24rem)] rounded-xl border border-dark-outline bg-dark-elevated p-5 text-on-dark-elevated backdrop:bg-black/70">
@@ -62,7 +62,7 @@ export function StationShare({ links, name }: { links: ReturnType<typeof station
             ) : <p role="status" className="py-4">{qrError ? "No se pudo generar el QR." : "Preparando el QR…"}</p>}
           </dialog>
         </>
-      ) : <p className="text-sm text-dark-muted">El enlace de WhatsApp aún no está disponible.</p>}
+      ) : <p className="text-sm text-dark-muted">Configura el número oficial de WhatsApp y activa el asistente para compartir el enlace.</p>}
     </section>
   );
 }

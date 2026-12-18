@@ -2,23 +2,22 @@ import { expect, test } from "vitest";
 import { stationLinks } from "./station-links";
 import { stationQr } from "./station-qr";
 
-const site = "https://dluissbarbershop.com";
 const phone = "51900000000";
 const barber = { staffId: "id", slug: "keyler", name: "Keyler", area: "BARBERIA" } as const;
 
-test("comparte la portada por profesional y abre el bot oficial con el mensaje prellenado", () => {
-  const links = stationLinks(site, phone, barber)!;
-  expect(links.publicLink).toBe(site + "/?barbero=keyler");
+test("comparte directamente el bot oficial con el mensaje prellenado", () => {
+  const links = stationLinks(phone, barber)!;
   const whatsapp = new URL(links.whatsapp);
   expect(whatsapp.origin + whatsapp.pathname).toBe("https://wa.me/" + phone);
-  expect(whatsapp.searchParams.get("text")).toBe("Hola, quiero reservar una cita con Keyler");
-  expect(stationLinks(site, null, barber)).toBeNull();
+  expect(whatsapp.searchParams.get("text")).toBe("Hola, quiero cortarme con Keyler");
+  expect(stationLinks(null, barber)).toBeNull();
+  expect(stationLinks("9", barber)).toBeNull();
+  expect(stationLinks("no-numero", barber)).toBeNull();
 });
 
 test("el enlace de Spa usa su mensaje y el QR se genera como un PNG de 640 px", async () => {
-  const links = stationLinks(site, phone, { ...barber, slug: "jessi", name: "Jessi", area: "SPA" })!;
-  expect(links.publicLink).toBe(site + "/?profesional=jessi");
-  expect(new URL(links.whatsapp).searchParams.get("text")).toBe("Hola, quiero reservar una cita en Spa con Jessi");
+  const links = stationLinks(phone, { ...barber, slug: "jessi", name: "Jessi", area: "SPA" })!;
+  expect(new URL(links.whatsapp).searchParams.get("text")).toBe("Hola, quiero reservar en Spa con Jessi");
   const data = await stationQr(links.whatsapp);
   expect(data).toMatch(/^data:image\/png;base64,/);
   const image = Buffer.from(data.split(",")[1], "base64");
