@@ -13,8 +13,11 @@ test("un STAFF no llega al repositorio al intentar operar otra silla", async () 
   const command = { action: "finish", staffId: "miguel", appointmentId: "turno" } as const;
   expect(await useCase.execute(staff, command)).toBe("forbidden");
   expect(operate).not.toHaveBeenCalled();
-  expect(await useCase.execute({ ...staff, role: "OWNER" }, command)).toBe("ok");
-  expect(operate).toHaveBeenCalledWith({ ...staff, role: "OWNER" }, command, clock);
+  const owner = { ...staff, role: "OWNER" } as const;
+  expect(await useCase.execute(owner, command)).toBe("forbidden");
+  expect(operate).not.toHaveBeenCalled();
+  expect(await useCase.execute(owner, { ...command, staffId: owner.staffId })).toBe("ok");
+  expect(operate).toHaveBeenCalledWith(owner, { ...command, staffId: owner.staffId }, clock);
 });
 
 test("solo se puede sentar un turno vigente que empieza en los próximos 15 minutos o ya empezó", () => {

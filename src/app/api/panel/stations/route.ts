@@ -2,6 +2,7 @@ import { z } from "zod";
 import { getPanelSession } from "@/app/panel/session";
 import { isPanelOrigin } from "@/app/panel/origin";
 import { getUseCases } from "@/infrastructure/container";
+import { canOperateStation } from "@/core/entities/station";
 
 const staffId = z.uuid();
 const commandSchema = z.discriminatedUnion("action", [
@@ -17,7 +18,7 @@ export async function POST(request: Request): Promise<Response> {
   const parsed = commandSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return Response.json({ error: "Revisa los datos de la atención." }, { status: 400 });
   const command = parsed.data;
-  if (session.role === "STAFF" && session.staffId !== command.staffId) {
+  if (!canOperateStation(session, command.staffId)) {
     return Response.json({ error: "Solo puedes operar tu silla." }, { status: 403 });
   }
   const result = await getUseCases().operateStation.execute(session, command);

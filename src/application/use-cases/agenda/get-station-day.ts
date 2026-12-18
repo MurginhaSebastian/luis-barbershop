@@ -4,7 +4,7 @@ import type { StationAppointment, StationProfile } from "@/application/ports/rep
 import { totalDuration } from "@/core/entities/appointment";
 import type { TimeSlot } from "@/core/entities/time-slot";
 import { CONSULTATION_CUT_ID } from "@/core/entities/catalog";
-import { canOperateStation, canSeat, stationLabel, WAITING_FOR_CHAIR } from "@/core/entities/station";
+import { canOperateStation, canViewStation, canSeat, stationLabel, WAITING_FOR_CHAIR } from "@/core/entities/station";
 import type { StaffSession } from "@/core/entities/staff-access";
 import { shopDateOf, shopDayRange } from "@/core/scheduling/availability";
 
@@ -19,11 +19,12 @@ export class GetStationDayUseCase {
   constructor(private readonly deps: StationDayDeps) {}
 
   async execute(actor: StaffSession, profile: StationProfile, now: Date) {
-    if (!canOperateStation(actor, profile.staffId)) return null;
+    if (!canViewStation(actor, profile.staffId)) return null;
+    const canOperate = canOperateStation(actor, profile.staffId);
     const range = shopDayRange(shopDateOf(now));
     const [appointments, services, completedCount] = await Promise.all([
       this.deps.appointments.findByBarberInRange(profile.staffId, range),
-      this.deps.services.findAllActive(),
+      canOperate ? this.deps.services.findAllActive() : [],
       this.deps.countCompleted(profile.staffId, range),
     ]);
     const today = appointments.filter((a) => a.slot.overlaps(range));
@@ -46,6 +47,7 @@ export class GetStationDayUseCase {
       freeUntil: upcoming?.start ?? null,
       timeline,
       completedCount,
+      canOperate,
       services: services.filter((service) => service.id !== CONSULTATION_CUT_ID
         && (service.area ?? "barberia") === (profile.area === "SPA" ? "spa" : "barberia"))
         .map(({ id, name, durationMinutes }) => ({ id, name, durationMinutes })),
