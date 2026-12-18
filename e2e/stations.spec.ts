@@ -2,17 +2,17 @@ import { expect, test } from "@playwright/test";
 import { E2E_WHATSAPP, PANEL_PASSWORD, resetCatalog, withE2eDatabase } from "./database";
 
 test("la portada prellena el profesional activo y el QR de espejo se descarga", async ({ page }) => {
-  test.skip(process.env.PLAYWRIGHT_STATIONS !== "1", "Requiere el bot ficticio de estaciones.");
   await resetCatalog();
-  await page.goto("/?profesional=jessi");
+  const bot = "http://localhost:3101";
+  await page.goto(bot + "/?profesional=jessi");
   const hero = page.locator("[data-hero]").getByRole("link", { name: "Reservar por WhatsApp" });
   await expect(hero).toHaveAttribute("href",
     `https://wa.me/${E2E_WHATSAPP.displayNumber}?text=${encodeURIComponent("Hola, quiero reservar una cita en Spa con Jessi")}`);
-  await page.goto("/?barbero=inexistente");
+  await page.goto(bot + "/?barbero=inexistente");
   await expect(hero).toHaveAttribute("href",
     `https://wa.me/${E2E_WHATSAPP.displayNumber}?text=${encodeURIComponent("Hola, quiero reservar una cita")}`);
 
-  await page.goto("/panel/entrar");
+  await page.goto(bot + "/panel/entrar");
   await page.getByText("Acceso de Luis con contraseña maestra", { exact: true }).click();
   await page.getByLabel("Clave").fill(PANEL_PASSWORD);
   await page.getByRole("button", { name: "Entrar", exact: true }).click();

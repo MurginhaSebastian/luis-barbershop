@@ -1,8 +1,8 @@
 import { createHmac } from "node:crypto";
-import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
+import { type APIRequestContext, expect, test } from "@playwright/test";
 import { E2E_WHATSAPP, resetBookings, withE2eDatabase } from "./database";
 import { clearMeta, sentToMeta } from "./fake-meta";
-import { bookUntilData, fillData, newPhone } from "./helpers";
+import { seedBotBooking } from "./helpers";
 
 // La reserva de punta a punta con WhatsApp: la web habla con un "Meta" falso (e2e/fake-meta.ts) y aquí se
 // hace de Meta para entregar el mensaje del cliente al webhook, firmado como lo firmaría Meta.
@@ -15,16 +15,11 @@ test.beforeEach(async () => {
   await clearMeta();
 });
 
-/** Reserva y devuelve la hora elegida, el celular y el código que muestra la web. */
-async function bookAndReadCode(page: Page) {
-  const phone = newPhone();
-  const hour = await bookUntilData(page);
-  await fillData(page, phone);
-  await page.getByRole("button", { name: "Reservar cita" }).click();
-  await expect(page.getByRole("heading", { name: "Reserva registrada" })).toBeVisible();
-  const href = decodeURIComponent((await page.getByRole("link", { name: "Confirmar por WhatsApp" }).getAttribute("href")) ?? "");
-  expect(href).toMatch(new RegExp(`^https://wa\\.me/${CONFIRMATION_NUMBER}\\?text=Confirmo mi cita [A-Z]{3}\\d{3}$`));
-  return { hour, phone: `51${phone}`, code: href.slice(-6) };
+/** Reserva por el caso de uso utilizado por el bot y recupera el código que se envía por WhatsApp. */
+async function bookAndReadCode() {
+  const booking = await seedBotBooking();
+  expect(booking.code).toMatch(/^[A-Z]{3}\d{3}$/);
+  return { ...booking, code: booking.code! };
 }
 
 /** Entrega al webhook un mensaje del cliente, firmado como lo firmaría Meta (texto o botón de una plantilla). */
@@ -73,8 +68,8 @@ const status = (phone: string) =>
     return rows.map((r) => r.status);
   });
 
-test("el cliente confirma por WhatsApp y la cita queda confirmada", async ({ page, request }) => {
-  const { phone, code } = await bookAndReadCode(page);
+test("el cliente confirma por WhatsApp y la cita queda confirmada", async ({ request }) => {
+  const { phone, code } = await bookAndReadCode();
   expect(await status(phone)).toEqual(["PENDING"]);
 
   const { body, signature } = signedMessage({ from: phone, id: `wamid.${code}`, type: "text", text: { body: `Confirmo mi cita ${code}` } });
@@ -82,8 +77,8 @@ test("el cliente confirma por WhatsApp y la cita queda confirmada", async ({ pag
     request.post("/api/whatsapp", { data: body, headers: { "content-type": "application/json", "x-hub-signature-256": signature } });
 
   expect((await deliver()).status()).toBe(200);
-  expect(await status(phone)).toEqual(["CONFIRMED"]);
-  expect(await sentToMeta()).toEqual([
+  await expect.poll(() => status(phone)).toEqual(["CONFIRMED"]);
+  await expect.poll(sentToMeta).toEqual([
     expect.objectContaining({ to: `+${phone}`, type: "text", text: { body: expect.stringContaining("quedó confirmada") } }),
   ]);
 
@@ -96,12 +91,12 @@ test("el cliente confirma por WhatsApp y la cita queda confirmada", async ({ pag
   expect(forged.status()).toBe(401);
 });
 
-test("a los -35 min se le pide confirmar y tocar 'Sí, voy' en WhatsApp la confirma", async ({ page, request }) => {
-  const { phone, code } = await bookAndReadCode(page);
+test("a los -35 min se le pide confirmar y tocar 'Sí, voy' en WhatsApp la confirma", async ({ request }) => {
+  const { phone, code } = await bookAndReadCode();
   await startsIn(phone, 30);
 
   expect((await request.get("/api/cron/vencer")).status()).toBe(401);
-  expect(await runCycle(request)).toEqual({ reminded: 1, atRisk: 0, expired: 0, failed: 0 });
+  expect(await runCycle(request)).toEqual({ reminded: 1, atRisk: 0, expired: 0, completed: 0, failed: 0 });
   const [reminder] = await sentToMeta();
   expect(reminder).toMatchObject({ to: `+${phone}`, type: "template", template: { name: "recordatorio_cita" } });
   expect(JSON.stringify(reminder)).toContain(`"payload":"Confirmo mi cita ${code}"`);
@@ -112,30 +107,28 @@ test("a los -35 min se le pide confirmar y tocar 'Sí, voy' en WhatsApp la confi
   const tap = signedMessage({ from: phone, id: `wamid.boton${code}`, type: "button", button: { payload: `Confirmo mi cita ${code}`, text: "Sí, voy" } });
   const res = await request.post("/api/whatsapp", { data: tap.body, headers: { "content-type": "application/json", "x-hub-signature-256": tap.signature } });
   expect(res.status()).toBe(200);
-  expect(await status(phone)).toEqual(["CONFIRMED"]);
+  await expect.poll(() => status(phone)).toEqual(["CONFIRMED"]);
 });
 
-test("si no confirma, a los -15 min queda en riesgo y a su hora vence", async ({ page, request }) => {
-  const { phone } = await bookAndReadCode(page);
+test("si no confirma, a los -15 min queda en riesgo y a su hora vence", async ({ request }) => {
+  const { phone } = await bookAndReadCode();
   await startsIn(phone, 10);
-  expect(await runCycle(request)).toEqual({ reminded: 0, atRisk: 1, expired: 0, failed: 0 });
+  expect(await runCycle(request)).toEqual({ reminded: 0, atRisk: 1, expired: 0, completed: 0, failed: 0 });
   expect(await status(phone)).toEqual(["AT_RISK"]);
 
   await startsIn(phone, -1);
-  expect(await runCycle(request)).toEqual({ reminded: 0, atRisk: 0, expired: 1, failed: 0 });
+  expect(await runCycle(request)).toEqual({ reminded: 0, atRisk: 0, expired: 1, completed: 0, failed: 0 });
   expect(await status(phone)).toEqual(["EXPIRED"]);
 });
 
-test("otro cliente puede tomar una hora en riesgo y al primero se le avisa", async ({ page }) => {
-  const { hour, phone } = await bookAndReadCode(page);
+test("otro cliente puede tomar una hora en riesgo y al primero se le avisa", async () => {
+  const { appointment, date, phone } = await bookAndReadCode();
   // En riesgo sin esperar a que falten 15 min: así el resto del flujo es la reserva real.
   await withE2eDatabase((db) => db.query("UPDATE appointments SET status = 'AT_RISK'"));
   await clearMeta();
 
-  expect(await bookUntilData(page)).toBe(hour);
-  await fillData(page);
-  await page.getByRole("button", { name: "Reservar cita" }).click();
-  await expect(page.getByRole("heading", { name: /Reserva (registrada|confirmada)/ })).toBeVisible();
+  const replacement = await seedBotBooking({ date, start: appointment.slot.start });
+  expect(replacement.appointment.slot.start).toEqual(appointment.slot.start);
 
   expect(await status(phone)).toEqual(["EXPIRED"]);
   await expect

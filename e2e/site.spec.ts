@@ -1,7 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { resetBookings, withE2eDatabase } from "./database";
-import { bookUntilData, chooseBarber, chooseDay, chooseServices } from "./helpers";
+import { E2E_WHATSAPP, resetBookings, withE2eDatabase } from "./database";
 
 test.beforeEach(() => resetBookings());
 
@@ -44,7 +43,7 @@ test.describe("portada", () => {
 
   test("la pestaña SCROLL del hero se ve entera y nada la tapa", async ({ page }) => {
     await page.goto("/");
-    const tab = page.getByRole("link", { name: "Bajar a los servicios" });
+    const tab = page.getByRole("link", { name: /bajar a los servicios/i });
     await expect(tab).toBeInViewport({ ratio: 1 });
     // Centro y borde inferior: la barra fija del móvil taparía la parte de abajo.
     const covered = await tab.evaluate((el) => {
@@ -54,17 +53,21 @@ test.describe("portada", () => {
     expect(covered).toBe(false);
   });
 
-  test("Para ellas muestra los servicios de spa, reserva uno y está en el menú", async ({ page }, info) => {
-    await page.goto("/");
+  test("Para ellas muestra los servicios de spa, enlaza al bot oficial y está en el menú", async ({ page }, info) => {
+    await page.goto("http://localhost:3101/");
     const section = page.getByRole("region", { name: "Para ellas" });
     await expect(section).toContainText("Dluiss Spa & Beauty");
     await expect(section.getByRole("link", { name: /Corte clásico/ })).toHaveCount(0);
     const menu = info.project.name === "movil" ? page.getByRole("navigation", { name: "Secciones" }) : page.getByRole("navigation", { name: "Principal" });
     if (info.project.name === "movil") await page.locator("summary", { hasText: "Menú" }).click();
     await expect(menu.getByRole("link", { name: "Para ellas" })).toBeVisible();
-    await section.getByRole("link", { name: /Manicure de prueba/ }).click();
-    await expect(page).toHaveURL(/\/reservar\?servicios=/);
-    await expect(page.getByLabel(/Manicure de prueba/)).toBeChecked();
+    const link = section.getByRole("link", { name: /Manicure de prueba/ });
+    const expected = new URL(`https://wa.me/${E2E_WHATSAPP.displayNumber}`);
+    expected.searchParams.set("text", "Hola, quiero reservar: Manicure de prueba");
+    const href = await link.getAttribute("href");
+    expect(href).not.toBeNull();
+    expect(new URL(href!).origin + new URL(href!).pathname).toBe(expected.origin + expected.pathname);
+    expect(new URL(href!).searchParams.get("text")).toBe(expected.searchParams.get("text"));
   });
 
   test("cada enlace /#ancla de la cabecera y del menú móvil tiene su sección", async ({ page }, info) => {
@@ -131,8 +134,9 @@ test.describe("portada", () => {
 
   test("el botón principal lleva a la reserva", async ({ page }) => {
     await page.goto("/");
-    await page.getByRole("link", { name: "Reservar cita" }).first().click();
-    await expect(page.getByRole("heading", { name: /Qué servicio/ })).toBeVisible();
+    await page.locator("[data-hero]").getByRole("link", { name: "Reservar cita" }).click();
+    await expect(page.getByRole("heading", { name: "Reservar por WhatsApp" })).toBeVisible();
+    await expect(page.getByText(/asistente está temporalmente desconectado/i)).toBeVisible();
   });
 
   test("el menú lleva a su sección, también desde la reserva", async ({ page }, info) => {
@@ -291,7 +295,7 @@ test("una dirección que no existe muestra la página 404 de la marca", async ({
   expect(response?.status()).toBe(404);
   await expect(page.getByRole("heading", { name: "Esta página no existe" })).toBeVisible();
   await page.getByRole("main").getByRole("link", { name: "Reservar cita" }).click();
-  await expect(page.getByRole("heading", { name: /Qué servicio/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Reservar por WhatsApp" })).toBeVisible();
 });
 
 test("las cabeceras de seguridad están y no rompen nada", async ({ page }) => {
@@ -307,11 +311,9 @@ test("las cabeceras de seguridad están y no rompen nada", async ({ page }) => {
   expect(headers["x-powered-by"]).toBeUndefined();
 
   await page.getByRole("heading", { name: "Servicios" }).waitFor();
-  await bookUntilData(page);
-  await page.getByLabel("Nombre").fill("Cliente Prueba");
-  await page.getByLabel(/Celular/).fill("900000456");
-  await page.getByRole("button", { name: "Reservar cita" }).click();
-  await page.getByRole("heading", { name: "Reserva registrada" }).waitFor();
+  await page.locator("[data-hero]").getByRole("link", { name: "Reservar cita" }).click();
+  await page.getByRole("heading", { name: "Reservar por WhatsApp" }).waitFor();
+  await expect(page.getByText(/asistente está temporalmente desconectado/i)).toBeVisible();
   expect(problems).toEqual([]);
 });
 
@@ -349,36 +351,22 @@ test.describe("adaptable", () => {
       await expectNoHorizontalScroll(page, "portada");
 
       await page.goto("/reservar");
-      await page.getByRole("heading", { name: /Qué servicio/ }).waitFor();
-      await expectNoHorizontalScroll(page, "paso 1");
-      await chooseServices(page, [/Corte clásico/]);
-      await expectNoHorizontalScroll(page, "paso 2");
-      await chooseBarber(page, "Luis");
-      await expectNoHorizontalScroll(page, "paso 3");
-      await chooseDay(page);
-      await page.getByRole("region", { name: "Mañana" }).getByRole("link").first().click();
-      await page.getByRole("heading", { name: "Tus datos" }).waitFor();
-      await expectNoHorizontalScroll(page, "paso 4");
+      await page.getByRole("heading", { name: "Reservar por WhatsApp" }).waitFor();
+      await expectNoHorizontalScroll(page, "aviso de reservas");
     });
   }
 
   test("las zonas táctiles de la reserva miden al menos 44 px", async ({ page }, info) => {
     test.skip(info.project.name !== "movil", "Solo aplica al móvil.");
-    await bookUntilData(page);
-    const small = await page
-      .getByRole("main")
-      .locator("a, button, input:not([type=hidden])")
-      .evaluateAll((els) =>
-        els
-          .filter((e) => e.getBoundingClientRect().height < 44)
-          .map((e) => e.outerHTML.slice(0, 80)),
-      );
-    expect(small).toEqual([]);
+    await page.goto("http://localhost:3101/");
+    const action = page.locator("[data-hero]").getByRole("link", { name: "Reservar por WhatsApp" });
+    await expect(action).toBeVisible();
+    expect(await action.evaluate((element) => element.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
   });
 });
 
 test.describe("privacidad", () => {
-  test("la política carga, es accesible y se enlaza desde el pie y el paso de datos", async ({ page }) => {
+  test("la política carga, es accesible y se enlaza desde el pie y el aviso de reserva", async ({ page }) => {
     await page.goto("/privacidad");
     await expect(page.getByRole("heading", { level: 1, name: "Política de privacidad" })).toBeVisible();
     await expectNoSeriousA11yIssues(page, "privacidad");
@@ -387,70 +375,43 @@ test.describe("privacidad", () => {
     await page.getByRole("contentinfo").getByRole("link", { name: "Política de privacidad" }).click();
     await expect(page).toHaveURL(/\/privacidad$/);
 
-    await bookUntilData(page);
-    await expect(page.getByRole("main").getByRole("link", { name: "política de privacidad" })).toHaveAttribute("href", "/privacidad");
+    await page.goto("/reservar");
+    await expect(page.getByRole("contentinfo").getByRole("link", { name: "Política de privacidad" })).toHaveAttribute("href", "/privacidad");
   });
 });
 
 test.describe("accesibilidad", () => {
-  test("axe sin fallos graves en la portada y en cada paso", async ({ page }) => {
+  test("axe sin fallos graves en la portada y en el aviso de reserva", async ({ page }) => {
     await page.goto("/");
     await page.getByRole("heading", { name: "Servicios" }).waitFor();
     await expectNoSeriousA11yIssues(page, "portada");
 
     await page.goto("/reservar");
-    await page.getByRole("heading", { name: /Qué servicio/ }).waitFor();
-    await expectNoSeriousA11yIssues(page, "paso 1");
-
-    await chooseServices(page, [/Corte clásico/]);
-    await expectNoSeriousA11yIssues(page, "paso 2");
-
-    await chooseBarber(page, "Luis");
-    await expectNoSeriousA11yIssues(page, "paso 3");
-
-    await chooseDay(page);
-    await page.getByRole("region", { name: "Mañana" }).getByRole("link").first().click();
-    await page.getByRole("heading", { name: "Tus datos" }).waitFor();
-    await expectNoSeriousA11yIssues(page, "paso 4");
-
-    await page.getByLabel("Nombre").fill("Cliente Prueba");
-    await page.getByLabel(/Celular/).fill("900000123");
-    await page.getByRole("button", { name: "Reservar cita" }).click();
-    await page.getByRole("heading", { name: "Reserva registrada" }).waitFor();
-    await expectNoSeriousA11yIssues(page, "confirmación");
+    await page.getByRole("heading", { name: "Reservar por WhatsApp" }).waitFor();
+    await expectNoSeriousA11yIssues(page, "aviso de reservas");
   });
 
-  test("al cambiar de paso, el foco va al título", async ({ page }) => {
-    await chooseServices(page, [/Corte clásico/]);
-    await expect(page.getByRole("heading", { name: "¿Con quién?" })).toBeFocused();
-    await chooseBarber(page, "Luis");
-    await expect(page.getByRole("heading", { name: /Qué día/ })).toBeFocused();
-  });
-
-  test("se puede reservar solo con el teclado", async ({ page }) => {
+  test("el enlace de retorno del aviso de reservas admite foco y teclado", async ({ page }) => {
     await page.goto("/reservar");
-    // El paso llega en streaming y está oculto un instante: focus() no espera a que se vea.
-    const service = page.getByLabel(/Corte clásico/);
-    await service.waitFor();
-    await service.focus();
-    await page.keyboard.press("Space");
-    // Sin JavaScript aún, "Continuar" sigue desactivado: un usuario real espera a que se active.
-    await expect(page.getByRole("button", { name: "Continuar" })).toBeEnabled();
-    await page.getByRole("button", { name: "Continuar" }).focus();
+    const back = page.getByRole("main").getByRole("link", { name: "Ver servicios" });
+    await back.focus();
+    await expect(back).toBeFocused();
     await page.keyboard.press("Enter");
-    await expect(page.getByRole("heading", { name: "¿Con quién?" })).toBeFocused();
+    await expect(page).toHaveURL(/#servicios$/);
+    await expect(page.getByRole("heading", { name: "Servicios" })).toBeVisible();
+  });
 
-    await page.getByRole("main").getByRole("link", { name: "Luis" }).focus();
+  test("se puede abrir el WhatsApp oficial solo con el teclado", async ({ page }) => {
+    await page.context().route("https://wa.me/**", (route) => route.fulfill({ body: "WhatsApp simulado" }));
+    await page.goto("http://localhost:3101/");
+    const action = page.locator("[data-hero]").getByRole("link", { name: "Reservar por WhatsApp" });
+    await action.focus();
+    await expect(action).toBeFocused();
+    const popup = page.waitForEvent("popup");
     await page.keyboard.press("Enter");
-    await expect(page.getByRole("heading", { name: /Qué día/ })).toBeFocused();
-
-    await chooseDay(page); // un día futuro: hoy, de noche, ya no tiene horas
-    await page.getByRole("region", { name: "Tarde" }).getByRole("link").first().focus();
-    await page.keyboard.press("Enter");
-    await expect(page.getByRole("heading", { name: "Tus datos" })).toBeFocused();
-
-    await page.keyboard.press("Tab"); // Nombre, tras el título
-    await expect(page.getByLabel("Nombre")).toBeFocused();
+    const conversation = await popup;
+    await expect(conversation).toHaveURL(new RegExp(`^https://wa.me/${E2E_WHATSAPP.displayNumber}\\?text=`));
+    await conversation.close();
   });
 
   test("con movimiento reducido el video de la portada no arranca solo", async ({ browser }, testInfo) => {
