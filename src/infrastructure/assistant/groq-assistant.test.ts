@@ -219,6 +219,10 @@ describe("memoria persistente", () => {
   test.each([
     ["Hola, quiero reservar una cita con Keyler", "Keyler", "barberia", "Barbería"],
     ["Hola, quiero reservar una cita en Spa con Jessi", "Jessi", "spa", "Spa"],
+    ["Hola, quiero cortarme con Keyler", "Keyler", "barberia", "Barbería"],
+    ["Hola, quiero cortarme con Miguel", "Miguel", "barberia", "Barbería"],
+    ["Hola, quiero cortarme con Luis", "Luis", "barberia", "Barbería"],
+    ["Hola, quiero reservar en Spa con Jessi", "Jessi", "spa", "Spa"],
   ])("el enlace prellenado reconoce el profesional en el primer turno: %s", async (incoming, name, area, label) => {
     const state = makeMemory();
     const t = makeAssistant([], [{ id: "profesional", name, active: true, areas: [area] }],

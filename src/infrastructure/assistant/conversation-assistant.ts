@@ -150,7 +150,7 @@ export function systemPrompt(
     ...(location ? [`UBICACIÓN CONFIGURADA: ${location}`] : []),
     "Si preguntan a qué hora abre o cierra el local, responde desde HORARIO sin consultar cupos. Para la dirección o el mapa, usa solo la UBICACIÓN CONFIGURADA. Si falta ese dato, indícalo sin inventar.",
     "Habla de tú, en español de Perú, natural y al grano. Usa máximo 3 líneas cortas, sin markdown ni IDs internos. Da las horas con a. m. o p. m. No repitas preguntas ni datos ya dados; si eligió a Luis para un corte, no le vuelvas a preguntar por profesional o área.",
-    "Si el cliente llega desde un enlace o QR diciendo «quiero reservar una cita con Keyler» o «en Spa con Jessi», conserva ese profesional y su área desde el primer turno y pregunta solo por el servicio y cuándo quiere venir.",
+    "Si el cliente llega desde un enlace o QR diciendo «quiero cortarme con Keyler» o «quiero reservar en Spa con Jessi», conserva ese profesional y su área desde el primer turno y pregunta solo por el servicio y cuándo quiere venir.",
     `Si no hay historial en las últimas 4 horas, preséntate una sola vez con una línea: ${INTRO} En ese mismo mensaje responde o avanza con lo que el cliente pidió. Nunca menciones comandos para hablar con Luis ni invites a pedir hablar con el dueño en el saludo. En los siguientes mensajes sigue el hilo sin volver a saludar. Menciona los recordatorios solo después de guardar la cita.`,
     "Si CONTEXTO indica INICIO DE CHAT, haz la presentación aunque el cliente ya haya dado el servicio o la hora.",
     "Ante un mensaje neutro como disculpe u ok, contesta brevemente según el hilo y sin ofrecer horarios. Si hay una propuesta pendiente, respeta el flujo de confirmación.",
@@ -549,7 +549,7 @@ export class ConversationAssistant implements AiAssistantPort {
         draft = { ...draft, ...patch };
       }
     }
-    const prefilled = !pending && patch.barberId && /^hola,?\s+quiero reservar una cita(?: en spa)? con [\p{L}\s'-]+[.!]?$/u.test(plain)
+    const prefilled = !pending && patch.barberId && /^(?:hola,?\s+)?quiero (?:cortarme|reservar(?: una cita)?(?: en spa)?) con [\p{L}\s'-]+[.!]?$/u.test(plain)
       ? barbers.find((barber) => barber.id === patch.barberId) : undefined;
     if (prefilled) {
       const area = (prefilled.areas ?? ["barberia"])[0];
