@@ -3,7 +3,7 @@
 import { ChevronDown, ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState, type CSSProperties } from "react";
-import type { Agenda, AgendaItem } from "@/application/use-cases/agenda/get-agenda";
+import type { CalendarAgenda, PersonalCalendarItem } from "@/application/use-cases/agenda/get-agenda";
 import type { AppointmentStatus } from "@/core/entities/appointment";
 import { shopDateOf } from "@/core/scheduling/availability";
 import { shiftPeriod, weeks } from "@/presentation/lib/days";
@@ -12,7 +12,7 @@ import { CAL_PX_PER_MINUTE, freeGaps, gridHours, isOperational, limaMinuteOfDay,
 import { cn } from "@/presentation/lib/utils";
 import { STATUS } from "./appointment-status";
 
-type View = Agenda["view"];
+type View = CalendarAgenda["view"];
 type Open = (id: string, anchor?: HTMLElement) => void;
 
 const DONE = "border-status-done-border bg-status-done-bg text-status-done-text";
@@ -41,7 +41,7 @@ const PERIOD = {
   mes: ["Mes anterior", "Mes siguiente"],
 } as const;
 
-const href = (view: View, date?: string) => `/panel?vista=${view}${date ? `&dia=${date}` : ""}`;
+const href = (view: View, date?: string, path = "/panel") => `${path}?vista=${view}${date ? `&dia=${date}` : ""}`;
 const motion = "transition-colors duration-150 motion-reduce:transition-none";
 const focus = "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-gold-on-light";
 const pill = `inline-flex min-h-10 cursor-pointer items-center justify-center rounded-sm border border-light-outline bg-light-canvas px-3 font-label text-label-lg ${motion} hover:bg-light-card hover:border-gold-on-light ${focus}`;
@@ -61,18 +61,22 @@ function dayMinutes(date: string, iv: Interval): [number, number] | null {
   return e > s ? [s, e] : null;
 }
 
-function EventButton(props: { item: AgendaItem; onOpen: Open; label?: boolean; detail?: boolean; className?: string; style?: CSSProperties }) {
+export function professionalInitials(name: string): string {
+  return name.trim().split(/\s+/u).slice(0, 2).map((word) => Array.from(word)[0]?.toUpperCase() ?? "").join("") || "—";
+}
+
+function EventButton(props: { item: PersonalCalendarItem; onOpen?: Open; label?: boolean; detail?: boolean; compact?: boolean; className?: string; style?: CSSProperties }) {
   const { item } = props;
   const time = formatTime(item.start);
   const { short } = STATUS[item.status];
-  return (
-    <button
-      type="button"
-      aria-label={`${time} ${item.customerName}, ${short}`}
-      onClick={(event) => props.onOpen(item.id, event.currentTarget)}
-      style={props.style}
-      className={cn("flex min-h-6 min-w-0 cursor-pointer items-start gap-1 overflow-hidden rounded-sm border px-1.5 py-0.5 text-left text-xs", motion, "hover:border-gold-on-light", focus, LOOK[item.status].cls, props.className)}
-    >
+  const label = `${time} ${item.customerName}, ${short} · ${item.barberName}`;
+  const className = cn("flex min-h-6 min-w-0 items-start gap-1 overflow-hidden rounded-sm border px-0.5 py-0.5 text-left text-xs", !props.compact && "sm:px-1.5", LOOK[item.status].cls, props.className);
+  const content = (
+    <>
+      {props.onOpen && <span aria-hidden title={item.barberName}
+        className="inline-flex min-w-4 shrink-0 items-center justify-center rounded-sm bg-current/10 px-0.5 text-[10px] font-bold leading-4">
+        {professionalInitials(item.barberName)}
+      </span>}
       <span className="min-w-0 flex-1 font-bold">
         <span className="block truncate">
           <span className="tabular-nums">{time}</span> {item.customerName}
@@ -88,14 +92,18 @@ function EventButton(props: { item: AgendaItem; onOpen: Open; label?: boolean; d
           · {short}
         </span>
       )}
-      <span aria-hidden className={cn("mt-1 size-1.5 shrink-0 rounded-full", LOOK[item.status].dot)} />
-    </button>
+      {!props.compact && <span aria-hidden className={cn("mt-1 size-1.5 shrink-0 rounded-full", LOOK[item.status].dot)} />}
+    </>
   );
+  return props.onOpen
+    ? <button type="button" aria-label={label} onClick={(event) => props.onOpen?.(item.id, event.currentTarget)}
+        style={props.style} className={cn(className, "cursor-pointer", motion, "hover:border-gold-on-light", focus)}>{content}</button>
+    : <div role="group" aria-label={label} style={props.style} className={className}>{content}</div>;
 }
 
-const dayOf = (item: AgendaItem) => shopDateOf(new Date(item.start));
+const dayOf = (item: PersonalCalendarItem) => shopDateOf(new Date(item.start));
 
-function TimeGrid(props: { agenda: Agenda; items: AgendaItem[]; barber: string | null; gapsFor: string | null; today: string; onOpen: Open }) {
+function TimeGrid(props: { agenda: CalendarAgenda; items: PersonalCalendarItem[]; barber: string | null; gapsFor: string | null; today: string; onOpen?: Open }) {
   const { agenda, items, today } = props;
   const [now, setNow] = useState<string>();
   useEffect(() => {
@@ -161,7 +169,7 @@ function TimeGrid(props: { agenda: Agenda; items: AgendaItem[]; barber: string |
             ? freeGaps(
                 agenda.open.filter((o) => o.date === d).map((o) => (isToday && now && o.start < now ? { ...o, start: now < o.end ? now : o.end } : o)),
                 [
-                  ...agenda.items.filter((i) => i.barberName === props.gapsFor && ["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"].includes(i.status)),
+                  ...agenda.items.filter((i) => i.barberName === props.gapsFor && ["PENDING", "CONFIRMED", "IN_PROGRESS", "COMPLETED", "NO_SHOW"].includes(i.status)),
                   ...agenda.blocks.filter((b) => b.barberName === props.gapsFor),
                 ],
               )
@@ -209,6 +217,7 @@ function TimeGrid(props: { agenda: Agenda; items: AgendaItem[]; barber: string |
                     onOpen={props.onOpen}
                     label={agenda.view === "dia"}
                     detail={agenda.view === "dia" && h >= 44}
+                    compact={agenda.view !== "dia" || lanes > 1}
                     style={{ top, height: h, left: `calc(${(lane / lanes) * 100}% + 1px)`, width: `calc(${100 / lanes}% - 2px)` }}
                     className="absolute"
                   />
@@ -227,7 +236,7 @@ function TimeGrid(props: { agenda: Agenda; items: AgendaItem[]; barber: string |
   );
 }
 
-function MonthGrid(props: { agenda: Agenda; items: AgendaItem[]; date: string; today: string; onOpen: Open }) {
+function MonthGrid(props: { agenda: CalendarAgenda; items: PersonalCalendarItem[]; date: string; today: string; onOpen?: Open }) {
   return (
     <div className="rounded-b-md border border-t-0 border-light-outline bg-light-card">
       <div className="grid grid-cols-7 border-b border-light-outline text-center text-[11px] text-light-muted">
@@ -252,7 +261,7 @@ function MonthGrid(props: { agenda: Agenda; items: AgendaItem[]; date: string; t
                   {Number(d.slice(8))}
                 </span>
                 {day.slice(0, 3).map((item) => (
-                  <EventButton key={item.id} item={item} onOpen={props.onOpen} className="w-full" />
+                  <EventButton key={item.id} item={item} onOpen={props.onOpen} compact className="w-full" />
                 ))}
                 {day.length > 3 && (
                   <Link href={href("dia", d)} className={cn("block rounded px-1 text-[11px] text-gold-on-light underline", focus)}>
@@ -269,7 +278,7 @@ function MonthGrid(props: { agenda: Agenda; items: AgendaItem[]; date: string; t
 }
 
 /** Calendario Día/Semana/Mes: barra superior, grilla (o mes) y ficha de la cita al tocarla. */
-export function AgendaCalendar(props: { agenda: Agenda; date: string; today: string; onOpen: Open }) {
+export function AgendaCalendar(props: { agenda: CalendarAgenda; date: string; today: string; onOpen?: Open }) {
   const { agenda, date, today } = props;
   const { view } = agenda;
   const [chosen, setChosen] = useState<string | null>(null);
@@ -280,6 +289,7 @@ export function AgendaCalendar(props: { agenda: Agenda; date: string; today: str
   const operational = shown.filter((i) => isOperational(i.status));
   const closed = shown.filter((i) => !isOperational(i.status));
   const [before, after] = PERIOD[view];
+  const path = props.onOpen ? "/panel" : "/panel/mi-silla";
 
   return (
     <>
@@ -289,23 +299,23 @@ export function AgendaCalendar(props: { agenda: Agenda; date: string; today: str
             {title(view, date, agenda.days)}
           </h2>
           <nav aria-label="Cambiar de día" className="flex items-center gap-1">
-            <Link href={href(view, shiftPeriod(view, date, -1))} aria-label={before} className={pill}>
+            <Link href={href(view, shiftPeriod(view, date, -1), path)} aria-label={before} className={pill}>
               <ChevronLeft aria-hidden className="size-4" />
             </Link>
             {!agenda.days.includes(today) && (
-              <Link href={href(view)} className={pill}>
+              <Link href={href(view, undefined, path)} className={pill}>
                 Hoy
               </Link>
             )}
-            <Link href={href(view, shiftPeriod(view, date, 1))} aria-label={after} className={pill}>
+            <Link href={href(view, shiftPeriod(view, date, 1), path)} aria-label={after} className={pill}>
               <ChevronRight aria-hidden className="size-4" />
             </Link>
           </nav>
           <nav aria-label="Vista" className="flex rounded-sm border border-light-outline bg-light-canvas p-0.5">
-            {VIEWS.map((v) => (
+            {VIEWS.filter((v) => props.onOpen || v.view !== "mes").map((v) => (
               <Link
                 key={v.view}
-                href={href(v.view, date)}
+                href={href(v.view, date, path)}
                 aria-current={v.view === view ? "page" : undefined}
                 className={cn(
                   "inline-flex min-h-9 cursor-pointer items-center rounded-sm px-3 font-label text-label-lg",
@@ -319,7 +329,7 @@ export function AgendaCalendar(props: { agenda: Agenda; date: string; today: str
             ))}
           </nav>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        {props.onOpen && <div className="flex flex-wrap items-center gap-2">
           {barbers.length > 1 && (
             <div role="group" aria-label="Ver la agenda de" className="flex flex-wrap gap-1">
               {[null, ...barbers].map((name) => (
@@ -346,7 +356,7 @@ export function AgendaCalendar(props: { agenda: Agenda; date: string; today: str
             <Plus aria-hidden className="size-4" />
             Nueva cita
           </Link>
-        </div>
+        </div>}
       </div>
 
       {view === "mes" ? (
