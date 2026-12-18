@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { formatDayParts } from "../src/presentation/lib/format";
 import { resetCatalog } from "./database";
-import { bookUntilData, chooseBarber, chooseServices, fillData, loginOwner, openFirstPending, pendingCards, seedBotBooking } from "./helpers";
+import { chooseBarber, chooseServices, loginOwner, openFirstPending, pendingCards, seedBotBooking } from "./helpers";
 
 test.beforeEach(() => resetCatalog());
 test.afterAll(() => resetCatalog());
@@ -36,7 +36,7 @@ function nextMonday() {
 }
 
 test.describe("acceso", () => {
-  for (const path of ["/panel/servicios", "/panel/productos", "/panel/barberos", "/panel/horario", "/panel/web"]) {
+  for (const path of ["/panel/servicios", "/panel/productos", "/panel/equipo", "/panel/horario", "/panel/web"]) {
     test(`${path} exige sesión`, async ({ page }) => {
       await page.goto(path);
       await expect(page).toHaveURL(/\/panel\/entrar$/);
@@ -46,9 +46,9 @@ test.describe("acceso", () => {
   test("la navegación lleva a cada sección", async ({ page }) => {
     await login(page);
     const nav = page.getByRole("navigation", { name: "Secciones del panel" });
-    for (const name of ["Servicios", "Productos", "Barberos", "Horario", "Web"]) {
+    for (const name of ["Servicios", "Productos", "Equipo y Accesos", "Horarios", "Web"]) {
       await nav.getByRole("link", { name }).click();
-      await expect(page.getByRole("heading", { name, level: 1 })).toBeVisible();
+      await expect(page.getByRole("heading", { name: name === "Horarios" ? "Horario" : name, level: 1 })).toBeVisible();
       await expect(nav.getByRole("link", { name })).toHaveAttribute("aria-current", "page");
     }
   });
@@ -242,90 +242,89 @@ test("/panel/productos a 320 px no desborda y es accesible", async ({ page }) =>
   }
 });
 
-test.describe("barberos", () => {
-  test("el dueño aparece sin formulario y otro barbero se puede renombrar", async ({ page }) => {
+test.describe("equipo y accesos", () => {
+  const member = (page: Page, name: string) => page.getByRole("listitem").filter({ has: page.getByRole("heading", { name, exact: true }) });
+  async function editMember(page: Page, name: string) {
+    await member(page, name).getByText("Editar perfil", { exact: true }).click();
+    return card(page, "Editar perfil de " + name);
+  }
+
+  test("el dueño se distingue y otro barbero se puede renombrar", async ({ page }) => {
     await login(page);
     await page.goto("/panel/barberos");
-    await expect(page.getByText("Luis · Dueño")).toBeVisible();
-    await expect(card(page, "Luis")).toHaveCount(0);
-    await expect(tile(page, "Luis").getByRole("switch")).toHaveCount(0);
-    await expect(tile(page, "Luis").getByRole("button", { name: "Editar" })).toHaveCount(0);
-    await expect(tile(page, "Luis").getByText("Perfil principal siempre activo")).toBeVisible();
-    const form = await editService(page, "Barbero invitado");
+    await expect(page).toHaveURL(/\/panel\/equipo$/);
+    const owner = member(page, "Luis");
+    await expect(owner.getByText(/Dueño/)).toBeVisible();
+    await expect(owner.getByRole("checkbox", { name: "Perfil activo" })).toHaveCount(0);
+    const form = await editMember(page, "Keyler");
     await form.getByLabel("Nombre").fill("Barbero renombrado");
-    await form.getByRole("button", { name: "Guardar" }).click();
-    await expect(card(page, "Barbero renombrado")).toBeVisible();
+    await form.getByRole("button", { name: "Guardar perfil" }).click();
+    await expect(member(page, "Barbero renombrado")).toBeVisible();
   });
 
   test("las áreas de un profesional se cambian, y siempre queda una", async ({ page }) => {
     await login(page);
-    await page.goto("/panel/barberos");
-    const form = await editService(page, "Estilista invitada");
-    const spa = form.getByRole("group", { name: "Áreas" }).getByLabel("Spa y estilista");
-    await expect(spa).toBeChecked();
+    await page.goto("/panel/equipo");
+    const form = await editMember(page, "Jessi");
+    await expect(form.getByLabel("Spa", { exact: true })).toBeChecked();
     await form.getByLabel("Barbería", { exact: true }).check();
-    await form.getByRole("button", { name: "Guardar" }).click();
-    await expect(form.getByText("Guardado.")).toBeVisible();
-    await expect(form.getByLabel("Barbería", { exact: true })).toBeChecked();
+    await form.getByRole("button", { name: "Guardar perfil" }).click();
+    await expect(form.getByText("Perfil guardado.")).toBeVisible();
 
     await page.reload();
-    await editService(page, "Estilista invitada");
-    await expect(card(page, "Estilista invitada").getByLabel("Barbería", { exact: true })).toBeChecked();
-    await card(page, "Estilista invitada").getByLabel("Barbería", { exact: true }).uncheck();
-    await card(page, "Estilista invitada").getByLabel("Spa y estilista").uncheck();
-    await card(page, "Estilista invitada").getByRole("button", { name: "Guardar" }).click();
-    await expect(card(page, "Estilista invitada").getByRole("alert")).toContainText("al menos un área");
-    await expect(page.getByText("Luis · Dueño · Barbería")).toBeVisible();
+    const updated = await editMember(page, "Jessi");
+    await expect(updated.getByLabel("Barbería", { exact: true })).toBeChecked();
+    await expect(updated.getByLabel("Spa", { exact: true })).toBeChecked();
+    await updated.getByLabel("Barbería", { exact: true }).uncheck();
+    await updated.getByLabel("Spa", { exact: true }).uncheck();
+    await updated.getByRole("button", { name: "Guardar perfil" }).click();
+    await expect(updated.getByRole("status")).toContainText("al menos un área");
+    await expect(member(page, "Luis").getByText(/Dueño/)).toBeVisible();
   });
 
-  test("/panel/barberos a 320 px no desborda y es accesible", async ({ page }) => {
+  test("/panel/equipo a 320 px no desborda y es accesible", async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 });
     await login(page);
-    await page.goto("/panel/barberos");
-    await page.getByRole("article").first().waitFor();
+    await page.goto("/panel/equipo");
+    await member(page, "Luis").waitFor();
     for (const open of [false, true]) {
-      if (open) await page.getByRole("button", { name: "Nuevo profesional" }).click();
+      if (open) await page.getByText("Nuevo miembro del equipo", { exact: true }).click();
       const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
       expect(violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => v.id)).toEqual([]);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
     }
   });
 
-  test("un barbero nuevo se puede elegir al reservar", async ({ page }) => {
+  test("un profesional nuevo se puede elegir al reservar", async ({ page }) => {
     await login(page);
-    await page.goto("/panel/barberos");
-    await page.getByRole("button", { name: "Nuevo profesional" }).click();
-    const form = card(page, "Añadir barbero");
+    await page.goto("/panel/equipo");
+    await page.getByText("Nuevo miembro del equipo", { exact: true }).click();
+    const form = card(page, "Nuevo perfil");
     await form.getByLabel("Nombre").fill("Barbero Nuevo");
-    await form.getByRole("button", { name: "Añadir" }).click();
-    await expect(tile(page, "Barbero Nuevo")).toBeVisible();
+    await form.getByRole("button", { name: "Guardar perfil" }).click();
+    await expect(member(page, "Barbero Nuevo")).toBeVisible();
 
     await chooseServices(page, [/Corte clásico/]);
     await chooseBarber(page, "Barbero Nuevo");
   });
 
   test("ocultar a un barbero con citas avisa, y deja de ofrecerse", async ({ page }) => {
-    await bookUntilData(page, "Barbero invitado");
-    await fillData(page);
-    await page.getByRole("button", { name: "Guardar cita confirmada" }).click();
-    await expect(page.getByText("Cita confirmada", { exact: true })).toBeVisible();
-
+    await seedBotBooking({ barber: "Keyler" });
     await login(page);
-    await page.goto("/panel/barberos");
-    const guest = tile(page, "Barbero invitado");
-    await guest.getByRole("switch").uncheck();
+    await page.goto("/panel/equipo");
+    const guest = member(page, "Keyler");
+    const form = await editMember(page, "Keyler");
+    await form.getByLabel("Perfil activo").uncheck();
+    await form.getByRole("button", { name: "Guardar perfil" }).click();
     await expect(guest.getByText(/1 cita por venir/)).toBeVisible();
-    // Regresión: el reinicio automático del formulario devolvía el interruptor a "activo".
-    await expect(guest.getByText("Inactivo")).toBeVisible();
-    await expect(guest.getByRole("switch")).not.toBeChecked();
+    await expect(guest.getByText(/Inactivo/)).toBeVisible();
     await page.reload();
-    await expect(tile(page, "Barbero invitado").getByRole("switch")).not.toBeChecked();
+    await expect((await editMember(page, "Keyler")).getByLabel("Perfil activo")).not.toBeChecked();
 
     await chooseServices(page, [/Corte clásico/]);
-    await expect(professionals(page).getByRole("button", { name: "Barbero invitado", exact: true })).toHaveCount(0);
+    await expect(professionals(page).getByRole("button", { name: "Keyler", exact: true })).toHaveCount(0);
   });
 });
-
 /** Un solo botón guarda los días que cambiaron. */
 const saveHours = (page: Page) => page.getByRole("button", { name: "Guardar horario" }).click();
 
@@ -454,7 +453,7 @@ test.describe("bloqueos", () => {
     await login(page);
     await blockDay(page, date, "Luis");
     await expect(await hoursOn(page, date, "Luis")).toHaveCount(0);
-    expect(await (await hoursOn(page, date, "Barbero invitado")).count()).toBeGreaterThan(0);
+    expect(await (await hoursOn(page, date, "Keyler")).count()).toBeGreaterThan(0);
   });
 
   test("con el barbero lleno se ofrece otro barbero y el siguiente día", async ({ page }) => {
@@ -465,7 +464,7 @@ test.describe("bloqueos", () => {
     await expect(page.getByText("No quedan horas libres ese día con Luis")).toBeVisible();
     await expect(page.getByText("Disponibles ese mismo día:")).toBeVisible();
     await expect(page.getByRole("button", { name: /Ir al siguiente día/ })).toBeVisible();
-    await page.getByRole("button", { name: /Barbero invitado \(\d+ horas?\)/ }).click();
+    await page.getByRole("button", { name: /Keyler \(\d+ horas?\)/ }).click();
     await expect(availableHours(page).first()).toBeVisible();
   });
 
@@ -524,15 +523,15 @@ test("en el móvil la pestaña actual queda a la vista", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await login(page);
   await page.goto("/panel/horario");
-  await expect(page.getByRole("navigation", { name: "Secciones del panel" }).getByRole("link", { name: "Horario" })).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("navigation", { name: "Secciones del panel" }).getByRole("link", { name: "Horarios" })).toBeInViewport({ ratio: 1 });
 });
 
 test("las pantallas del panel son accesibles y caben en el móvil", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await login(page);
-  for (const path of ["/panel/servicios", "/panel/productos", "/panel/barberos", "/panel/horario", "/panel/web"]) {
+  for (const path of ["/panel/servicios", "/panel/productos", "/panel/equipo", "/panel/horario", "/panel/web"]) {
     await page.goto(path);
-    await page.getByRole(path === "/panel/servicios" || path === "/panel/productos" || path === "/panel/barberos" ? "article" : "form").first().waitFor();
+    await page.getByRole(path === "/panel/servicios" || path === "/panel/productos" || path === "/panel/equipo" ? (path === "/panel/equipo" ? "listitem" : "article") : "form").first().waitFor();
     const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
     const serious = violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => v.id);
     expect(serious, path).toEqual([]);
@@ -625,3 +624,4 @@ test.describe("web", () => {
     }
   });
 });
+
