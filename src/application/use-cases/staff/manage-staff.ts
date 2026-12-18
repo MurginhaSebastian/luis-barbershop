@@ -5,6 +5,7 @@ export interface StaffChanges {
   id?: string;
   name: string;
   area: StaffArea;
+  areas?: StaffArea[];
   isActive: boolean;
 }
 
@@ -16,7 +17,6 @@ export interface StaffManagementRepository {
 export class ManageStaffUseCase {
   constructor(private readonly deps: {
     staff: StaffManagementRepository;
-    generatePin: (role: StaffRole) => string;
     hashPin: (pin: string) => Promise<string>;
     now: () => Date;
   }) {}
@@ -25,13 +25,12 @@ export class ManageStaffUseCase {
     return owner.role === "OWNER" ? this.deps.staff.saveProfile(owner, changes) : Promise.resolve(false);
   }
 
-  async resetPin(owner: StaffSession, target: { staffId: string; role: StaffRole }, requested: string | undefined,
-    confirmOwner: () => Promise<boolean>): Promise<{ pin: string } | { error: string }> {
+  async resetPin(owner: StaffSession, target: { staffId: string; role: StaffRole }, pin: string,
+    confirmOwner: () => Promise<boolean>): Promise<{ ok: true } | { error: string }> {
     if (owner.role !== "OWNER" || !await confirmOwner()) return { error: "La credencial de Luis no es válida." };
-    const pin = requested ?? this.deps.generatePin(target.role);
     if (!pinSchemaForRole(target.role).safeParse(pin).success || !isValidPin(pin, target.role)) return { error: "El PIN debe tener la longitud indicada y evitar números repetidos o consecutivos." };
     const hash = await this.deps.hashPin(pin);
     const changed = await this.deps.staff.resetPin(owner, target.staffId, target.role, hash, this.deps.now());
-    return changed ? { pin } : { error: "No se pudo guardar el PIN. Vuelve a entrar al panel." };
+    return changed ? { ok: true } : { error: "No se pudo guardar el PIN. Vuelve a entrar al panel." };
   }
 }

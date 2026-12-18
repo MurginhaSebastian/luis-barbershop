@@ -6,7 +6,7 @@ import { ManageStaffUseCase } from "@/application/use-cases/staff/manage-staff";
 import { verifyPassword } from "@/infrastructure/auth/password";
 import { consumePinAttempt, panelClientIp } from "@/infrastructure/auth/pin-rate-limit";
 import { getPanelConfig } from "@/infrastructure/auth/session";
-import { generateStaffPin, hashStaffPin, verifyStaffPin } from "@/infrastructure/auth/staff-pin";
+import { hashStaffPin, verifyStaffPin } from "@/infrastructure/auth/staff-pin";
 import { getDb } from "@/infrastructure/db/client";
 import { DrizzleStaffRepository } from "@/infrastructure/db/repositories/staff-repository";
 
@@ -23,12 +23,12 @@ export async function POST(request: Request) {
   if (!config) return json({ error: "El panel aún no está configurado." }, 503);
 
   const parsed = staffCommand.safeParse(await request.json().catch(() => null));
-  if (!parsed.success) return json({ error: "Revisa los datos del perfil. El nombre admite solo letras, números y espacios." }, 400);
+  if (!parsed.success) return json({ error: "Revisa los datos del perfil y el PIN indicado." }, 400);
   const command = parsed.data;
   const db = getDb();
   const staff = new DrizzleStaffRepository(db);
   const now = () => new Date();
-  const manage = new ManageStaffUseCase({ staff, now, generatePin: generateStaffPin, hashPin: (pin) => hashStaffPin(pin, config.sessionSecret) });
+  const manage = new ManageStaffUseCase({ staff, now, hashPin: (pin) => hashStaffPin(pin, config.sessionSecret) });
   if (command.type === "profile") {
     const saved = await manage.saveProfile(owner, command);
     return saved ? json({ ok: true }) : json({ error: "No se pudo guardar el perfil. Luis debe permanecer activo." }, 409);
