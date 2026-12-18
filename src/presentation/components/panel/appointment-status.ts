@@ -10,6 +10,7 @@ const LOST = "border-destructive-border bg-light-card text-destructive-text";
 export const STATUS: Record<AppointmentStatus, { label: string; short: string; badge: string }> = {
   PENDING: { label: "Reservado · Por confirmar", short: "Reservado", badge: PENDING },
   CONFIRMED: { label: "Confirmado", short: "Confirmado", badge: CONFIRMED },
+  IN_PROGRESS: { label: "En silla", short: "En silla", badge: PENDING },
   AT_RISK: { label: "En riesgo", short: "En riesgo", badge: RISK },
   COMPLETED: { label: "Atendido", short: "Atendido", badge: DONE },
   CANCELLED: { label: "Cancelado", short: "Cancelado", badge: LOST },

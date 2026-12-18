@@ -150,6 +150,7 @@ export function systemPrompt(
     ...(location ? [`UBICACIÓN CONFIGURADA: ${location}`] : []),
     "Si preguntan a qué hora abre o cierra el local, responde desde HORARIO sin consultar cupos. Para la dirección o el mapa, usa solo la UBICACIÓN CONFIGURADA. Si falta ese dato, indícalo sin inventar.",
     "Habla de tú, en español de Perú, natural y al grano. Usa máximo 3 líneas cortas, sin markdown ni IDs internos. Da las horas con a. m. o p. m. No repitas preguntas ni datos ya dados; si eligió a Luis para un corte, no le vuelvas a preguntar por profesional o área.",
+    "Si el cliente llega desde un enlace o QR diciendo «quiero reservar una cita con Keyler» o «en Spa con Jessi», conserva ese profesional y su área desde el primer turno y pregunta solo por el servicio y cuándo quiere venir.",
     `Si no hay historial en las últimas 4 horas, preséntate una sola vez con una línea: ${INTRO} En ese mismo mensaje responde o avanza con lo que el cliente pidió. Nunca menciones comandos para hablar con Luis ni invites a pedir hablar con el dueño en el saludo. En los siguientes mensajes sigue el hilo sin volver a saludar. Menciona los recordatorios solo después de guardar la cita.`,
     "Si CONTEXTO indica INICIO DE CHAT, haz la presentación aunque el cliente ya haya dado el servicio o la hora.",
     "Ante un mensaje neutro como disculpe u ok, contesta brevemente según el hilo y sin ofrecer horarios. Si hay una propuesta pendiente, respeta el flujo de confirmación.",
@@ -161,6 +162,8 @@ export function systemPrompt(
     "Si un servicio existe en ambas áreas y el cliente no indicó cuál, por ejemplo corte o tinte, pregunta primero: ¿Te refieres al área de Barbería o al área de Spa y estilista? Si solo existe en una, continúa. No mezcles áreas ni supongas que un estilo específico está disponible.",
     "Si el cliente está indeciso sobre el servicio, oriéntalo en máximo una frase o sugiere reservar el servicio base del área elegida, como un corte en Barbería, y explícale que el profesional lo asesora en silla antes de empezar. Luego pregunta qué día y a qué hora quiere venir, sin volver a pedir datos que ya dio.",
     `Consulta consultar_huecos_dinamicos sin serviceIds si pregunta por una hora concreta y aún no eligió servicio. Es una consulta de corte base, no una reserva. Contesta si está libre u ofrece hasta 2 horas cercanas y en la misma línea pregunta qué corte quiere y su nombre. Usa las fechas de CONTEXTO y el HORARIO semanal. La tarde empieza a las ${AFTERNOON_FROM_HOUR}:00 en Lima. Pasa la hora concreta en time. Si hay servicio, consulta sus cupos y ofrece hasta 3 horas reales. Si el turno no está libre, ofrece las alternativas disponibles. Nunca inventes disponibilidad.`,
+    "La consulta de corte base es solo para Barbería. Si el profesional elegido trabaja en Spa, pregunta por el servicio de Spa antes de consultar una hora.",
+    "Si pidió un profesional, slots y nextFree corresponden a ese profesional. alternatives.otherBarbers contiene otros profesionales activos de la misma área: indica por nombre quién tiene el hueco y pide al cliente que elija explícitamente a esa persona antes de preparar una reserva con ella. Conserva la elección original hasta entonces.",
     `No ofrezcas ni sugieras al dueño${owner ? " (" + owner + ")" : ""} por iniciativa propia. Si el cliente pregunta qué profesionales hay, menciónalo al final. Si pide a Luis, Lucho o al dueño, respeta su preferencia. Si pregunta por su cita con él o dice que ya separó o va en camino, consulta sus citas antes de sugerir otra reserva.`,
     `Si acepta cualquier profesional u hora, conserva las preferencias que sí indicó y usa ${FIRST_AVAILABLE_BARBER} cuando no eligió uno, respetando la visibilidad del dueño. Consulta con limit 2. Ofrece 2 horas concretas que devolvió la agenda, o la única si solo hay una. Pídele elegir entre esas opciones y confirma antes de reservar.`,
     "Aprovecha el BORRADOR VIGENTE y los datos del chat. Pregunta solo lo que falte y aclara una hora ambigua. No pidas el celular. Cuando tengas el servicio, la hora y el nombre, llama directamente a reservar_cita en ese mismo turno sin escribir una pregunta previa de confirmación. La herramienta valida el cupo y el servidor guarda la propuesta y pide el único sí. Si solo hay una propuesta, no digas que la cita está guardada. Usa confirmar_asistencia si pide confirmar que asistirá a una cita existente.",
@@ -546,6 +549,13 @@ export class ConversationAssistant implements AiAssistantPort {
         draft = { ...draft, ...patch };
       }
     }
+    const prefilled = !pending && patch.barberId && /^hola,?\s+quiero reservar una cita(?: en spa)? con [\p{L}\s'-]+[.!]?$/u.test(plain)
+      ? barbers.find((barber) => barber.id === patch.barberId) : undefined;
+    if (prefilled) {
+      const area = (prefilled.areas ?? ["barberia"])[0];
+      const reply = `Claro, con ${prefilled.name} en ${area === "spa" ? "Spa" : "Barbería"}. ¿Qué servicio buscas y para qué día?`;
+      return history.length === 0 ? `${INTRO}\n${reply}` : reply;
+    }
     const bookingIntent = !editing && !CANCEL_INTENT.test(plain) && !ASKS_FOR_SLOT.test(plain) &&
       !/\b(?:si|o|sino|no|quizas|tal vez)\b/u.test(plain) &&
       (!!patch.customerName || (Object.keys(patch).length > 0 && BOOK_CUT.test(plain)));
@@ -613,7 +623,7 @@ export class ConversationAssistant implements AiAssistantPort {
         }
         const key = `${call.function.name}\0${call.function.arguments?.trim() ?? ""}`;
         const todayOnly = call.function.name === "modificar_cita" ? editingToday : call.function.name === "cancelar_cita" && choosingTodayCancellation;
-        const result = seen.get(key) ?? (await this.runTool(call.function.name, call.function.arguments, phone, now, aliases, allowConsultation, todayOnly));
+        const result = seen.get(key) ?? (await this.runTool(call.function.name, call.function.arguments, phone, now, aliases, allowConsultation, todayOnly, draft?.barberId));
         if (!seen.has(key)) {
           seen.set(key, result);
           if (!result.ok && result.error === "HUMAN_HANDOFF") return { text: result.message, handoff: true };
@@ -652,7 +662,7 @@ export class ConversationAssistant implements AiAssistantPort {
   }
 
   /** Una línea terse con servicios y barberos activos (y sus alias de id): el modelo no gasta una herramienta en el catálogo. */
-  private async catalogLine(aliases: IdAliases): Promise<{ line: string; owner?: string; services: { id: string; name: string }[]; barbers: { id: string; name: string; isOwner?: boolean }[] }> {
+  private async catalogLine(aliases: IdAliases): Promise<{ line: string; owner?: string; services: { id: string; name: string }[]; barbers: { id: string; name: string; isOwner?: boolean; areas?: ServiceArea[] }[] }> {
     const [services, barbers] = await Promise.all([this.deps.services.findAllActive(), this.deps.barbers.findAllActive()]);
     for (const x of services) aliases.register("s", x.id);
     for (const x of ownerLast(barbers)) aliases.register("b", x.id);
@@ -670,7 +680,7 @@ export class ConversationAssistant implements AiAssistantPort {
     return { line: `CATÁLOGO. Servicios: ${s || "ninguno"}. Barberos: ${b || "ninguno"}.`, owner: barbers.find((x) => x.isOwner)?.name, services, barbers };
   }
 
-  private async runTool(name: string, rawArgs: string | null | undefined, phone: string, now: Date, aliases: IdAliases, allowConsultation: boolean, todayOnly: boolean): Promise<ToolResult> {
+  private async runTool(name: string, rawArgs: string | null | undefined, phone: string, now: Date, aliases: IdAliases, allowConsultation: boolean, todayOnly: boolean, preferredBarber?: string | null): Promise<ToolResult> {
     let args: unknown;
     try {
       // La herramienta sin parámetros suele llegar con "".
@@ -678,7 +688,15 @@ export class ConversationAssistant implements AiAssistantPort {
     } catch {
       return { ok: false, error: "INVALID_ARGUMENTS", message: "Los argumentos no son JSON válido." };
     }
-    const decoded = aliases.decode(args);
+    let decoded = aliases.decode(args);
+    if (preferredBarber && name === "consultar_huecos_dinamicos" && decoded && typeof decoded === "object" && !Array.isArray(decoded)) {
+      decoded = { ...decoded, barberId: preferredBarber };
+    }
+    if (preferredBarber && name === "reservar_cita" && decoded && typeof decoded === "object" && !Array.isArray(decoded)) {
+      const barberId = "barberId" in decoded ? decoded.barberId : undefined;
+      if (barberId && barberId !== preferredBarber) return { ok: false, error: "INVALID_ARGUMENTS", message: "El cliente todavía eligió al profesional original. Pregúntale qué profesional alternativo desea antes de cambiarlo." };
+      decoded = { ...decoded, barberId: preferredBarber };
+    }
     const result = await this.deps.tools.executeTool({ name, arguments: decoded }, { verifiedPhone: phone, now, ...(allowConsultation && { allowConsultation }), ...(name === "reservar_cita" && { prepareBooking: true }), ...(name === "cancelar_cita" && { prepareCancellation: true }), ...(todayOnly && { todayOnly }) });
     if (result.ok && name === "consultar_huecos_dinamicos" && this.deps.memory) {
       const { data } = BOT_TOOLS.consultar_huecos_dinamicos.schema.safeParse(decoded);
@@ -782,6 +800,7 @@ function draftFromText(
     return lines.includes(name) || words.includes(" con " + name + " ") ||
       (item.isOwner && (lines.includes("lucho") || words.includes(" con lucho ")));
   });
+  const anyBarber = /\b(?:cualquier (?:barbero|profesional)|con cualquiera|sin preferencia)\b/u.test(plain);
   const iso = /\b\d{4}-\d{2}-\d{2}\b/.exec(plain)?.[0];
   const today = shopDateOf(now);
   const weekday = WEEKDAYS.findIndex((day) => new RegExp(`\\b${normalizeText(day)}\\b`, "u").test(plain));
@@ -799,7 +818,7 @@ function draftFromText(
   const name = /(?:^|\b)(?:a nombre de|me llamo|mi nombre es|soy)\s+([\p{L}][\p{L} '-]{1,58})(?=$|[.,!?;\n])/iu.exec(text)?.[1].trim();
   return {
     ...(serviceIds.length && { serviceIds }),
-    ...(barber && { barberId: barber.id }),
+    ...(barber ? { barberId: barber.id } : anyBarber ? { barberId: null } : {}),
     ...(date && { date }),
     ...(time && { time }),
     ...(name && !isGenericName(name) && { customerName: name }),
@@ -813,13 +832,17 @@ const dayMonth = (date: string) => date.split("-").reverse().slice(0, 2).join("/
 function provisionalSlotReply(result: ToolResult, requested: string, name?: string): { exact: boolean; text: string } {
   const ask = name ? "¿Qué corte deseas?" : "¿Qué corte deseas y a nombre de quién?";
   if (!result.ok) return { exact: false, text: result.message };
-  const data = result.data as { slots?: SlotList; alternatives?: { nextFree?: { date: string; slots: SlotList } } };
+  const data = result.data as { slots?: SlotList; alternatives?: { otherBarbers?: { name: string; slots: SlotList }[]; nextFree?: { date: string; slots: SlotList } } };
   const exact = data.slots?.some(({ time }) => time === requested) ?? false;
   const hour = whatsappHours(requested);
   if (exact) return { exact, text: `Sí, hay espacio a las ${hour} para un corte base. ${ask}` };
   const sameDay = times(data.slots);
   const next = data.alternatives?.nextFree;
   const nextHours = times(next?.slots);
+  const other = data.alternatives?.otherBarbers?.find((barber) => times(barber.slots));
+  if (!sameDay && !nextHours && other) return {
+    exact, text: `A las ${hour} no hay espacio con ese profesional. ${other.name} tiene ${whatsappHours(times(other.slots)).replace(/\.$/u, "")}. ¿Prefieres atenderte con ${other.name}?`,
+  };
   const alternatives = sameDay ? ` Tengo ${whatsappHours(sameDay).replace(/\.$/u, "")}.`
     : next && nextHours ? ` Tengo el ${dayMonth(next.date)} a las ${whatsappHours(nextHours).replace(/\.$/u, "")}.` : "";
   return { exact, text: `A las ${hour} no hay espacio para un corte base.${alternatives} ${ask}` };

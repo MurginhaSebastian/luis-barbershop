@@ -68,7 +68,7 @@ export function HeroMedia({ image }: { image?: string }) {
   );
 }
 
-/** Reservar (al asistente de WhatsApp si hay, si no a la web) y "Ver servicios". */
+/** Reservar con el asistente de WhatsApp y ver el catálogo. */
 export function HeroActions({ assistantHref }: { assistantHref?: string }) {
   return (
     <>
@@ -96,10 +96,10 @@ export function HeroActions({ assistantHref }: { assistantHref?: string }) {
 }
 
 /** Franja de ventajas bajo el hero (texto de marca, no datos). */
-export function HeroPerks({ assistantHref }: { assistantHref?: string }) {
+export function HeroPerks() {
   const perks: { label: string; Icon: LucideIcon }[] = [
     { label: "Barberos expertos", Icon: Scissors },
-    { label: assistantHref ? "Reserva por WhatsApp" : "Reserva en línea", Icon: MessageCircle },
+    { label: "Reserva por WhatsApp", Icon: MessageCircle },
     { label: "Sin crear cuenta", Icon: Zap },
     { label: "Barbería y Spa", Icon: Flower2 },
   ];

@@ -20,6 +20,7 @@ const DONE = "border-status-done-border bg-status-done-bg text-status-done-text"
 const LOOK: Record<AppointmentStatus, { cls: string; dot: string }> = {
   CONFIRMED: { cls: "border-status-confirmed-border bg-status-confirmed-bg text-status-confirmed-text", dot: "bg-current" },
   PENDING: { cls: "border-status-pending-border bg-status-pending-bg text-status-pending-text", dot: "bg-current" },
+  IN_PROGRESS: { cls: "border-gold bg-status-pending-bg text-status-pending-text", dot: "bg-current" },
   AT_RISK: { cls: "border-2 border-status-risk-text bg-status-risk-bg text-status-risk-text", dot: "border border-current" },
   COMPLETED: { cls: DONE, dot: "bg-current" },
   NO_SHOW: { cls: DONE, dot: "bg-current" },

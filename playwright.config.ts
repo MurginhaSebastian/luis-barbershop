@@ -2,6 +2,12 @@ import { defineConfig, devices } from "@playwright/test";
 import { E2E_UPLOADS_DIR, e2eDatabaseUrl, e2ePanelEnv, e2eWhatsAppEnv } from "./e2e/database";
 
 const PORT = 3100;
+const QA_BOT_PORT = 3101;
+const local = {
+  DATABASE_URL: e2eDatabaseUrl(), ...e2ePanelEnv(), ...e2eWhatsAppEnv(),
+  IMAGE_STORAGE: "local", UPLOADS_DIR: E2E_UPLOADS_DIR,
+  ANTHROPIC_API_KEY: "", OPENAI_API_KEY: "",
+};
 
 export default defineConfig({
   testDir: "./e2e",
@@ -23,7 +29,7 @@ export default defineConfig({
     { name: "movil", use: { ...devices["Desktop Edge"], viewport: { width: 375, height: 812 } } },
     { name: "escritorio", use: { ...devices["Desktop Edge"], viewport: { width: 1280, height: 900 } } },
   ],
-  webServer: {
+  webServer: [{
     // Contra el build real, no el de desarrollo, y con una base aparte.
     command: `npm run build && npx next start -p ${PORT}`,
     // Un archivo estático: la base de pruebas aún no existe cuando esto se comprueba.
@@ -32,12 +38,14 @@ export default defineConfig({
     reuseExistingServer: false,
     // Fotos en una carpeta propia de las pruebas (next start es producción: sin esto no habría subida).
     env: {
-      DATABASE_URL: e2eDatabaseUrl(),
-      ...e2ePanelEnv(),
-      ...e2eWhatsAppEnv(),
-      AI_PROVIDER: "", // sin IA aunque el .env la active: las pruebas cubren el camino por la web
-      IMAGE_STORAGE: "local",
-      UPLOADS_DIR: E2E_UPLOADS_DIR,
+      ...local, AI_PROVIDER: "", GROQ_API_KEY: "",
     },
-  },
+  }, {
+    // El mismo build, con el canal habilitado para validar enlaces sin llamar a un proveedor real.
+    command: `npx next start -p ${QA_BOT_PORT}`,
+    url: `http://localhost:${QA_BOT_PORT}/icon.svg`,
+    timeout: 180_000,
+    reuseExistingServer: false,
+    env: { ...local, SITE_URL: `http://localhost:${QA_BOT_PORT}`, AI_PROVIDER: "groq", GROQ_API_KEY: "clave-ficticia-estaciones-e2e" },
+  }],
 });

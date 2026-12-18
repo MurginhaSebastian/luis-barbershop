@@ -1,6 +1,7 @@
 import { describe, expect, test, vi } from "vitest";
 import { CLEARED_PIN_LOCK, isValidPin, type StaffRole } from "@/core/entities/staff-access";
 import { AuthenticateStaffUseCase, type StaffPinAccount, type StaffPinRepository } from "./authenticate-staff";
+import { pinSchemaForRole } from "./pin-schema";
 
 const NOW = Date.parse("2026-12-15T15:00:00Z");
 
@@ -21,6 +22,21 @@ function setup(role: StaffRole) {
 }
 
 describe("acceso por PIN", () => {
+  test.each([
+    { role: "OWNER" as const, correct: "504932", wrong: "5049" },
+    { role: "STAFF" as const, correct: "5049", wrong: "504932" },
+  ])("Zod exige la longitud exacta de $role y contabiliza los intentos fallidos", async ({ role, correct, wrong }) => {
+    const schema = pinSchemaForRole(role);
+    expect(schema.safeParse(correct).success).toBe(true);
+    expect(schema.safeParse(wrong).success).toBe(false);
+    expect(schema.safeParse("50493").success).toBe(false);
+    const t = setup(role);
+    expect(await t.login(wrong)).toBeNull();
+    expect(await t.login("50493")).toBeNull();
+    expect(t.account.failedPinAttempts).toBe(2);
+    expect(t.verifyPin).not.toHaveBeenCalled();
+  });
+
   test("exige seis dígitos a Luis y cuatro al equipo", () => {
     expect(isValidPin("504932", "OWNER")).toBe(true);
     expect(isValidPin("5049", "OWNER")).toBe(false);

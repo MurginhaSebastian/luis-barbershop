@@ -1,6 +1,6 @@
-import { and, asc, desc, eq, gt, inArray, isNull, lt, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
 import type { IAppointmentRepository } from "@/application/ports/repositories/appointment-repository";
-import { Appointment, AppointmentStatus } from "@/core/entities/appointment";
+import { Appointment, AppointmentStatus, inChairSlot } from "@/core/entities/appointment";
 import { BORN_CONFIRMED_UNDER_MINUTES } from "@/core/scheduling/booking-policy";
 import { confirmationDeadline } from "@/core/entities/confirmation";
 import { TimeSlot } from "@/core/entities/time-slot";
@@ -11,7 +11,7 @@ import { appointmentProducts, appointments, appointmentServices, bookingConfirma
 const EXCLUSION_VIOLATION = "23P01";
 
 /** Drizzle envuelve el error de pg en `cause`: se recorre la cadena buscando el código. */
-function isOverlapViolation(error: unknown): boolean {
+export function isOverlapViolation(error: unknown): boolean {
   for (let e: unknown = error; e instanceof Error; e = e.cause) {
     if ((e as { code?: string }).code === EXCLUSION_VIOLATION) return true;
   }
@@ -22,12 +22,18 @@ function isOverlapViolation(error: unknown): boolean {
  * La restricción anti-solape se comprueba tras escribir: dos escrituras simultáneas del mismo barbero se
  * esperarían entre sí (deadlock). En fila por barbero, la segunda ve la primera ya guardada.
  */
-function lockBarber(tx: Pick<Db, "execute">, barberId: string) {
+export function lockBarber(tx: Pick<Db, "execute">, barberId: string) {
   return tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${barberId}, 0))`);
 }
 
 /** Momento en que entra en CONFIRMED, con el reloj de la base (como created_at). */
 const confirmedNow = (status: AppointmentStatus) => (status === AppointmentStatus.CONFIRMED ? { confirmedAt: sql`now()` } : {});
+
+async function liveConflict(tx: Pick<Db, "select">, barberId: string, slot: TimeSlot): Promise<boolean> {
+  const [live] = await tx.select().from(appointments)
+    .where(and(eq(appointments.barberId, barberId), eq(appointments.status, "IN_PROGRESS")));
+  return !!live?.startedAt && inChairSlot(TimeSlot.create(live.startsAt, live.endsAt), live.startedAt, new Date()).overlaps(slot);
+}
 
 export class DrizzleAppointmentRepository implements IAppointmentRepository {
   constructor(private readonly db: Db) {}
@@ -59,7 +65,9 @@ export class DrizzleAppointmentRepository implements IAppointmentRepository {
       .select()
       .from(appointments)
       .where(
-        and(eq(appointments.barberId, barberId), lt(appointments.startsAt, range.end), gt(appointments.endsAt, range.start)),
+        and(eq(appointments.barberId, barberId),
+          or(and(lt(appointments.startsAt, range.end), gt(appointments.endsAt, range.start)),
+            and(eq(appointments.status, "IN_PROGRESS"), lt(appointments.startedAt, range.end)))),
       );
     return this.withLines(rows);
   }
@@ -111,6 +119,8 @@ export class DrizzleAppointmentRepository implements IAppointmentRepository {
         customerName: r.customerName,
         slot: TimeSlot.create(r.startsAt, r.endsAt),
         status: r.status,
+        source: r.source,
+        startedAt: r.startedAt,
         services: serviceRows
           .filter((s) => s.appointmentId === r.id)
           .map(({ serviceId, name, durationMinutes, priceCents }) => ({ serviceId, name, durationMinutes, priceCents })),
@@ -126,6 +136,9 @@ export class DrizzleAppointmentRepository implements IAppointmentRepository {
       return await this.db.transaction(async (tx) => {
         // De AT_RISK a CONFIRMED vuelve a ocupar agenda: otro cliente pudo tomar el hueco mientras tanto.
         await lockBarber(tx, next.barberId);
+        if (next.status === AppointmentStatus.CONFIRMED && await liveConflict(tx, next.barberId, next.slot)) {
+          throw new SlotUnavailableError();
+        }
         const changed = await tx
           .update(appointments)
           .set({ status: next.status, ...confirmedNow(next.status) })
@@ -143,6 +156,7 @@ export class DrizzleAppointmentRepository implements IAppointmentRepository {
     try {
       return await this.db.transaction(async (tx) => {
         for (const id of [...new Set([original.barberId, barberId])].sort()) await lockBarber(tx, id);
+        if (await liveConflict(tx, barberId, target)) return false;
         const overlaps = await tx.select({ id: appointments.id }).from(appointments).where(and(
           eq(appointments.barberId, barberId), inArray(appointments.status, ["AT_RISK", "PENDING", "CONFIRMED"]),
           lt(appointments.startsAt, target.end), gt(appointments.endsAt, target.start),
@@ -188,10 +202,14 @@ export class DrizzleAppointmentRepository implements IAppointmentRepository {
       startsAt: appointment.slot.start,
       endsAt: appointment.slot.end,
       status: appointment.status,
+      source: appointment.source,
     };
     try {
       await this.db.transaction(async (tx) => {
         await lockBarber(tx, appointment.barberId);
+        if (appointment.blocksSchedule() && await liveConflict(tx, appointment.barberId, appointment.slot)) {
+          throw new SlotUnavailableError();
+        }
         for (const { id } of displacing) {
           const expired = await tx
             .update(appointments)

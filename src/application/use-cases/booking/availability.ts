@@ -46,7 +46,7 @@ export async function findFreeSlots(
     deps.schedule.findBlocks(barberId, range),
     deps.appointments.findByBarberInRange(barberId, range),
   ]);
-  const busy = [...blocks, ...appointments.filter((a) => a.blocksSchedule()).map((a) => a.slot)];
+  const busy = [...blocks, ...appointments.flatMap((a) => a.occupiedSlot(now) ?? [])];
   return availableSlots({ date, hours, busy, durationMinutes, now, immediate: options?.immediate });
 }
 

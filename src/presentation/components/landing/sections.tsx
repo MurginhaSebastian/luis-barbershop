@@ -69,12 +69,6 @@ export function WhyUs() {
   );
 }
 
-const steps = [
-  { title: "Elige servicio y barbero", body: "Puedes combinar varios servicios, por ejemplo corte y barba." },
-  { title: "Elige la hora", body: "Solo ves las horas libres, hasta dos semanas por delante." },
-  { title: "Te confirmamos por WhatsApp", body: "Pagas en el local, junto con los productos que hayas pedido." },
-];
-
 const whatsappSteps = [
   { title: "Escríbenos por WhatsApp", body: "Dile al asistente qué servicio quieres." },
   { title: "Elige entre horas libres", body: "El asistente te ofrece las horas disponibles y te reserva." },
@@ -82,8 +76,7 @@ const whatsappSteps = [
 ];
 
 /** Tres pasos y, si hay dirección, la tarjeta de ubicación (`#ubicacion`) en la misma franja crema. */
-export function HowToBook({ assistant, address, mapsUrl }: { assistant?: string | null; address?: string; mapsUrl?: string }) {
-  const list = assistant ? whatsappSteps : steps;
+export function HowToBook({ address, mapsUrl }: { address?: string; mapsUrl?: string }) {
   return (
     <section id="como-reservar" aria-labelledby="como-t" className="scroll-mt-6 bg-light-canvas text-on-light-canvas">
       <div className={pad}>
@@ -92,7 +85,7 @@ export function HowToBook({ assistant, address, mapsUrl }: { assistant?: string 
         </Reveal>
         <div className={`mt-8 grid gap-gutter-lg ${address ? "lg:grid-cols-[3fr_2fr]" : ""}`}>
           <RevealGroup as="ol" className="grid gap-10 md:grid-cols-3 md:gap-8">
-            {list.map((step, i) => (
+            {whatsappSteps.map((step, i) => (
               <RevealItem as="li" key={step.title} className="border-t border-light-outline pt-6">
                 <span aria-hidden className="font-heading text-4xl font-bold text-gold-on-light">
                   {i + 1}

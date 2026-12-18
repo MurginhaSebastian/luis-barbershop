@@ -4,7 +4,7 @@ import { PANEL_PASSWORD, resetBookings, seedAgendaDay as seedDay, withE2eDatabas
 
 const todayTitle = () =>
   new Date().toLocaleDateString("es-PE", { timeZone: "America/Lima", day: "numeric", month: "long", year: "numeric" });
-import { bookUntilData, fillData, openFirstPending, pendingCards, pendingList } from "./helpers";
+import { openFirstPending, pendingCards, pendingList, seedBotBooking } from "./helpers";
 
 test.beforeEach(async ({ context }) => {
   await resetBookings();
@@ -16,14 +16,9 @@ async function login(page: Page) {
   await page.getByText("Acceso de Luis con contraseña maestra", { exact: true }).click();
   await page.getByLabel("Clave").fill(PANEL_PASSWORD);
   await page.getByRole("button", { name: "Entrar" }).click();
+  await expect(page).toHaveURL(/\/panel$/);
+  await page.goto("/panel?vista=dia");
   await expect(page.getByRole("heading", { name: "Agenda", level: 1 })).toBeVisible();
-}
-
-async function bookAppointment(page: Page) {
-  await bookUntilData(page);
-  await fillData(page);
-  await page.getByRole("button", { name: "Reservar cita" }).click();
-  await expect(page.getByRole("heading", { name: "Reserva registrada" })).toBeVisible();
 }
 
 const statuses = () =>
@@ -99,7 +94,7 @@ test.describe("acceso", () => {
   });
 
   test("si la sesión caduca, las acciones no hacen nada", async ({ page, context }) => {
-    await bookAppointment(page);
+    await seedBotBooking();
     await login(page);
     const card = await openFirstPending(page);
     await context.clearCookies();
@@ -116,7 +111,7 @@ test.describe("acceso", () => {
 
 test.describe("agenda", () => {
   test("una reserva nueva aparece por confirmar con sus datos", async ({ page }) => {
-    await bookAppointment(page);
+    await seedBotBooking();
     await login(page);
     await expect(pendingCards(page)).toHaveCount(1);
     const card = await openFirstPending(page);
@@ -127,7 +122,7 @@ test.describe("agenda", () => {
   });
 
   test("confirmar cambia el estado sin abrir WhatsApp; enviar WhatsApp lleva al chat", async ({ page, context }) => {
-    await bookAppointment(page);
+    await seedBotBooking();
     await login(page);
     const card = await openFirstPending(page);
     const link = card.getByRole("link", { name: "Enviar WhatsApp" });
@@ -142,7 +137,7 @@ test.describe("agenda", () => {
   });
 
   test("cancelar pide confirmación, avisa y libera la hora", async ({ page, context }) => {
-    await bookAppointment(page);
+    const original = await seedBotBooking();
     await login(page);
 
     const card = await openFirstPending(page);
@@ -157,12 +152,12 @@ test.describe("agenda", () => {
     expect(await statuses()).toEqual(["CANCELLED"]);
 
     // Esa misma hora vuelve a estar libre para otro cliente.
-    await bookAppointment(page);
+    await seedBotBooking({ start: original.appointment.slot.start, date: original.date });
     expect((await statuses()).sort()).toEqual(["CANCELLED", "PENDING"]);
   });
 
   test("una cita del día se marca como atendida y deja de tener acciones", async ({ page }) => {
-    await bookAppointment(page);
+    await seedBotBooking();
     await login(page);
     const pending = await openFirstPending(page);
     await pending.getByRole("button", { name: "Confirmar cita" }).click();
@@ -191,21 +186,19 @@ test.describe("agenda", () => {
     await expect(page.getByRole("heading", { name: todayTitle() })).toBeVisible();
     await page.getByRole("link", { name: "Día siguiente" }).click();
     await expect(page.getByRole("heading", { name: todayTitle() })).toHaveCount(0);
-    await page.getByRole("link", { name: "Hoy" }).click();
+    await page.getByRole("link", { name: "Hoy", exact: true }).click();
     await expect(page.getByRole("heading", { name: todayTitle() })).toBeVisible();
 
     await page.goto("/panel?dia=basura");
     await expect(page.getByRole("heading", { name: todayTitle() })).toBeVisible();
   });
 
-  test("las reservas nuevas aparecen solas, sin recargar", async ({ page, browser }) => {
+  test("las reservas nuevas aparecen solas, sin recargar", async ({ page }) => {
     await page.clock.install();
     await login(page);
     await expect(pendingCards(page)).toHaveCount(0);
 
-    const client = await browser.newPage({ baseURL: "http://localhost:3100" });
-    await bookAppointment(client);
-    await client.close();
+    await seedBotBooking();
 
     await page.clock.fastForward(61_000);
     await expect(pendingCards(page)).toHaveCount(1);
@@ -220,7 +213,7 @@ test.describe("agenda", () => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), where).toBeLessThanOrEqual(0);
     };
     await check("entrada");
-    await bookAppointment(page);
+    await seedBotBooking();
     await login(page);
     await check("agenda");
   });
@@ -452,7 +445,7 @@ test.describe("avisos push", () => {
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   });
 
-  test("la reserva se registra aunque el aviso no pueda entregarse", async ({ page }) => {
+  test("la reserva se registra aunque el aviso no pueda entregarse", async () => {
     await withE2eDatabase((db) =>
       db.query("INSERT INTO push_subscriptions (endpoint, p256dh, auth) VALUES ($1, $2, $3)", [
         "https://push.e2e.invalid/roto",
@@ -460,11 +453,12 @@ test.describe("avisos push", () => {
         "a".repeat(22),
       ]),
     );
-    await bookAppointment(page);
+    const { push } = await seedBotBooking();
+    expect(push.failed).toBe(1);
     expect(await statuses()).toEqual(["PENDING"]);
   });
 
-  test("al llegar un aviso, la agenda abierta muestra la reserva sin esperar", async ({ page, context, browser }, testInfo) => {
+  test("al llegar un aviso, la agenda abierta muestra la reserva sin esperar", async ({ page, context }) => {
     await context.grantPermissions(["notifications"]);
     const cdp = await context.newCDPSession(page);
     const registrationId = new Promise<string>((resolve) =>
@@ -478,10 +472,8 @@ test.describe("avisos push", () => {
     await expect(page.getByRole("region", { name: "Avisos en este dispositivo" })).toContainText("Activar avisos");
     await page.evaluate(() => navigator.serviceWorker.ready);
 
-    // Un cliente reserva desde otro navegador.
-    const customer = await browser.newContext({ baseURL: testInfo.project.use.baseURL });
-    await bookAppointment(await customer.newPage());
-    await customer.close();
+    // Entra otra reserva por el caso de uso que ejecuta el asistente de WhatsApp.
+    await seedBotBooking();
     await expect(page.getByText("Cliente Prueba")).toHaveCount(0);
 
     const origin = new URL(page.url()).origin;
@@ -618,11 +610,14 @@ test.describe("chats", () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await login(page);
     await page.goto("/panel/chats");
-    const inList = () => page.evaluate(() => !!document.activeElement?.closest('nav[aria-label="Conversaciones"]'));
-    for (let i = 0; i < 30 && !(await inList()); i++) await page.keyboard.press("Tab");
-    expect(await inList()).toBe(true);
-    const outline = await page.evaluate(() => {
-      const s = getComputedStyle(document.activeElement!);
+    const search = page.getByRole("searchbox", { name: "Buscar cliente o número" });
+    await expect(search).toBeVisible();
+    // Comienza en el último filtro, una posición estable del orden de tabulación.
+    await page.getByRole("button", { name: "Por responder" }).focus();
+    await page.keyboard.press("Tab");
+    await expect(search).toBeFocused();
+    const outline = await search.evaluate((element) => {
+      const s = getComputedStyle(element);
       return { style: s.outlineStyle, width: parseFloat(s.outlineWidth) };
     });
     expect(outline.style).not.toBe("none");
@@ -631,7 +626,7 @@ test.describe("chats", () => {
 });
 
 test.describe("reserva manual en el panel (/panel/reservar)", () => {
-  test("exige sesión, se abre desde + Nueva cita, crea la cita confirmada y es accesible sin desborde", async ({ page }) => {
+  test("exige sesión, se abre desde + Agendar cita manual, crea la cita confirmada y es accesible sin desborde", async ({ page }) => {
     await page.goto("/panel/reservar");
     await expect(page).toHaveURL(/\/panel\/entrar$/);
 
@@ -641,7 +636,8 @@ test.describe("reserva manual en el panel (/panel/reservar)", () => {
     await expect(page).toHaveURL(/\/panel\/reservar$/);
     await expect(bookingLink).toHaveAttribute("aria-current", "page");
     await page.getByRole("link", { name: "Agenda", exact: true }).click();
-    await page.getByRole("link", { name: "Nueva cita" }).click();
+    await expect(page.getByRole("heading", { name: "Estaciones de hoy" })).toBeVisible();
+    await page.getByRole("link", { name: "Agendar cita manual" }).click();
     await expect(page).toHaveURL(/\/panel\/reservar/);
     await expect(page.getByRole("heading", { name: "Reservar", level: 1 })).toBeVisible();
 
@@ -658,7 +654,7 @@ test.describe("reserva manual en el panel (/panel/reservar)", () => {
     await expect(futureDay).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByText("Verificando agenda…")).toBeHidden();
     await page.getByRole("button", { name: "11:00", exact: true }).click();
-    await page.getByLabel("Nombre del cliente").fill("Cliente Manual");
+    await page.getByRole("textbox", { name: "Nombre del cliente", exact: true }).fill("Cliente Manual");
     await page.getByLabel("Celular (opcional)").fill("912 345 678");
     await page.getByRole("button", { name: "Guardar cita confirmada" }).click();
     await expect(page.getByText("Cita confirmada")).toBeVisible();

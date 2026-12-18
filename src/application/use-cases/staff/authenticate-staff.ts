@@ -1,4 +1,5 @@
 import { CLEARED_PIN_LOCK, isPinLocked, isValidPin, nextPinFailure, type PinLock, type StaffArea, type StaffSession } from "@/core/entities/staff-access";
+import { pinSchemaForRole } from "./pin-schema";
 
 export interface StaffAccount extends StaffSession {
   name: string;
@@ -28,7 +29,7 @@ export class AuthenticateStaffUseCase {
     return this.deps.staff.withPinAccount<Result>(slug, async (account) => {
       const now = this.deps.now();
       if (!account?.isActive || !account.pinHash || isPinLocked(account, now)) return { value: null };
-      if (!isValidPin(pin, account.role) || !await this.deps.verifyPin(pin, account.pinHash)) {
+      if (!pinSchemaForRole(account.role).safeParse(pin).success || !isValidPin(pin, account.role) || !await this.deps.verifyPin(pin, account.pinHash)) {
         return { value: null, lock: nextPinFailure(account.role, account.failedPinAttempts, now) };
       }
       const { staffId, role, tokenVersion } = account;

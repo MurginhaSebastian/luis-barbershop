@@ -9,14 +9,13 @@ la web desde un panel propio. Precios en soles, horario de Lima.
 
 **Para el cliente**
 - Portada con video, servicios de Barbería y Spa, tarjetas con fotos de productos, horario, mapa y estado de apertura.
-- Con la IA activa, los botones de reservar abren el WhatsApp del asistente. También se puede reservar en
-  `/reservar`. Si el cliente escribe sin elegir un servicio, el asistente le envía el enlace a la sección de servicios.
+- Las reservas de autoservicio se hacen con el bot oficial de WhatsApp, sin crear cuenta. `/reservar` dirige al bot.
+  Si el cliente escribe sin elegir un servicio, el asistente le envía el enlace a la sección de servicios.
   Cuando el cliente pide un corte que no encuentra en la web, lo invita primero a pasar por el local con una foto.
   Si el cliente pide una cita, la agenda registra «Corte a consultar» y bloquea 70 minutos. WhatsApp confirma el
   día y la hora de forma breve. El precio se acuerda en el local.
-- Reserva en 4 pasos, sin cuenta: servicios (uno o varios), barbero o "sin preferencia", día y hora libres,
-  nombre y celular. Puede sumar productos para recogerlos en el local. La cita dura la suma de sus servicios y
-  la siguiente puede empezar justo cuando termina, sin huecos muertos.
+- En la conversación se eligen servicios, profesional y hora. El asistente usa el número que identifica Meta y
+  registra el nombre de la persona que se atenderá. La cita dura la suma de sus servicios.
 - Con menos de 2 h de antelación la cita nace confirmada. Si reserva antes, la confirma por WhatsApp con un
   toque (mensaje con su código); 35 min antes se le pide confirmar con botones "Sí, voy" / "No podré ir".
 - Si a los 15 min de la cita aún no confirmó, queda **en riesgo**: sigue siendo suya, pero otro cliente puede
@@ -26,11 +25,14 @@ la web desde un panel propio. Precios en soles, horario de Lima.
 - Botón de WhatsApp y enlaces a redes, si la barbería los configura.
 
 **Para el equipo** (`/panel/entrar`, con PIN personal)
-- Luis accede a la agenda completa y a «Equipo y Accesos», donde puede crear perfiles y administrar sus PINs.
-- Cada profesional entra a «Mi silla» y ve las citas del día asignadas a su propio perfil.
+- Luis ve las cuatro estaciones, la lista cronológica de hoy y las alertas de duración. «Equipo y Accesos» permite
+  crear perfiles y administrar sus PINs.
+- Cada profesional opera su silla desde «Mi silla». Puede sentar un turno próximo, registrar una atención al paso
+  y marcarla como terminada. La silla bloquea disponibilidad durante la atención y se libera al terminar.
+- El equipo puede compartir la portada personalizada o descargar un QR PNG que abre el bot con el mensaje
+  prellenado para su estación.
 - Agenda en vistas Día, Semana y Mes, con filtro por profesional, huecos libres, estados y ficha de cita.
-- Reserva manual desde `/panel/reservar` o «+ Nueva cita»: elige servicio, profesional, día y hora libre, y
-  guarda la cita confirmada con el nombre y celular del cliente.
+- Luis puede agendar desde `/panel/reservar`. La reserva manual se guarda confirmada.
 - Citas por confirmar de cualquier día, con hasta cuándo puede confirmar cada cliente; también puede
   confirmar o cancelar a mano (abre WhatsApp con el mensaje escrito).
 - Aviso push en el celular o la PC cuando alguien reserva, confirma o cancela por WhatsApp, y cuando una cita
@@ -40,6 +42,9 @@ la web desde un panel propio. Precios en soles, horario de Lima.
 - La web: contacto, Libro de Reclamaciones, secciones visibles y fotos de portada, servicios y productos.
   Las fotos se comprimen y se les quita la información de ubicación.
 - Chats de WhatsApp con atajos y pausa del asistente mientras Luis atiende.
+
+La subfase 2.2 agrega la migración `0021_station_appointments.sql`. Al publicar esta versión, aplícala con
+`npm run db:migrate`. La función usa la configuración existente del sitio y del número oficial de WhatsApp.
 
 ## Tecnología
 

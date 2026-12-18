@@ -148,6 +148,20 @@
       "when": 1797366498232,
       "tag": "0020_panel_pin_rate_limit",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797489369153,
+      "tag": "0021_station_appointments",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1797552923638,
+      "tag": "0022_reconcile_staff_profiles",
+      "breakpoints": true
     }
   ]
 }

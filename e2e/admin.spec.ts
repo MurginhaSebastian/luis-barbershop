@@ -1,17 +1,23 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
-import { PANEL_PASSWORD, resetCatalog } from "./database";
-import { bookUntilData, chooseBarber, chooseServices, fillData, openFirstPending, pendingCards } from "./helpers";
+import { formatDayParts } from "../src/presentation/lib/format";
+import { resetCatalog } from "./database";
+import { bookUntilData, chooseBarber, chooseServices, fillData, loginOwner, openFirstPending, pendingCards, seedBotBooking } from "./helpers";
 
 test.beforeEach(() => resetCatalog());
 test.afterAll(() => resetCatalog());
 
-async function login(page: Page) {
-  await page.goto("/panel/entrar");
-  await page.getByText("Acceso de Luis con contraseña maestra", { exact: true }).click();
-  await page.getByLabel("Clave").fill(PANEL_PASSWORD);
-  await page.getByRole("button", { name: "Entrar" }).click();
-  await expect(page.getByRole("heading", { name: "Agenda", level: 1 })).toBeVisible();
+const login = loginOwner;
+
+const availableHours = (page: Page) => page.getByRole("button", { name: /^\d{2}:\d{2}$/ });
+const professionals = (page: Page) => page.getByRole("group", { name: "Elegir profesional" });
+
+async function selectManualDay(page: Page, date: string) {
+  const { weekday, day, month } = formatDayParts(date);
+  const target = page.getByRole("list", { name: "Elegir día" }).getByRole("button", { name: new RegExp(`^${weekday} ${day} ${month}$`, "i") });
+  await target.click();
+  await expect(target).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText("Verificando agenda…")).toBeHidden();
 }
 
 const card = (page: Page, name: string) => page.getByRole("form", { name });
@@ -65,15 +71,12 @@ test.describe("servicios", () => {
 
     await page.goto("/");
     await expect(page.getByRole("link", { name: /Tinte de barba/ })).toContainText("S/ 25.50");
-    await page.goto("/reservar");
-    await expect(page.getByLabel(/Tinte de barba/)).toBeVisible();
+    await chooseServices(page, [/Tinte de barba/]);
+    await expect(page.getByRole("button", { name: /Tinte de barba/ })).toBeVisible();
   });
 
   test("cambiar un precio se ve en la web, y la cita ya reservada conserva el suyo", async ({ page }) => {
-    await bookUntilData(page);
-    await fillData(page);
-    await page.getByRole("button", { name: "Reservar cita" }).click();
-    await expect(page.getByRole("heading", { name: "Reserva registrada" })).toBeVisible();
+    await seedBotBooking();
 
     await login(page);
     await page.goto("/panel/servicios");
@@ -84,7 +87,7 @@ test.describe("servicios", () => {
 
     await page.goto("/");
     await expect(page.getByRole("link", { name: /Corte clásico/ })).toContainText("S/ 99.00");
-    await page.goto("/panel");
+    await page.goto("/panel?vista=dia");
     await expect(await openFirstPending(page)).toContainText("S/ 30.00");
   });
 
@@ -212,7 +215,7 @@ test.describe("servicios", () => {
   });
 });
 
-test("un producto oculto deja de ofrecerse al reservar", async ({ page }) => {
+test("un producto oculto deja de ofrecerse en el catálogo público", async ({ page }) => {
   await login(page);
   await page.goto("/panel/productos");
   await tile(page, "Cera mate").getByRole("switch", { name: /Visible: Cera mate/ }).uncheck();
@@ -221,9 +224,9 @@ test("un producto oculto deja de ofrecerse al reservar", async ({ page }) => {
   const form = await editService(page, "Cera mate");
   await expect(form.getByLabel("Visible en la web")).not.toBeChecked();
 
-  await bookUntilData(page);
-  await expect(page.getByRole("button", { name: "Añadir Cera mate" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Añadir Aceite para barba" })).toBeVisible();
+  await page.goto("/");
+  await expect(page.getByText("Cera mate", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Aceite para barba", { exact: true })).toBeVisible();
 });
 
 test("/panel/productos a 320 px no desborda y es accesible", async ({ page }) => {
@@ -304,8 +307,8 @@ test.describe("barberos", () => {
   test("ocultar a un barbero con citas avisa, y deja de ofrecerse", async ({ page }) => {
     await bookUntilData(page, "Barbero invitado");
     await fillData(page);
-    await page.getByRole("button", { name: "Reservar cita" }).click();
-    await expect(page.getByRole("heading", { name: "Reserva registrada" })).toBeVisible();
+    await page.getByRole("button", { name: "Guardar cita confirmada" }).click();
+    await expect(page.getByText("Cita confirmada", { exact: true })).toBeVisible();
 
     await login(page);
     await page.goto("/panel/barberos");
@@ -319,7 +322,7 @@ test.describe("barberos", () => {
     await expect(tile(page, "Barbero invitado").getByRole("switch")).not.toBeChecked();
 
     await chooseServices(page, [/Corte clásico/]);
-    await expect(page.getByRole("main").getByRole("link", { name: "Barbero invitado", exact: true })).toHaveCount(0);
+    await expect(professionals(page).getByRole("button", { name: "Barbero invitado", exact: true })).toHaveCount(0);
   });
 });
 
@@ -339,7 +342,7 @@ test.describe("horario", () => {
 
     await chooseServices(page, [/Corte clásico/]);
     await chooseBarber(page, "Luis");
-    const strip = page.getByRole("list", { name: "Elige el día" });
+    const strip = page.getByRole("list", { name: "Elegir día" });
     await expect(strip.getByText("cerrado")).toHaveCount(await strip.getByText(/^lun$|^dom$/i).count());
 
     await page.goto("/");
@@ -359,10 +362,8 @@ test.describe("horario", () => {
 
     await chooseServices(page, [/Corte clásico/]);
     await chooseBarber(page, "Luis");
-    const url = new URL(page.url());
-    url.searchParams.set("dia", nextMonday());
-    await page.goto(url.toString());
-    const hours = page.getByRole("main").getByRole("region").getByRole("link");
+    await selectManualDay(page, nextMonday());
+    const hours = availableHours(page);
     await expect(hours).toHaveText(["11:00", "11:30"]);
   });
 
@@ -402,10 +403,8 @@ test.describe("horario", () => {
 
     await chooseServices(page, [/Corte clásico/]);
     await chooseBarber(page, "Luis");
-    const url = new URL(page.url());
-    url.searchParams.set("dia", nextMonday());
-    await page.goto(url.toString());
-    const hours = page.getByRole("main").getByRole("region").getByRole("link");
+    await selectManualDay(page, nextMonday());
+    const hours = availableHours(page);
     await expect(hours.first()).toHaveText("10:00");
     await expect(hours.filter({ hasText: "14:00" })).toHaveCount(0);
     await expect(hours.filter({ hasText: "16:00" })).toHaveCount(1);
@@ -429,11 +428,9 @@ test.describe("bloqueos", () => {
   const hoursOn = async (page: Page, date: string, barber: string) => {
     await chooseServices(page, [/Corte clásico/]);
     await chooseBarber(page, barber);
-    const url = new URL(page.url());
-    url.searchParams.set("dia", date);
-    await page.goto(url.toString());
-    await expect(page.getByRole("heading", { name: /Qué día/ })).toBeVisible();
-    return page.getByRole("main").getByRole("region").getByRole("link");
+    await selectManualDay(page, date);
+    await expect(page.getByRole("heading", { name: "Día y hora disponible" })).toBeVisible();
+    return availableHours(page);
   };
 
   test("bloquear un día quita sus horas y al quitarlo vuelven", async ({ page }) => {
@@ -466,10 +463,10 @@ test.describe("bloqueos", () => {
     await blockDay(page, date, "Luis");
     await expect(await hoursOn(page, date, "Luis")).toHaveCount(0);
     await expect(page.getByText("No quedan horas libres ese día con Luis")).toBeVisible();
-    await expect(page.getByText("Ese día pueden atenderte:")).toBeVisible();
-    await expect(page.getByRole("link", { name: /Ver el siguiente día/ })).toBeVisible();
-    await page.getByRole("link", { name: /Barbero invitado · \d+ horas? libres?/ }).click();
-    await expect(page.getByRole("main").getByRole("region").getByRole("link").first()).toBeVisible();
+    await expect(page.getByText("Disponibles ese mismo día:")).toBeVisible();
+    await expect(page.getByRole("button", { name: /Ir al siguiente día/ })).toBeVisible();
+    await page.getByRole("button", { name: /Barbero invitado \(\d+ horas?\)/ }).click();
+    await expect(availableHours(page).first()).toBeVisible();
   });
 
   test("solo unas horas: el resto del día sigue libre", async ({ page }) => {
@@ -491,16 +488,12 @@ test.describe("bloqueos", () => {
   });
 
   test("un bloqueo sobre citas ya reservadas avisa y no las cancela", async ({ page }) => {
-    await bookUntilData(page);
-    const date = new URL(page.url()).searchParams.get("dia") as string;
-    await fillData(page);
-    await page.getByRole("button", { name: "Reservar cita" }).click();
-    await expect(page.getByRole("heading", { name: "Reserva registrada" })).toBeVisible();
+    const { date } = await seedBotBooking();
 
     await login(page);
     const form = await blockDay(page, date);
     await expect(form.getByText(/1 cita ya reservada/)).toBeVisible();
-    await page.goto("/panel");
+    await page.goto("/panel?vista=dia");
     await expect(pendingCards(page)).toHaveCount(1);
     await expect(await openFirstPending(page)).toContainText("Por confirmar");
   });

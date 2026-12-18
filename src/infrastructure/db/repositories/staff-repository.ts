@@ -10,6 +10,7 @@ const accountFields = {
   staffId: barbers.id, name: barbers.name, slug: barbers.slug, area: barbers.area,
   role: barbers.role, isActive: barbers.active, tokenVersion: barbers.tokenVersion,
 };
+const stationFields = { staffId: barbers.id, slug: barbers.slug, name: barbers.name, area: barbers.area };
 
 export class DrizzleStaffRepository implements StaffPinRepository, StaffManagementRepository {
   constructor(private readonly db: Db) {}
@@ -27,6 +28,15 @@ export class DrizzleStaffRepository implements StaffPinRepository, StaffManageme
   listForLogin() {
     return this.db.select({ slug: barbers.slug, name: barbers.name, role: barbers.role, area: barbers.area })
       .from(barbers).where(and(eq(barbers.active, true), isNotNull(barbers.slug))).orderBy(asc(barbers.role), asc(barbers.name));
+  }
+
+  listActiveStations() {
+    return this.db.select(stationFields).from(barbers).where(eq(barbers.active, true)).orderBy(asc(barbers.name));
+  }
+
+  async findActiveStation(slug: string) {
+    const [row] = await this.db.select(stationFields).from(barbers).where(and(eq(barbers.active, true), eq(barbers.slug, slug)));
+    return row ?? null;
   }
 
   listTeam() {

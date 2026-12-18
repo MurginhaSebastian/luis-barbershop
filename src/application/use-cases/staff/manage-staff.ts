@@ -1,4 +1,5 @@
 import { isValidPin, type StaffArea, type StaffRole, type StaffSession } from "@/core/entities/staff-access";
+import { pinSchemaForRole } from "./pin-schema";
 
 export interface StaffChanges {
   id?: string;
@@ -28,7 +29,7 @@ export class ManageStaffUseCase {
     confirmOwner: () => Promise<boolean>): Promise<{ pin: string } | { error: string }> {
     if (owner.role !== "OWNER" || !await confirmOwner()) return { error: "La credencial de Luis no es válida." };
     const pin = requested ?? this.deps.generatePin(target.role);
-    if (!isValidPin(pin, target.role)) return { error: "El PIN debe tener la longitud indicada y evitar números repetidos o consecutivos." };
+    if (!pinSchemaForRole(target.role).safeParse(pin).success || !isValidPin(pin, target.role)) return { error: "El PIN debe tener la longitud indicada y evitar números repetidos o consecutivos." };
     const hash = await this.deps.hashPin(pin);
     const changed = await this.deps.staff.resetPin(owner, target.staffId, target.role, hash, this.deps.now());
     return changed ? { pin } : { error: "No se pudo guardar el PIN. Vuelve a entrar al panel." };
