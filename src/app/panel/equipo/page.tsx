@@ -1,9 +1,12 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { isPinLocked } from "@/core/entities/staff-access";
+import { stationLabel } from "@/core/entities/station";
 import { getDb } from "@/infrastructure/db/client";
 import { DrizzleStaffRepository } from "@/infrastructure/db/repositories/staff-repository";
+import { getAssistantWhatsApp } from "@/infrastructure/container";
 import { TeamAccess } from "@/presentation/components/panel/team-access";
+import { stationLinks } from "@/presentation/lib/station-links";
 import { requireOwner } from "../session";
 
 export const metadata: Metadata = { title: "Equipo y Accesos" };
@@ -22,8 +25,13 @@ async function AccessProfiles() {
   const profiles = await new DrizzleStaffRepository(getDb()).listTeam();
   const date = new Intl.DateTimeFormat("es-PE", { timeZone: "America/Lima", dateStyle: "medium", timeStyle: "short" });
   const now = new Date();
+  const number = getAssistantWhatsApp();
   return <TeamAccess ownerId={owner.staffId} profiles={profiles.map((profile) => ({
     id: profile.staffId, name: profile.name, role: profile.role, area: profile.area, isActive: profile.isActive,
+    areas: profile.areas.map((area) => area === "spa" ? "SPA" : "BARBERIA"),
+    upcoming: profile.upcoming,
+    station: stationLabel(profile.slug, profile.area),
+    links: stationLinks(number, profile),
     pinStatus: isPinLocked(profile, now) ? "Bloqueado" : profile.hasPin ? "Activo" : "Sin PIN",
     pinChanged: profile.pinUpdatedAt ? date.format(profile.pinUpdatedAt) : null,
   }))} />;

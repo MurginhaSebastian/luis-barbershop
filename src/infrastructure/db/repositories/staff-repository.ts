@@ -4,7 +4,7 @@ import type { StaffChanges, StaffManagementRepository } from "@/application/use-
 import type { ServiceArea } from "@/core/entities/catalog";
 import { CLEARED_PIN_LOCK, type PinLock, type StaffRole, type StaffSession } from "@/core/entities/staff-access";
 import type { Db } from "../client";
-import { barbers } from "../schema";
+import { appointments, barbers } from "../schema";
 import { activeRealBarbers, realBarbers } from "./barber-visibility";
 
 const accountFields = {
@@ -41,7 +41,9 @@ export class DrizzleStaffRepository implements StaffPinRepository, StaffManageme
   }
 
   listTeam() {
-    return this.db.select({ ...accountFields, hasPin: sql<boolean>`${barbers.pinHash} IS NOT NULL`, pinUpdatedAt: barbers.pinUpdatedAt,
+    return this.db.select({ ...accountFields, areas: barbers.areas,
+      upcoming: sql<number>`(select count(*)::integer from ${appointments} where ${appointments.barberId} = ${barbers.id} and ${appointments.endsAt} > now() and ${appointments.status} in ('PENDING', 'CONFIRMED', 'IN_PROGRESS'))`,
+      hasPin: sql<boolean>`${barbers.pinHash} IS NOT NULL`, pinUpdatedAt: barbers.pinUpdatedAt,
       failedPinAttempts: barbers.failedPinAttempts, lockedUntil: barbers.lockedUntil, permanentlyLocked: barbers.permanentlyLocked })
       .from(barbers).where(realBarbers).orderBy(asc(barbers.role), asc(barbers.name));
   }
@@ -50,17 +52,18 @@ export class DrizzleStaffRepository implements StaffPinRepository, StaffManageme
     return this.db.transaction(async (tx) => {
       if (!await this.lockOwner(tx, owner)) return false;
       const area: ServiceArea = changes.area === "SPA" ? "spa" : "barberia";
+      const areas: ServiceArea[] | undefined = changes.areas?.map((item) => item === "SPA" ? "spa" : "barberia");
       const now = new Date();
       if (!changes.id) {
         const id = crypto.randomUUID();
-        await tx.insert(barbers).values({ id, slug: `staff-${id}`, name: changes.name, areas: [area], active: changes.isActive });
+        await tx.insert(barbers).values({ id, slug: `staff-${id}`, name: changes.name, areas: areas ?? [area], active: changes.isActive });
         return true;
       }
       const [profile] = await tx.select({ role: barbers.role, areas: barbers.areas, active: barbers.active }).from(barbers)
         .where(and(eq(barbers.id, changes.id), realBarbers)).for("update");
       if (!profile || (profile.role === "OWNER" && !changes.isActive)) return false;
       await tx.update(barbers).set({
-        name: changes.name, areas: profile.areas[0] === area ? profile.areas : [area], active: changes.isActive, updatedAt: now,
+        name: changes.name, areas: areas ?? (profile.areas[0] === area ? profile.areas : [area]), active: changes.isActive, updatedAt: now,
         ...(profile.active !== changes.isActive && { tokenVersion: sql`${barbers.tokenVersion} + 1` }),
       }).where(eq(barbers.id, changes.id));
       return true;

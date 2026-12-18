@@ -4,24 +4,28 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { pinLength, STAFF_AREA_LABEL, STAFF_AREAS, type StaffArea, type StaffRole } from "@/core/entities/staff-access";
 import { primaryButtonClass } from "@/presentation/components/booking/styles";
+import { StationShare } from "./station-share";
+import type { stationLinks } from "@/presentation/lib/station-links";
 
 type Profile = {
   id: string; name: string; role: StaffRole; area: StaffArea; isActive: boolean;
   pinStatus: "Activo" | "Sin PIN" | "Bloqueado"; pinChanged: string | null;
+  areas: StaffArea[]; upcoming: number;
+  station: string; links: ReturnType<typeof stationLinks>;
 };
 
 const input = "min-h-11 w-full rounded-xl border border-input bg-card px-3 text-foreground focus-visible:outline-2 focus-visible:outline-ring";
 const control = "cursor-pointer font-label text-gold-on-light underline-offset-4 hover:underline";
 const card = "space-y-3 rounded-xl border border-border bg-card p-4";
 
-async function submit(data: object): Promise<{ pin?: string }> {
+async function submit(data: object): Promise<void> {
   const response = await fetch("/api/panel/equipo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
-  const result = await response.json() as { pin?: string; error?: string };
+  const result = await response.json() as { error?: string };
   if (!response.ok) throw new Error(result.error ?? "No se pudo guardar el cambio.");
-  return result;
 }
 
 export function TeamAccess({ profiles, ownerId }: { profiles: Profile[]; ownerId: string }) {
+  const ownerHasPin = profiles.some((profile) => profile.id === ownerId && profile.pinStatus === "Activo");
   return (
     <div className="mt-6 space-y-4">
       <details className={card}>
@@ -34,19 +38,23 @@ export function TeamAccess({ profiles, ownerId }: { profiles: Profile[]; ownerId
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <h2 className="font-headline text-title-md">{profile.name}</h2>
-                <p className="text-sm text-muted-foreground">{STAFF_AREA_LABEL[profile.area]}{profile.role === "OWNER" ? " · Dueño" : ""}{profile.isActive ? "" : " · Inactivo"}</p>
+                <p className="text-sm text-muted-foreground">{profile.station} · {STAFF_AREA_LABEL[profile.area]}{profile.role === "OWNER" ? " · Dueño" : ""}{profile.isActive ? "" : " · Inactivo"}</p>
               </div>
-              <span className="rounded-full bg-secondary px-3 py-1 font-label text-sm">{profile.pinStatus}</span>
+              <span className="rounded-full bg-secondary px-3 py-1 font-label text-sm">PIN: {profile.pinStatus}</span>
             </div>
             <p className="text-sm text-muted-foreground">{profile.pinChanged ? `Último cambio de PIN · ${profile.pinChanged}` : "Aún no registra cambios de PIN"}</p>
+            {!profile.isActive && profile.upcoming > 0 && <p role="status" className="text-sm text-muted-foreground">
+              Tiene {profile.upcoming === 1 ? "1 cita por venir" : `${profile.upcoming} citas por venir`}: sigue en la agenda hasta que la gestiones.
+            </p>}
             <details className="border-t border-border pt-3">
               <summary className={control}>Editar perfil</summary>
               <ProfileForm profile={profile} />
             </details>
             <details>
               <summary className={control}>{profile.pinStatus === "Sin PIN" ? "Asignar PIN" : profile.pinStatus === "Bloqueado" ? "Desbloquear con nuevo PIN" : "Cambiar PIN"}</summary>
-              <PinForm profile={profile} ownPin={profile.id === ownerId} />
+              <PinForm profile={profile} ownPin={profile.id === ownerId} ownerHasPin={ownerHasPin} />
             </details>
+            <StationShare links={profile.links} name={profile.name} />
           </li>
         ))}
       </ul>
@@ -64,10 +72,13 @@ function ProfileForm({ profile }: { profile?: Profile }) {
     if (pending) return;
     const form = event.currentTarget;
     const fields = new FormData(form);
+    const areas = STAFF_AREAS.filter((area) => fields.getAll("areas").includes(area));
+    if (areas.length === 0) { setStatus("Elige al menos un área."); return; }
+    if (profile && areas.includes(profile.area)) areas.sort((a, b) => Number(b === profile.area) - Number(a === profile.area));
     setPending(true);
     setStatus("");
     try {
-      await submit({ type: "profile", id: profile?.id, name: fields.get("name"), area: fields.get("area"), isActive: profile?.role === "OWNER" || fields.has("active") });
+      await submit({ type: "profile", id: profile?.id, name: fields.get("name"), area: areas[0], areas, isActive: profile?.role === "OWNER" || fields.has("active") });
       if (!profile) form.reset();
       setStatus("Perfil guardado.");
       router.refresh();
@@ -79,10 +90,15 @@ function ProfileForm({ profile }: { profile?: Profile }) {
   }
 
   return (
-    <form onSubmit={(event) => void save(event)} className="mt-3 space-y-2">
+    <form aria-label={profile ? `Editar perfil de ${profile.name}` : "Nuevo perfil"} onSubmit={(event) => void save(event)} className="mt-3 space-y-2">
       <fieldset disabled={pending} className="grid gap-2 sm:grid-cols-2">
         <label>Nombre<input className={input} name="name" defaultValue={profile?.name} required maxLength={60} /></label>
-        <label>Área<select className={input} name="area" defaultValue={profile?.area ?? "BARBERIA"}>{STAFF_AREAS.map((area) => <option key={area} value={area}>{STAFF_AREA_LABEL[area]}</option>)}</select></label>
+        <fieldset className="space-y-1">
+          <legend>Áreas</legend>
+          {STAFF_AREAS.map((area) => <label key={area} className="flex min-h-11 items-center gap-2">
+            <input type="checkbox" name="areas" value={area} defaultChecked={(profile?.areas ?? ["BARBERIA"]).includes(area)} />{STAFF_AREA_LABEL[area]}
+          </label>)}
+        </fieldset>
         {profile?.role !== "OWNER" && <label className="flex min-h-11 items-center gap-2"><input type="checkbox" name="active" defaultChecked={profile?.isActive ?? true} />Perfil activo</label>}
       </fieldset>
       <button className={primaryButtonClass} disabled={pending} type="submit">{pending ? "Guardando…" : "Guardar perfil"}</button>
@@ -91,19 +107,18 @@ function ProfileForm({ profile }: { profile?: Profile }) {
   );
 }
 
-function PinForm({ profile, ownPin }: { profile: Profile; ownPin: boolean }) {
+function PinForm({ profile, ownPin, ownerHasPin }: { profile: Profile; ownPin: boolean; ownerHasPin: boolean }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
-  const [generated, setGenerated] = useState(true);
-  const [method, setMethod] = useState<"pin" | "password">("pin");
+  const [method, setMethod] = useState<"pin" | "password">(ownerHasPin ? "pin" : "password");
   const [error, setError] = useState("");
-  const [reveal, setReveal] = useState<string>();
+  const [saved, setSaved] = useState(false);
   const modal = useRef<HTMLDialogElement>(null);
   const length = pinLength(profile.role);
 
   useEffect(() => {
-    if (reveal && !modal.current?.open) modal.current?.showModal();
-  }, [reveal]);
+    if (saved && !modal.current?.open) modal.current?.showModal();
+  }, [saved]);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -113,10 +128,9 @@ function PinForm({ profile, ownPin }: { profile: Profile; ownPin: boolean }) {
     setPending(true);
     setError("");
     try {
-      const { pin } = await submit({ type: "pin", id: profile.id, pin: generated ? undefined : fields.get("newPin"), method, credential: fields.get("credential") });
-      if (!pin) throw new Error("No se pudo mostrar el PIN.");
+      await submit({ type: "pin", id: profile.id, pin: fields.get("newPin"), method, credential: fields.get("credential") });
       form.reset();
-      setReveal(pin);
+      setSaved(true);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "No se pudo guardar el PIN.");
     } finally {
@@ -124,8 +138,8 @@ function PinForm({ profile, ownPin }: { profile: Profile; ownPin: boolean }) {
     }
   }
 
-  function closeReveal() {
-    setReveal(undefined);
+  function closeConfirmation() {
+    setSaved(false);
     if (ownPin) router.replace("/panel/entrar");
     router.refresh();
   }
@@ -134,19 +148,19 @@ function PinForm({ profile, ownPin }: { profile: Profile; ownPin: boolean }) {
     <>
       <form onSubmit={(event) => void save(event)} className="mt-3 space-y-2">
         <fieldset disabled={pending} className="space-y-2">
-          <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={generated} onChange={(e) => setGenerated(e.target.checked)} />Generar PIN de {length} dígitos</label>
-          {!generated && <label className="block">Nuevo PIN de {length} dígitos<input className={input} name="newPin" type="password" inputMode="numeric" autoComplete="new-password" required pattern={`[0-9]{${length}}`} maxLength={length} /></label>}
+          <label className="block">Nuevo PIN de {length} dígitos<input className={input} name="newPin" type="password" inputMode="numeric" autoComplete="new-password" required pattern={`[0-9]{${length}}`} maxLength={length} /></label>
           <label className="block">Confirmar como Luis<select className={input} value={method} onChange={(e) => setMethod(e.target.value === "pin" ? "pin" : "password")}>
-            <option value="pin">PIN de Luis</option><option value="password">Contraseña maestra</option>
+            {ownerHasPin && <option value="pin">PIN de Luis</option>}<option value="password">Contraseña maestra</option>
           </select></label>
           <label className="block">{method === "pin" ? "PIN de Luis" : "Contraseña maestra"}<input className={input} name="credential" type="password" autoComplete="current-password" inputMode={method === "pin" ? "numeric" : undefined} required maxLength={method === "pin" ? 6 : 200} /></label>
         </fieldset>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <button type="submit" className={primaryButtonClass} disabled={pending}>{pending ? "Guardando…" : "Guardar PIN"}</button>
       </form>
-      <dialog ref={modal} onClose={closeReveal} aria-label="PIN guardado" className="m-auto w-11/12 max-w-sm rounded-xl border border-border bg-card p-6 text-foreground backdrop:bg-black/60">
-        {reveal && <div className="space-y-3"><h3 className="font-headline text-title-md">PIN de {profile.name}</h3><p className="font-mono text-3xl tracking-widest">{reveal}</p><p className="text-sm text-muted-foreground">Visible solo hasta cerrar este aviso.</p><button type="button" className={primaryButtonClass} onClick={() => modal.current?.close()}>Cerrar</button></div>}
+      {saved && <dialog ref={modal} onClose={closeConfirmation} aria-label="PIN guardado" className="m-auto w-11/12 max-w-sm rounded-xl border border-border bg-card p-6 text-foreground backdrop:bg-black/60">
+        <div className="space-y-3"><h3 className="font-headline text-title-md">PIN de {profile.name} guardado</h3><p className="text-sm text-muted-foreground">Las sesiones anteriores se han cerrado.</p><button type="button" className={primaryButtonClass} onClick={() => modal.current?.close()}>Cerrar</button></div>
       </dialog>
+      }
     </>
   );
 }
