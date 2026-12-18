@@ -14,7 +14,7 @@ const sourceLabels: Record<AppointmentSource, string> = {
 const actionClass = "inline-flex min-h-11 items-center justify-center rounded-lg bg-gold px-4 py-2 font-semibold text-black hover:brightness-110 disabled:opacity-50";
 
 export function StationCard({ day, asOf, staff }: { day: StationDay; asOf: number; staff?: boolean }) {
-  const { profile, live, next, freeUntil, services } = day;
+  const { profile, live, next, freeUntil, services, canOperate } = day;
   const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -84,26 +84,26 @@ export function StationCard({ day, asOf, staff }: { day: StationDay; asOf: numbe
               className="block h-2 w-full overflow-hidden rounded-full accent-gold" />
             <p className="text-xs text-dark-muted">{remaining ? `${remaining} min restantes aprox.` : "Tiempo estimado cumplido"}</p>
           </div>
-          <button type="button" className={actionClass} disabled={busy}
-            onClick={() => void operate({ action: "finish", staffId, appointmentId: live.id })}>✓ Terminar corte</button>
+          {canOperate && <button type="button" className={actionClass} disabled={busy}
+            onClick={() => void operate({ action: "finish", staffId, appointmentId: live.id })}>✓ Terminar corte</button>}
         </>
       ) : next ? (
         <>
           <p>{next.customerName} • {shopTime(next.start)} <span className="text-sm text-dark-muted">({sourceLabels[next.source]})</span></p>
-          <button type="button" className={actionClass} disabled={busy}
-            onClick={() => void operate({ action: "seat", staffId, appointmentId: next.id })}>Sentar en silla</button>
+          {canOperate && <button type="button" className={actionClass} disabled={busy}
+            onClick={() => void operate({ action: "seat", staffId, appointmentId: next.id })}>Sentar en silla</button>}
         </>
       ) : (
         <>
           <p className="text-dark-muted">{freeUntil ? `Libre hasta ${shopTime(freeUntil)}` : "Disponible"}</p>
-          <button type="button" className={actionClass} disabled={busy || services.length === 0}
+          {canOperate && <button type="button" className={actionClass} disabled={busy || services.length === 0}
             onClick={() => { setError(""); dialog.current?.showModal(); setModalOpen(true); }}>
             {staff ? "⚡ Cliente al paso (Ahora)" : "+ Al paso"}
-          </button>
+          </button>}
         </>
       )}
       {error && !modalOpen && <p role="alert" className="text-sm text-red-200">{error}</p>}
-      <dialog ref={dialog} aria-labelledby={titleId} onClose={() => { setModalOpen(false); setError(""); }}
+      {canOperate && <dialog ref={dialog} aria-labelledby={titleId} onClose={() => { setModalOpen(false); setError(""); }}
         className="m-auto max-h-[85dvh] w-[min(94vw,34rem)] overflow-y-auto rounded-xl border border-dark-outline bg-dark-elevated p-5 text-on-dark-elevated backdrop:bg-black/70">
         <form className="space-y-4" onSubmit={(event) => {
           event.preventDefault();
@@ -136,7 +136,7 @@ export function StationCard({ day, asOf, staff }: { day: StationDay; asOf: numbe
           {error && <p role="alert" className="text-sm text-red-200">{error}</p>}
           <button type="submit" className={`${actionClass} w-full`} disabled={busy || !serviceId}>⚡ Sentar en silla ahora</button>
         </form>
-      </dialog>
+      </dialog>}
     </article>
   );
 }

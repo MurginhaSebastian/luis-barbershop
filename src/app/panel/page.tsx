@@ -13,7 +13,6 @@ import { StationCard } from "@/presentation/components/panel/station-card";
 import { StationShare } from "@/presentation/components/panel/station-share";
 import { StationTimeline } from "@/presentation/components/panel/station-timeline";
 import { stationLinks } from "@/presentation/lib/station-links";
-import { SITE_URL } from "@/app/site-url";
 import type { StaffSession } from "@/core/entities/staff-access";
 import { changeStatusAction } from "./actions";
 import { sendTestPushAction, subscribePushAction, unsubscribePushAction } from "./push-actions";
@@ -39,14 +38,14 @@ async function Panel({ searchParams }: Pick<PageProps<"/panel">, "searchParams">
   const today = shopDateOf(now);
   const params = await searchParams;
   if (params.dia === undefined && params.vista === undefined) {
-    return <OwnerStations owner={owner} now={now} params={params} />;
+    return <><OwnerTabs current="estaciones" /><OwnerStations owner={owner} now={now} params={params} /></>;
   }
   const date = z.iso.date().catch(today).parse(params.dia);
   const view = z.enum(["dia", "semana", "mes"]).catch("dia").parse(params.vista);
   const agenda = await getUseCases().getAgenda.execute({ date, view });
   return (
     <>
-      <Link href="/panel" className="mb-4 inline-flex min-h-11 items-center underline">Ver estaciones de hoy</Link>
+      <OwnerTabs current="calendario" />
       <AgendaView
         agenda={agenda}
         date={date}
@@ -65,6 +64,19 @@ async function Panel({ searchParams }: Pick<PageProps<"/panel">, "searchParams">
       />
       <AutoRefresh />
     </>
+  );
+}
+
+function OwnerTabs({ current }: { current: "estaciones" | "calendario" }) {
+  return (
+    <nav aria-label="Agenda y estaciones" className="mb-4 grid grid-cols-2 gap-1 rounded-lg border border-dark-outline bg-dark-canvas p-1 text-on-dark-canvas sm:mb-6">
+      {[{ id: "calendario", label: "Calendario", href: "/panel?vista=dia" }, { id: "estaciones", label: "Estaciones de hoy", href: "/panel" }].map((tab) => (
+        <Link key={tab.id} href={tab.href} aria-current={current === tab.id ? "page" : undefined}
+          className={`flex min-h-12 items-center justify-center rounded-md px-3 text-center font-semibold focus-visible:outline-2 focus-visible:outline-gold ${current === tab.id ? "bg-gold text-on-gold" : "hover:bg-dark-elevated"}`}>
+          {tab.label}
+        </Link>
+      ))}
+    </nav>
   );
 }
 
@@ -95,7 +107,7 @@ async function OwnerStations({ owner, now, params }: {
               <StationCard day={day} asOf={now.getTime()} />
               <details className="rounded-lg border border-dark-outline p-2">
                 <summary className="cursor-pointer p-1 text-sm text-gold">Enlace y QR · {day.profile.name}</summary>
-                <StationShare links={stationLinks(SITE_URL, number, day.profile)} name={day.profile.name} />
+                <StationShare links={stationLinks(number, day.profile)} name={day.profile.name} />
               </details>
             </div>
           ) : (
