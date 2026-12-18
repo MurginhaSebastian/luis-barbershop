@@ -97,7 +97,7 @@ export function resetCatalog(): Promise<void> {
 /** El próximo día abierto: una cita en riesgo y la que tomó su hora (se cruzan), una larga y otra de otro barbero. */
 export function seedAgendaDay(): Promise<string> {
   const LUIS = "10000000-0000-4000-8000-000000000001";
-  const INVITADO = "10000000-0000-4000-8000-000000000002";
+  const KEYLER = "10000000-0000-4000-8000-000000000002";
   const CORTE = "20000000-0000-4000-8000-000000000001";
   return withE2eDatabase(async (db) => {
     // El próximo día abierto (lunes a sábado en los datos de ejemplo), para que el horario cuente.
@@ -122,7 +122,7 @@ export function seedAgendaDay(): Promise<string> {
     await add(1, "Cliente en riesgo", LUIS, "10:00", 45, "AT_RISK");
     await add(2, "Cazador de huecos", LUIS, "10:00", 30, "CONFIRMED");
     await add(3, "Cliente largo", LUIS, "11:30", 120, "PENDING");
-    await add(4, "Cliente de invitado", INVITADO, "10:00", 30, "CONFIRMED");
+    await add(4, "Cliente de Keyler", KEYLER, "10:00", 30, "CONFIRMED");
     return day;
   });
 }
