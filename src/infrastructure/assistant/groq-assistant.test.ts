@@ -216,6 +216,20 @@ describe("memoria persistente", () => {
     return { memory, draft: () => draft, pending: () => pending };
   }
 
+  test.each([
+    ["Hola, quiero reservar una cita con Keyler", "Keyler", "barberia", "Barbería"],
+    ["Hola, quiero reservar una cita en Spa con Jessi", "Jessi", "spa", "Spa"],
+  ])("el enlace prellenado reconoce el profesional en el primer turno: %s", async (incoming, name, area, label) => {
+    const state = makeMemory();
+    const t = makeAssistant([], [{ id: "profesional", name, active: true, areas: [area] }],
+      undefined, undefined, undefined, undefined, state.memory);
+    await t.assistant.handleMessage(message(incoming));
+    expect(state.draft()).toMatchObject({ barberId: "profesional" });
+    expect(t.sendText).toHaveBeenCalledWith(ME, expect.stringContaining(`con ${name} en ${label}. ¿Qué servicio buscas y para qué día?`));
+    expect(t.fetchImpl).not.toHaveBeenCalled();
+    expect(systemPrompt()).toContain("pide al cliente que elija explícitamente a esa persona");
+  });
+
   test.each(["sí", "dale"])("consulta a las 7 sin servicio, guarda la propuesta con los datos y aplica solo un %s", async (yes) => {
     const state = makeMemory();
     const t = makeAssistant([], undefined, undefined, undefined, undefined, undefined, state.memory);
@@ -342,6 +356,28 @@ describe("memoria persistente", () => {
     ], undefined, undefined, undefined, undefined, undefined, state.memory);
     await t.assistant.handleMessage(message("Fade mañana"));
     expect(state.draft()).toMatchObject({ barberId: "b1", serviceIds: [FADE.id], date: "2026-11-17" });
+    expect(t.executeTool).toHaveBeenCalledWith(
+      expect.objectContaining({ arguments: expect.objectContaining({ barberId: "b1" }) }), expect.anything(),
+    );
+  });
+
+  test("bloquea una reserva con otro barbero hasta que el cliente lo elija explícitamente", async () => {
+    const state = makeMemory();
+    const booking = { serviceIds: [FADE.id], barberId: "b2", customerName: "Pedro", startTime: "2026-11-17T17:00:00-05:00" };
+    const t = makeAssistant([
+      groq({ tool_calls: [call("book", "reservar_cita", booking)] }),
+      groq({ content: "¿Prefieres atenderte con Miguel?" }),
+      groq({ tool_calls: [call("book", "reservar_cita", booking)] }),
+    ], [{ id: "b1", name: "Keyler", active: true }, { id: "b2", name: "Miguel", active: true }],
+    undefined, undefined, undefined, undefined, state.memory);
+    await t.assistant.handleMessage(message("Hola, quiero reservar una cita con Keyler"));
+    await t.assistant.handleMessage(message("Fade mañana a las 5 pm"));
+    expect(t.executeTool).not.toHaveBeenCalled();
+    expect(state.draft()).toMatchObject({ barberId: "b1" });
+    await t.assistant.handleMessage(message("Miguel"));
+    expect(t.executeTool).toHaveBeenCalledWith(
+      { name: "reservar_cita", arguments: booking }, expect.objectContaining({ prepareBooking: true }),
+    );
   });
 });
 

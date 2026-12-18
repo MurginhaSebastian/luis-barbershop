@@ -265,6 +265,8 @@ describe("consultar_huecos_dinamicos", () => {
     expect(full.data.slots).toEqual([]);
     const [ana] = full.data.alternatives.otherBarbers;
     expect(ana.barberId).toBe(ANA);
+    expect(ana).toMatchObject({ requiresProfessionalConfirmation: true });
+    expect(full.data).toMatchObject({ requestedBarberId: LUIS });
     expect(ana.slots).toHaveLength(3);
     expect(ana.slots[0].startTime).toBe("2026-11-12T10:00:00-05:00");
     expect(full.data.alternatives.nextFree).toBeNull();

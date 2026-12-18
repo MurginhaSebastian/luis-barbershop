@@ -376,6 +376,10 @@ export class BotToolExecutor {
   }
 
   private async freeSlots(args: Args<"consultar_huecos_dinamicos">, context: ToolContext): Promise<ToolResult> {
+    if (!args.serviceIds && args.barberId) {
+      const requested = await this.deps.barbers.findById(args.barberId);
+      if (requested?.areas?.[0] === "spa") return fail("INVALID_ARGUMENTS", "¿Qué servicio de Spa deseas? Así reviso la disponibilidad con ese profesional.");
+    }
     const serviceIds = args.serviceIds ?? await this.baseCutIds();
     if (!serviceIds.length) return fail("DOMAIN_ERROR", "¿Qué corte quieres hacerte? Así reviso si hay cupo a esa hora.");
     const services = await loadBookableServices(this.deps.services, serviceIds, context.allowConsultation);
@@ -390,7 +394,7 @@ export class BotToolExecutor {
       const ranked = typeof requested === "number" ? list.toSorted((a, b) => distance(a, requested) - distance(b, requested)) : list;
       return ranked.slice(0, count).map(slotView);
     };
-    const base = { date: args.date, ...(serviceIds.includes(CONSULTATION_CUT_ID) ? {} : { totalDurationMinutes: totalDuration(services) }), slots: options(slots) };
+    const base = { date: args.date, ...(args.barberId && { requestedBarberId: args.barberId }), ...(serviceIds.includes(CONSULTATION_CUT_ID) ? {} : { totalDurationMinutes: totalDuration(services) }), slots: options(slots) };
     if (slots.length > 0) return { ok: true, data: base };
     // Ese día sí hay horas, pero no en la franja pedida: se dicen aparte.
     if (all.length > 0) return { ok: true, data: { ...base, noSlotsInFranja: true, otherSlots: options(all) } };
@@ -404,7 +408,7 @@ export class BotToolExecutor {
       if (remaining === 0) break;
       if (barber.barberId === owner?.id) continue;
       const offered = options(barber.slots, remaining);
-      otherBarbers.push({ barberId: barber.barberId, name: barber.name, slots: offered });
+      otherBarbers.push({ barberId: barber.barberId, name: barber.name, slots: offered, requiresProfessionalConfirmation: true });
       remaining -= offered.length;
     }
     const alternatives = {
