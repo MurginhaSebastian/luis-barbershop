@@ -8,6 +8,8 @@ import { verifyStaffPin } from "@/infrastructure/auth/staff-pin";
 import { getDb } from "@/infrastructure/db/client";
 import { DrizzleStaffRepository } from "@/infrastructure/db/repositories/staff-repository";
 
+// El rol aún no se conoce. La longitud exacta se valida dentro de la transacción
+// de autenticación, de modo que un PIN de longitud incorrecta también cuente como fallo del perfil.
 const loginInput = z.object({ slug: z.string().regex(/^[a-z0-9-]{1,80}$/u), pin: z.string().regex(/^\d{4,6}$/u) }).strict();
 const json = (body: unknown, status: number, retryAfter = 0) => Response.json(body, {
   status, headers: { "Cache-Control": "no-store", ...(retryAfter && { "Retry-After": String(retryAfter) }) },

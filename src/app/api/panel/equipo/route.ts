@@ -1,6 +1,6 @@
 import { isPanelOrigin } from "@/app/panel/origin";
 import { getPanelSession } from "@/app/panel/session";
-import { staffCommand } from "@/app/panel/staff-schema";
+import { staffCommand, staffPinCommandForRole } from "@/app/panel/staff-schema";
 import { AuthenticateStaffUseCase } from "@/application/use-cases/staff/authenticate-staff";
 import { ManageStaffUseCase } from "@/application/use-cases/staff/manage-staff";
 import { verifyPassword } from "@/infrastructure/auth/password";
@@ -38,6 +38,7 @@ export async function POST(request: Request) {
   if (retryAfter) return json({ error: "Demasiados intentos. Vuelve a intentarlo más tarde." }, 429, retryAfter);
   const target = await staff.findAccount(command.id);
   if (!target) return json({ error: "No encontramos el perfil." }, 404);
+  if (!staffPinCommandForRole(target.role).safeParse(command).success) return json({ error: "El PIN debe tener la longitud indicada para el perfil." }, 400);
   const result = await manage.resetPin(owner, target, command.pin, async () => {
     if (command.method === "password") return verifyPassword(command.credential, config.passwordHash);
     if (!owner.slug) return false;
