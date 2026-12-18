@@ -1,31 +1,41 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { z } from "zod";
 import { STAFF_AREA_LABEL } from "@/core/entities/staff-access";
 import { getAssistantWhatsApp, getUseCases } from "@/infrastructure/container";
 import { AutoRefresh } from "@/presentation/components/panel/auto-refresh";
 import { StationCard } from "@/presentation/components/panel/station-card";
 import { StationShare } from "@/presentation/components/panel/station-share";
 import { StationTimeline } from "@/presentation/components/panel/station-timeline";
+import { AgendaCalendar } from "@/presentation/components/panel/agenda-calendar";
 import { stationLinks } from "@/presentation/lib/station-links";
-import { SITE_URL } from "@/app/site-url";
+import { shopDateOf } from "@/core/scheduling/availability";
 import { requireSession } from "../session";
 
 export const metadata: Metadata = { title: "Mi silla" };
 
-export default function MiSillaPage() {
+export default function MiSillaPage({ searchParams }: PageProps<"/panel/mi-silla">) {
   return (
     <main className="mx-auto w-full max-w-3xl p-4 pb-24 sm:p-6 sm:pb-24">
-      <Suspense fallback={<p className="text-muted-foreground">Cargando tu silla…</p>}><StaffDay /></Suspense>
+      <Suspense fallback={<p className="text-muted-foreground">Cargando tu silla…</p>}><StaffDay searchParams={searchParams} /></Suspense>
     </main>
   );
 }
 
-async function StaffDay() {
+async function StaffDay({ searchParams }: Pick<PageProps<"/panel/mi-silla">, "searchParams">) {
   const account = await requireSession();
   const now = new Date();
   const { staffId, slug, name, area } = account;
   const profile = { staffId, slug, name, area };
-  const day = await getUseCases().getStationDay.execute(account, profile, now);
+  const params = await searchParams;
+  const today = shopDateOf(now);
+  const date = z.iso.date().catch(today).parse(params.dia);
+  const view = z.enum(["dia", "semana"]).catch("dia").parse(params.vista);
+  const useCases = getUseCases();
+  const [day, calendar] = await Promise.all([
+    useCases.getStationDay.execute(account, profile, now),
+    useCases.getAgenda.executePersonal(account, date, view),
+  ]);
   if (!day) return null;
   return (
     <div className="space-y-5 rounded-2xl bg-dark-canvas p-4 text-on-dark-canvas sm:p-6">
@@ -37,11 +47,14 @@ async function StaffDay() {
         </p>
       </header>
       <StationCard day={day} asOf={now.getTime()} staff />
+      <section aria-label="Mi calendario" className="min-w-0 rounded-lg bg-light-canvas p-2 text-on-light-card sm:p-3">
+        <AgendaCalendar agenda={calendar} date={date} today={today} />
+      </section>
       <section className="space-y-2" aria-label="Turnos de hoy">
         <h2 className="font-headline text-lg">Mis turnos de hoy</h2>
         <StationTimeline appointments={day.timeline} />
       </section>
-      <StationShare links={stationLinks(SITE_URL, getAssistantWhatsApp(), profile)} name={name} />
+      <StationShare links={stationLinks(getAssistantWhatsApp(), profile)} name={name} />
       <AutoRefresh />
     </div>
   );
