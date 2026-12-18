@@ -36,6 +36,8 @@ export const barbers = pgTable(
     id: uuid().primaryKey().defaultRandom(),
     name: text().notNull(),
     active: boolean().notNull().default(true),
+    /** Perfil ficticio retirado: se conserva únicamente para las referencias históricas. */
+    isDemo: boolean("is_demo").notNull().default(false),
     /** El dueño no se renombra ni se oculta; solo puede haber uno. */
     isOwner: boolean("is_owner").notNull().default(false),
     areas: text().array().$type<ServiceArea[]>().notNull().default(sql`'{barberia}'`),
@@ -55,6 +57,7 @@ export const barbers = pgTable(
   (t) => [
     uniqueIndex("barbers_one_owner_idx").on(t.isOwner).where(sql`${t.isOwner}`),
     check("barbers_areas_valid", sql`cardinality(${t.areas}) > 0 and ${t.areas} <@ array['barberia','spa']`),
+    check("barbers_demo_inactive", sql`not ${t.isDemo} or not ${t.active}`),
   ],
 );
 
