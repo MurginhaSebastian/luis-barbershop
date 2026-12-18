@@ -127,6 +127,34 @@ describe.skipIf(!baseUrl)("repositorios Drizzle (Postgres)", () => {
     expect(await new GetStaffDayUseCase(deps.appointments).execute(team[0].staffId, utc("14:00"))).toEqual([]);
   });
 
+  test("reutiliza Keyler con nombre normalizable y slug heredado sin crear un quinto perfil", async () => {
+    const appointment = await book(utc("15:00"));
+    await db.execute(sql`UPDATE barbers SET name = '  KÉYLER  ', slug = 'fase-1-keyler', areas = ARRAY['spa'] WHERE id = ${BARBER}`);
+    const seed = readFileSync("src/infrastructure/db/migrations/0019_seed_staff_profiles.sql", "utf8");
+    await db.execute(sql.raw(seed));
+    await db.execute(sql.raw(seed));
+    const team = await new DrizzleStaffRepository(db).listTeam();
+    expect(team).toHaveLength(4);
+    expect(team.find((profile) => profile.slug === "keyler")).toMatchObject({
+      staffId: BARBER, name: "Keyler", role: "STAFF", area: "BARBERIA",
+    });
+    expect((await deps.appointments.findById(appointment.id))?.barberId).toBe(BARBER);
+  });
+
+  test("la reconciliación cede el slug canónico vacío al perfil heredado con citas sin borrar IDs", async () => {
+    const appointment = await book(utc("15:00"));
+    await db.execute(sql`UPDATE barbers SET name = ' Keyler ', slug = 'fase-1-keyler' WHERE id = ${BARBER}`);
+    await db.insert(schema.barbers).values({ id: OTHER_BARBER, name: "Keyler", slug: "keyler" });
+    const reconcile = readFileSync("src/infrastructure/db/migrations/0022_reconcile_staff_profiles.sql", "utf8");
+    await db.execute(sql.raw(reconcile));
+    await db.execute(sql.raw(reconcile));
+    const team = await new DrizzleStaffRepository(db).listTeam();
+    expect(team.filter((profile) => profile.isActive)).toHaveLength(4);
+    expect(team.find((profile) => profile.slug === "keyler")).toMatchObject({ staffId: BARBER, isActive: true });
+    expect(team.find((profile) => profile.staffId === OTHER_BARBER)).toMatchObject({ slug: null, isActive: false });
+    expect((await deps.appointments.findById(appointment.id))?.barberId).toBe(BARBER);
+  });
+
   test("admite exactamente 10 intentos simultáneos por IP y reinicia tras 15 minutos", async () => {
     const secret = "secreto pruebas";
     const attempts = await Promise.all(Array.from({ length: 12 }, () => consumePinAttempt(db, "192.0.2.20", secret, NOW)));
