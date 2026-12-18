@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import { Appointment, AppointmentStatus } from "@/core/entities/appointment";
 import { TimeSlot } from "@/core/entities/time-slot";
 import { InvalidStatusChangeError, NotFoundError } from "@/core/errors/domain-errors";
@@ -78,6 +78,29 @@ function makeRepos(appointments: Appointment[]) {
 }
 
 describe("GetAgendaUseCase", () => {
+  test("el calendario personal semanal consulta únicamente el staff de la sesión y excluye datos financieros y teléfonos", async () => {
+    const own = book("mía", "2026-11-02T15:00:00Z", "b1");
+    const other = book("ajena", "2026-11-03T15:00:00Z", "b2");
+    const repos = makeRepos([own, other]);
+    const scoped = vi.fn(async () => [own, other]); // defensa adicional ante una respuesta incorrecta del repositorio
+    const all = vi.fn(repos.appointments.findInRange);
+    const customers = vi.fn(repos.customers.findByIds);
+    const calendar = await new GetAgendaUseCase({
+      ...repos, appointments: { ...repos.appointments, findByBarberInRange: scoped, findInRange: all },
+      customers: { ...repos.customers, findByIds: customers },
+    }).executePersonal({ staffId: "b1", name: "Luis", role: "STAFF", tokenVersion: 1 }, "2026-11-04", "semana");
+    expect(scoped).toHaveBeenCalledExactlyOnceWith("b1", expect.objectContaining({
+      start: new Date("2026-11-02T05:00:00Z"), end: new Date("2026-11-09T05:00:00Z"),
+    }));
+    expect(all).not.toHaveBeenCalled();
+    expect(customers).not.toHaveBeenCalled();
+    expect(calendar.items).toHaveLength(1);
+    expect(calendar.items[0]).toEqual({
+      id: "mía", start: "2026-11-02T15:00:00.000Z", end: "2026-11-02T15:30:00.000Z",
+      status: "PENDING", customerName: "Pedro", barberName: "Luis", services: ["Corte"],
+    });
+    expect(calendar.days).toHaveLength(7);
+  });
   test("separa lo que falta confirmar de la agenda del día", async () => {
     const later = book("a2", "2026-11-05T15:00:00Z");
     const confirmedToday = book("a1", "2026-11-02T16:00:00Z").changeStatus(AppointmentStatus.CONFIRMED);
