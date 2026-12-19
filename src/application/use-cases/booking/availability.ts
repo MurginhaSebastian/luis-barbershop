@@ -1,7 +1,7 @@
-import { CONSULTATION_CUT_ID, type Barber, coversArea, type Service, type ServiceArea } from "@/core/entities/catalog";
+import { CONSULTATION_CUT_ID, coversArea, primaryArea, type Service, type ServiceArea } from "@/core/entities/catalog";
 import type { TimeSlot } from "@/core/entities/time-slot";
 import { InvalidAppointmentError, NotFoundError } from "@/core/errors/domain-errors";
-import { availableSlots, shopDayRange, shopWeekday } from "@/core/scheduling/availability";
+import { availableSlots, bookingWindow, shopDayRange, shopWeekday } from "@/core/scheduling/availability";
 import type { IAppointmentRepository } from "@/application/ports/repositories/appointment-repository";
 import type { IBarberRepository } from "@/application/ports/repositories/barber-repository";
 import type { IScheduleRepository } from "@/application/ports/repositories/schedule-repository";
@@ -15,7 +15,7 @@ export interface AvailabilityDeps {
   now: () => Date;
 }
 
-type SlotOptions = { immediate?: boolean; now?: Date };
+type SlotOptions = { immediate?: boolean; now?: Date; primaryAreaOnly?: boolean };
 
 /** Servicios pedidos (sin repetir), en el orden pedido; todos deben existir y estar activos. */
 export async function loadBookableServices(repo: IServiceRepository, ids: readonly string[], allowConsultation = false): Promise<Service[]> {
@@ -67,14 +67,9 @@ export async function findFreeSlotsByBarber(
   options?: SlotOptions,
 ): Promise<BarberSlots[]> {
   const now = options?.now ?? deps.now();
-  let barbers: Barber[];
-  if (barberId) {
-    const barber = await deps.barbers.findById(barberId);
-    if (!barber?.active || !coversArea(barber, area)) throw new NotFoundError("Barbero");
-    barbers = [barber];
-  } else {
-    barbers = (await deps.barbers.findAllActive()).filter((b) => coversArea(b, area));
-  }
+  const barbers = (await deps.barbers.findAllActive()).filter((b) =>
+    b.active && (options?.primaryAreaOnly ? primaryArea(b) === area : coversArea(b, area)) && (!barberId || b.id === barberId));
+  if (barberId && barbers.length === 0) throw new NotFoundError("Barbero");
   return Promise.all(
     barbers.map(async (b) => ({
       barberId: b.id,

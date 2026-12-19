@@ -55,7 +55,7 @@ export class CreateAppointmentUseCase {
       shopDateOf(input.start),
       totalDuration(services),
       bookingArea(services),
-      { now: bookedAt },
+      { now: bookedAt, primaryAreaOnly: input.source === "WHATSAPP" },
     );
     const candidates = byBarber
       .filter((b) => b.slots.some((slot) => slot.start.getTime() === input.start.getTime()))

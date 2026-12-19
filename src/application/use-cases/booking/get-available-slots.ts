@@ -11,6 +11,8 @@ export interface GetAvailableSlotsInput {
   allowConsultation?: boolean;
   /** Día en el calendario de la barbería, "YYYY-MM-DD". */
   date: string;
+  /** En consultas por una hora puntual, solo necesita alternativas del día solicitado. */
+  sameDayOnly?: boolean;
 }
 
 export interface SlotAlternatives {
@@ -29,7 +31,7 @@ export class GetAvailableSlotsUseCase {
 
   async execute(input: GetAvailableSlotsInput, now = this.deps.now()): Promise<TimeSlot[]> {
     const services = await loadBookableServices(this.deps.services, input.serviceIds, input.allowConsultation);
-    const byBarber = await findFreeSlotsByBarber(this.deps, input.barberId, input.date, totalDuration(services), bookingArea(services), { now });
+    const byBarber = await findFreeSlotsByBarber(this.deps, input.barberId, input.date, totalDuration(services), bookingArea(services), { now, primaryAreaOnly: true });
     return unionSlots(byBarber);
   }
 
@@ -41,7 +43,7 @@ export class GetAvailableSlotsUseCase {
 
     let otherBarbers: SlotAlternatives["otherBarbers"] = [];
     if (input.barberId) {
-      const others = (await findFreeSlotsByBarber(this.deps, null, input.date, duration, area, { now })).filter(
+      const others = (await findFreeSlotsByBarber(this.deps, null, input.date, duration, area, { now, primaryAreaOnly: true })).filter(
         (b) => b.barberId !== input.barberId && b.slots.length > 0,
       );
       // El dueño es el último recurso: solo se ofrece si ningún otro barbero tiene horas.
@@ -53,9 +55,10 @@ export class GetAvailableSlotsUseCase {
       }));
     }
 
+    if (input.sameDayOnly) return { otherBarbers, nextFree: null };
     const last = shopDateOf(bookingWindow(now).notAfter);
     for (let date = addDays(input.date, 1); date <= last; date = addDays(date, 1)) {
-      const slots = unionSlots(await findFreeSlotsByBarber(this.deps, input.barberId, date, duration, area, { now }));
+      const slots = unionSlots(await findFreeSlotsByBarber(this.deps, input.barberId, date, duration, area, { now, primaryAreaOnly: true }));
       if (slots.length > 0) return { otherBarbers, nextFree: { date, slots } };
     }
     return { otherBarbers, nextFree: null };
