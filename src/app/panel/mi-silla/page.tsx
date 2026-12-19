@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { z } from "zod";
+import { redirect } from "next/navigation";
 import { STAFF_AREA_LABEL } from "@/core/entities/staff-access";
 import { getAssistantWhatsApp, getUseCases } from "@/infrastructure/container";
 import { AutoRefresh } from "@/presentation/components/panel/auto-refresh";
@@ -24,6 +25,7 @@ export default function MiSillaPage({ searchParams }: PageProps<"/panel/mi-silla
 
 async function StaffDay({ searchParams }: Pick<PageProps<"/panel/mi-silla">, "searchParams">) {
   const account = await requireSession();
+  if (account.role === "OWNER") redirect("/panel");
   const now = new Date();
   const { staffId, slug, name, area } = account;
   const profile = { staffId, slug, name, area };

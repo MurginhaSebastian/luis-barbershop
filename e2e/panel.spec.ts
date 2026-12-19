@@ -236,6 +236,8 @@ test.describe("calendario", () => {
     await login(page);
     await page.goto(`/panel?dia=${day}`);
     await expect(events(page)).toHaveCount(4);
+    await expect(event(page, "Cazador de huecos").locator('[title="Luis"]')).toHaveText("L");
+    await expect(event(page, "Cliente de Keyler").locator('[title="Keyler"]')).toHaveText("K");
 
     const risk = (await event(page, "Cliente en riesgo").boundingBox())!;
     const hunter = (await event(page, "Cazador de huecos").boundingBox())!;
@@ -254,7 +256,7 @@ test.describe("calendario", () => {
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
 
-    const guest = section(page).getByRole("button", { name: "Barbero invitado" });
+    const guest = section(page).getByRole("button", { name: "Keyler", exact: true });
     await guest.click();
     await expect(guest).toHaveAttribute("aria-pressed", "true");
     await expect(events(page)).toHaveCount(1);
@@ -296,6 +298,7 @@ test.describe("calendario", () => {
     await page.goto(`/panel?vista=semana&dia=${day}`);
     await expect(page.getByRole("link", { name: "Semana", exact: true })).toHaveAttribute("aria-current", "page");
     await expect(events(page)).toHaveCount(4);
+    await expect(event(page, "Cliente de Keyler").locator('[title="Keyler"]')).toBeVisible();
     await noOverflow(page);
     await axe(page);
   });
@@ -632,9 +635,7 @@ test.describe("reserva manual en el panel (/panel/reservar)", () => {
 
     await login(page);
     const bookingLink = page.getByRole("navigation", { name: "Secciones del panel" }).getByRole("link", { name: "Reservar", exact: true });
-    await bookingLink.click();
-    await expect(page).toHaveURL(/\/panel\/reservar$/);
-    await expect(bookingLink).toHaveAttribute("aria-current", "page");
+    await expect(bookingLink).toHaveCount(0);
     await page.getByRole("link", { name: "Agenda", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Estaciones de hoy" })).toBeVisible();
     await page.getByRole("link", { name: "Agendar cita manual" }).click();
@@ -648,7 +649,7 @@ test.describe("reserva manual en el panel (/panel/reservar)", () => {
     const fade = page.getByRole("button", { name: /^Fade / });
     await expect(fade).toHaveAttribute("aria-pressed", "false");
     await fade.click();
-    await page.getByRole("group", { name: "Elegir profesional" }).getByRole("button", { name: /Barbero invitado/ }).click();
+    await page.getByRole("group", { name: "Elegir profesional" }).getByRole("button", { name: /Keyler/ }).click();
     const futureDay = page.getByRole("list", { name: "Elegir día" }).locator("button:not(:disabled)").nth(2);
     await futureDay.click();
     await expect(futureDay).toHaveAttribute("aria-pressed", "true");
@@ -664,7 +665,7 @@ test.describe("reserva manual en el panel (/panel/reservar)", () => {
              EXISTS (SELECT 1 FROM appointment_services s WHERE s.appointment_id = a.id AND s.name = 'Fade') AS fade
       FROM appointments a JOIN barbers b ON a.barber_id = b.id JOIN customers c ON a.customer_id = c.id
     `)).rows);
-    expect(booked).toEqual([{ status: "CONFIRMED", barber: "Barbero invitado", phone: "51912345678", time: "11:00", fade: true }]);
+    expect(booked).toEqual([{ status: "CONFIRMED", barber: "Keyler", phone: "51912345678", time: "11:00", fade: true }]);
 
     await page.getByRole("link", { name: "Ver en la agenda" }).click();
     await expect(page.getByRole("heading", { name: "Agenda", level: 1 })).toBeVisible();

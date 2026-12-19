@@ -42,7 +42,9 @@ export class DrizzleStaffRepository implements StaffPinRepository, StaffManageme
 
   listTeam() {
     return this.db.select({ ...accountFields, areas: barbers.areas,
-      upcoming: sql<number>`(select count(*)::integer from ${appointments} where ${appointments.barberId} = ${barbers.id} and ${appointments.endsAt} > now() and ${appointments.status} in ('PENDING', 'CONFIRMED', 'IN_PROGRESS'))`,
+      upcoming: sql<number>`(select count(*)::integer from ${appointments} as future
+        where future.barber_id = "barbers"."id" and future.ends_at > now()
+        and future.status in ('PENDING', 'CONFIRMED', 'AT_RISK', 'IN_PROGRESS'))`,
       hasPin: sql<boolean>`${barbers.pinHash} IS NOT NULL`, pinUpdatedAt: barbers.pinUpdatedAt,
       failedPinAttempts: barbers.failedPinAttempts, lockedUntil: barbers.lockedUntil, permanentlyLocked: barbers.permanentlyLocked })
       .from(barbers).where(realBarbers).orderBy(asc(barbers.role), asc(barbers.name));

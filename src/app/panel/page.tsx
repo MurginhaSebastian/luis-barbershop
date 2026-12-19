@@ -122,7 +122,6 @@ async function OwnerStations({ owner, now, params }: {
         <Link href="/panel/reservar" className="inline-flex min-h-11 items-center rounded-lg bg-gold px-4 font-semibold text-black">
           + Agendar cita manual
         </Link>
-        <Link href="/panel?vista=semana" className="text-sm text-gold underline">Ver agenda completa</Link>
       </div>
       <section className="space-y-3" aria-labelledby="turnos-hoy">
         <h2 id="turnos-hoy" className="font-headline text-xl">Turnos de hoy</h2>

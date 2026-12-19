@@ -30,7 +30,7 @@ async function AccessProfiles() {
     id: profile.staffId, name: profile.name, role: profile.role, area: profile.area, isActive: profile.isActive,
     areas: profile.areas.map((area) => area === "spa" ? "SPA" : "BARBERIA"),
     upcoming: profile.upcoming,
-    station: stationLabel(profile.slug, profile.area),
+    station: profile.area === "SPA" ? "Salón Spa" : stationLabel(profile.slug, profile.area),
     links: stationLinks(number, profile),
     pinStatus: isPinLocked(profile, now) ? "Bloqueado" : profile.hasPin ? "Activo" : "Sin PIN",
     pinChanged: profile.pinUpdatedAt ? date.format(profile.pinUpdatedAt) : null,

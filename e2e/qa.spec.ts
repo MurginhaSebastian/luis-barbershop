@@ -189,7 +189,7 @@ test.describe("catálogo en situaciones raras", () => {
 
   test("lo oculto no se ofrece en la web ni en la reserva", async ({ page }) => {
     await sql("UPDATE services SET active = false WHERE name = 'Fade'");
-    await sql("UPDATE barbers SET active = false WHERE name = 'Barbero invitado'");
+    await sql("UPDATE barbers SET active = false WHERE name = 'Keyler'");
     await sql("UPDATE products SET active = false WHERE name = 'Cera mate'");
 
     await page.goto("/");
@@ -200,7 +200,7 @@ test.describe("catálogo en situaciones raras", () => {
     await login(page);
     await chooseServices(page, [/Corte clásico/]);
     await expect(page.getByRole("button", { name: /Fade/ })).toHaveCount(0);
-    await expect(professionals(page).getByRole("button", { name: "Barbero invitado" })).toHaveCount(0);
+    await expect(professionals(page).getByRole("button", { name: "Keyler" })).toHaveCount(0);
     await chooseBarber(page, "Luis");
     await chooseDay(page);
     await chooseFirstHour(page);
@@ -234,7 +234,7 @@ test.describe("catálogo en situaciones raras", () => {
     await chooseBarber(page, "Luis");
     await expect(page.getByText(/No quedan horas libres ese día con Luis/)).toBeVisible();
 
-    await chooseBarber(page, "Barbero invitado");
+    await chooseBarber(page, "Keyler");
     await chooseDay(page);
     await expect(availableHours(page).first()).toBeVisible();
   });

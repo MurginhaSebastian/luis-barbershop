@@ -197,6 +197,14 @@ describe.skipIf(!baseUrl)("repositorios Drizzle (Postgres)", () => {
     expect(await consumePinAttempt(db, "192.0.2.20", secret, new Date(NOW.getTime() + 900_000))).toBe(0);
   });
 
+  test("Equipo muestra las citas futuras del perfil aunque esté inactivo", async () => {
+    const appointment = await book(utc("15:00"));
+    await db.execute(sql`UPDATE appointments SET starts_at = now() + interval '1 day', ends_at = now() + interval '1 day 30 minutes' WHERE id = ${appointment.id}`);
+    await db.execute(sql`UPDATE barbers SET active = false WHERE id = ${BARBER}`);
+    const profile = (await new DrizzleStaffRepository(db).listTeam()).find(({ staffId }) => staffId === BARBER);
+    expect(profile).toMatchObject({ isActive: false, upcoming: 1 });
+  });
+
   test("el cambio de PIN levanta el bloqueo e invalida la sesión previa de PostgreSQL", async () => {
     const secret = "secreto para integración de PIN";
     const staff = new DrizzleStaffRepository(db);
