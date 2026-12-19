@@ -30,6 +30,13 @@ test("la portada prellena el profesional activo y el QR de espejo se descarga", 
   await page.getByRole("button", { name: "Entrar", exact: true }).click();
   const stations = page.getByRole("region", { name: "Estaciones", exact: true });
   await expect(stations.getByRole("article")).toHaveCount(4);
+  for (const name of ["Luis", "Keyler", "Miguel", "Jessi"]) {
+    const label = `Silla de ${name === "Jessi" ? "Spa" : "barbería"} de ${name}`;
+    const image = stations.getByRole("img", { name: label });
+    await image.scrollIntoViewIfNeeded();
+    await expect(image).toBeVisible();
+    await expect.poll(() => image.evaluate((element) => (element as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  }
   await expect(page.getByRole("link", { name: "Mi silla", exact: true })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Calendario", exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
@@ -41,11 +48,14 @@ test("la portada prellena el profesional activo y el QR de espejo se descarga", 
   expect(forbidden.status()).toBe(403);
 
   const card = stations.getByRole("article").filter({ has: page.getByRole("heading", { name: "Silla 1 • Luis" }) });
+  const chair = card.getByRole("img", { name: "Silla de barbería de Luis" });
+  await expect(chair).toHaveClass(/opacity-80/);
   await card.getByRole("button", { name: "+ Al paso", exact: true }).click();
   const walk = page.getByRole("dialog", { name: "Cliente al paso" });
   await walk.getByText("Fade", { exact: true }).click();
   await walk.getByRole("button", { name: /Sentar en silla ahora/ }).click();
   await expect(card.getByText("Cliente al paso", { exact: true }).first()).toBeVisible();
+  await expect(chair).toHaveClass(/opacity-100/);
   // Cerrar el horario desde Horarios no impide terminar un servicio ya iniciado.
   await page.goto(bot + "/panel/horario");
   const weekday = new Intl.DateTimeFormat("es-PE", { timeZone: "America/Lima", weekday: "long" }).format(new Date());
@@ -68,6 +78,13 @@ test("la portada prellena el profesional activo y el QR de espejo se descarga", 
     "SELECT source, status, short_duration_flag FROM appointments",
   )).rows);
   expect(audit).toEqual([{ source: "WALK_IN", status: "COMPLETED", short_duration_flag: true }]);
+
+  await page.route((url) => url.searchParams.get("url") === "/images/chairs/jessi.png", (route) => route.abort());
+  await page.reload();
+  const spaFallback = stations.getByRole("img", { name: "Silla de Spa de Jessi" });
+  await spaFallback.scrollIntoViewIfNeeded();
+  await expect(spaFallback).toHaveJSProperty("tagName", "svg");
+  await expect(spaFallback).toBeVisible();
 
   await page.goto(bot + "/panel/equipo");
   const jessi = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: "Jessi", exact: true }) });
@@ -99,7 +116,7 @@ test("el calendario personal solo contiene citas del profesional autenticado", a
     data: { type: "pin", id: "10000000-0000-4000-8000-000000000002", pin: "5049", method: "password", credential: PANEL_PASSWORD },
   });
   expect(response.status()).toBe(200);
-  const context = await browser.newContext({ baseURL });
+  const context = await browser.newContext({ baseURL, viewport: page.viewportSize() ?? undefined });
   try {
     const staff = await context.newPage();
     await staff.goto("/panel/entrar");
@@ -107,6 +124,10 @@ test("el calendario personal solo contiene citas del profesional autenticado", a
     for (const digit of "5049") await staff.getByRole("button", { name: digit, exact: true }).click();
     await staff.getByRole("button", { name: "Entrar", exact: true }).click();
     await expect(staff).toHaveURL(/\/panel\/mi-silla$/);
+    const chair = staff.getByRole("img", { name: "Silla de barbería de Keyler" });
+    await expect(chair).toBeVisible();
+    await expect.poll(() => chair.evaluate((element) => (element as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+    expect(await staff.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
     await expect(staff.getByRole("button", { name: /Cliente al paso/ })).toBeDisabled();
     await expect(staff.getByRole("status").filter({ hasText: /Fuera de horario|Cerrado hoy/ })).toBeVisible();
     const outside = await staff.request.post("/api/panel/stations", {
