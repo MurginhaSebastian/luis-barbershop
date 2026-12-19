@@ -2,8 +2,15 @@ import { expect, test } from "@playwright/test";
 import { E2E_WHATSAPP, PANEL_PASSWORD, resetCatalog, withE2eDatabase } from "./database";
 import { seedBotBooking } from "./helpers";
 
+test.afterEach(() => resetCatalog());
+
 test("la portada prellena el profesional activo y el QR de espejo se descarga", async ({ page }) => {
   await resetCatalog();
+  // Franja de pruebas independiente de la hora real en Lima.
+  await withE2eDatabase(async (db) => {
+    await db.query("DELETE FROM business_hours");
+    await db.query("INSERT INTO business_hours (weekday, open_minute, close_minute) SELECT d, 0, 1440 FROM generate_series(0, 6) AS d");
+  });
   const bot = "http://localhost:3101";
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: bot });
   await page.goto(bot + "/?profesional=jessi");
@@ -39,8 +46,24 @@ test("la portada prellena el profesional activo y el QR de espejo se descarga", 
   await walk.getByText("Fade", { exact: true }).click();
   await walk.getByRole("button", { name: /Sentar en silla ahora/ }).click();
   await expect(card.getByText("Cliente al paso", { exact: true }).first()).toBeVisible();
+  // Cerrar el horario desde Horarios no impide terminar un servicio ya iniciado.
+  await page.goto(bot + "/panel/horario");
+  const weekday = new Intl.DateTimeFormat("es-PE", { timeZone: "America/Lima", weekday: "long" }).format(new Date());
+  const scheduleDay = page.getByRole("form", { name: weekday, exact: false });
+  await scheduleDay.getByRole("switch").uncheck();
+  await page.getByRole("button", { name: "Guardar horario" }).click();
+  await expect(scheduleDay.getByText("Guardado.")).toBeVisible();
+  await page.goto(bot + "/panel");
+  await expect(card.getByRole("button", { name: /Terminar corte/ })).toBeEnabled();
   await card.getByRole("button", { name: /Terminar corte/ }).click();
   await expect(page.getByText("Duración corta", { exact: true })).toBeVisible();
+  await expect(card.getByRole("button", { name: "+ Al paso", exact: true })).toBeDisabled();
+  await expect(card.getByRole("status").filter({ hasText: /Fuera de horario|Cerrado hoy/ })).toBeVisible();
+  const outside = await page.request.post(bot + "/api/panel/stations", {
+    headers: { origin: bot }, data: { action: "walk-in", staffId: "10000000-0000-4000-8000-000000000001", serviceId: "20000000-0000-4000-8000-000000000002" },
+  });
+  expect([400, 403]).toContain(outside.status());
+  expect(await outside.json()).toMatchObject({ code: "OUTSIDE_BUSINESS_HOURS" });
   const audit = await withE2eDatabase(async (db) => (await db.query(
     "SELECT source, status, short_duration_flag FROM appointments",
   )).rows);
@@ -65,6 +88,7 @@ test("el calendario personal solo contiene citas del profesional autenticado", a
   await resetCatalog();
   const own = await seedBotBooking({ barber: "Keyler", name: "Cliente propio" });
   await seedBotBooking({ barber: "Miguel", name: "Cliente ajeno", date: own.date });
+  await withE2eDatabase((db) => db.query("DELETE FROM business_hours"));
   await page.goto("/panel/entrar");
   await page.getByText("Acceso de Luis con contraseña maestra", { exact: true }).click();
   await page.getByLabel("Clave").fill(PANEL_PASSWORD);
@@ -83,6 +107,13 @@ test("el calendario personal solo contiene citas del profesional autenticado", a
     for (const digit of "5049") await staff.getByRole("button", { name: digit, exact: true }).click();
     await staff.getByRole("button", { name: "Entrar", exact: true }).click();
     await expect(staff).toHaveURL(/\/panel\/mi-silla$/);
+    await expect(staff.getByRole("button", { name: /Cliente al paso/ })).toBeDisabled();
+    await expect(staff.getByRole("status").filter({ hasText: /Fuera de horario|Cerrado hoy/ })).toBeVisible();
+    const outside = await staff.request.post("/api/panel/stations", {
+      headers: { origin: baseURL! }, data: { action: "walk-in", staffId: "10000000-0000-4000-8000-000000000002", serviceId: "20000000-0000-4000-8000-000000000002" },
+    });
+    expect([400, 403]).toContain(outside.status());
+    expect(await outside.json()).toMatchObject({ code: "OUTSIDE_BUSINESS_HOURS" });
     await staff.goto(`/panel/mi-silla?vista=dia&dia=${own.date}&profesional=10000000-0000-4000-8000-000000000004`);
     const calendar = staff.getByRole("region", { name: "Mi calendario" });
     await expect(calendar.getByRole("group", { name: /Cliente propio/ })).toBeVisible();
