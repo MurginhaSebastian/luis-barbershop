@@ -11,6 +11,7 @@ import {
 
 const mocks = vi.hoisted(() => ({
   refresh: vi.fn(),
+  revalidatePath: vi.fn(),
   requirePanelSession: vi.fn(),
   saveService: vi.fn(),
   saveProduct: vi.fn(),
@@ -20,7 +21,7 @@ const mocks = vi.hoisted(() => ({
   removeBlock: vi.fn(),
 }));
 
-vi.mock("next/cache", () => ({ refresh: mocks.refresh }));
+vi.mock("next/cache", () => ({ refresh: mocks.refresh, revalidatePath: mocks.revalidatePath }));
 vi.mock("./session", () => ({ requirePanelSession: mocks.requirePanelSession }));
 vi.mock("@/infrastructure/container", () => ({
   getUseCases: () => ({
@@ -74,6 +75,12 @@ describe("sin sesión ninguna acción cambia nada", () => {
 });
 
 describe("con sesión", () => {
+  test("cambiar horario vuelve a validar portada y vistas de operación", async () => {
+    mocks.saveDayHours.mockResolvedValueOnce(undefined);
+    expect(await saveDayHoursAction({}, hours)).toEqual({ ok: "Guardado." });
+    expect(mocks.revalidatePath.mock.calls.map(([path]) => path)).toEqual(["/", "/panel", "/panel/mi-silla", "/panel/reservar", "/panel/horario"]);
+    expect(mocks.refresh).toHaveBeenCalled();
+  });
   test("guardar pasa los datos ya validados y refresca", async () => {
     expect(await saveServiceAction({}, service)).toEqual({ ok: "Guardado." });
     expect(mocks.saveService).toHaveBeenCalledWith(expect.objectContaining({ name: "Corte", priceCents: 3000, active: true, area: "spa" }));
@@ -116,6 +123,7 @@ describe("con sesión", () => {
     mocks.saveDayHours.mockRejectedValue(new InvalidCatalogError("Los tramos del día no pueden pisarse."));
     expect(await saveDayHoursAction({}, hours)).toEqual({ error: "Los tramos del día no pueden pisarse." });
     expect(mocks.refresh).not.toHaveBeenCalled();
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
   });
 
   test("un fallo inesperado no filtra detalles internos", async () => {
