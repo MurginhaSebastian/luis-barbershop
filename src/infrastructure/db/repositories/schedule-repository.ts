@@ -6,29 +6,36 @@ import type { BusinessHours } from "@/core/scheduling/availability";
 import type { Db } from "../client";
 import { businessHours, scheduleBlocks } from "../schema";
 
+/** También se usa dentro de la transacción que inicia un cliente al paso. */
+export function scheduleQueries(db: Pick<Db, "select">): Pick<IScheduleRepository, "findBusinessHours" | "findBlocks"> {
+  return {
+    findBusinessHours: (weekday) => db
+      .select({ openMinute: businessHours.openMinute, closeMinute: businessHours.closeMinute })
+      .from(businessHours)
+      .where(eq(businessHours.weekday, weekday))
+      .orderBy(businessHours.openMinute),
+    findBlocks: async (barberId, range) => {
+      const rows = await db.select({ startsAt: scheduleBlocks.startsAt, endsAt: scheduleBlocks.endsAt })
+        .from(scheduleBlocks)
+        .where(and(
+          or(eq(scheduleBlocks.barberId, barberId), isNull(scheduleBlocks.barberId)),
+          lt(scheduleBlocks.startsAt, range.end),
+          gt(scheduleBlocks.endsAt, range.start),
+        ));
+      return rows.map((r) => TimeSlot.create(r.startsAt, r.endsAt));
+    },
+  };
+}
+
 export class DrizzleScheduleRepository implements IScheduleRepository {
   constructor(private readonly db: Db) {}
 
   async findBusinessHours(weekday: number): Promise<BusinessHours[]> {
-    return this.db
-      .select({ openMinute: businessHours.openMinute, closeMinute: businessHours.closeMinute })
-      .from(businessHours)
-      .where(eq(businessHours.weekday, weekday))
-      .orderBy(businessHours.openMinute);
+    return scheduleQueries(this.db).findBusinessHours(weekday);
   }
 
   async findBlocks(barberId: string, range: TimeSlot): Promise<TimeSlot[]> {
-    const rows = await this.db
-      .select({ startsAt: scheduleBlocks.startsAt, endsAt: scheduleBlocks.endsAt })
-      .from(scheduleBlocks)
-      .where(
-        and(
-          or(eq(scheduleBlocks.barberId, barberId), isNull(scheduleBlocks.barberId)),
-          lt(scheduleBlocks.startsAt, range.end),
-          gt(scheduleBlocks.endsAt, range.start),
-        ),
-      );
-    return rows.map((r) => TimeSlot.create(r.startsAt, r.endsAt));
+    return scheduleQueries(this.db).findBlocks(barberId, range);
   }
 
   async saveBusinessHours(weekday: number, hours: readonly BusinessHours[]): Promise<void> {

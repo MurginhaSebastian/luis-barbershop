@@ -1,12 +1,15 @@
-import { and, count, eq, gt, gte, inArray, lt, sum } from "drizzle-orm";
+import { and, count, eq, gt, gte, inArray, lt, sql, sum } from "drizzle-orm";
 import type { IStationRepository, StationCommand, StationResult } from "@/application/ports/repositories/station-repository";
+import { loadBusinessHoursStatus } from "@/application/use-cases/agenda/station-business-hours";
 import { canOperateStation, canSeat, isShortService, WAITING_FOR_CHAIR } from "@/core/entities/station";
 import type { StaffSession } from "@/core/entities/staff-access";
 import { CONSULTATION_CUT_ID } from "@/core/entities/catalog";
 import { MINUTE_MS, TimeSlot } from "@/core/entities/time-slot";
+import { OutsideBusinessHoursError } from "@/core/errors/domain-errors";
 import type { Db } from "../client";
 import { appointments, appointmentServices, barbers, customers, services } from "../schema";
 import { isOverlapViolation, lockBarber } from "./appointment-repository";
+import { scheduleQueries } from "./schedule-repository";
 
 type Transaction = Parameters<Parameters<Db["transaction"]>[0]>[0];
 const stationFields = {
@@ -41,6 +44,9 @@ export class DrizzleStationRepository implements IStationRepository {
         if (!account?.active || account.tokenVersion !== actor.tokenVersion || account.role !== actor.role) return "forbidden";
         const [station] = actor.staffId === command.staffId ? [account] : await loadProfile(command.staffId);
         if (!station?.active) return "not-found";
+        // Una edición de Horarios no puede cambiar la decisión entre lectura y alta.
+        // Solo se bloquea para iniciar un walk-in; terminar una atención no depende de Horarios.
+        if (command.action === "walk-in") await tx.execute(sql`LOCK TABLE business_hours, schedule_blocks IN SHARE MODE`);
         const now = clock();
         const scope = eq(appointments.barberId, station.id);
         const [occupied] = await tx.select().from(appointments)
@@ -74,6 +80,10 @@ export class DrizzleStationRepository implements IStationRepository {
 
   private async walkIn(tx: Transaction, actor: StaffSession, station: Pick<typeof barbers.$inferSelect, "id" | "area">,
     command: Extract<StationCommand, { action: "walk-in" }>, now: Date): Promise<StationResult> {
+    const hours = await loadBusinessHoursStatus(scheduleQueries(tx), station.id, now);
+    if (!hours.isWithinBusinessHours) {
+      throw new OutsideBusinessHoursError(hours.businessHoursMessage ?? "Cerrado hoy", hours.nextOpeningLabel);
+    }
     if (command.serviceId === CONSULTATION_CUT_ID) return "not-found";
     const [service] = await tx.select().from(services)
       .where(and(eq(services.id, command.serviceId), eq(services.active, true),
