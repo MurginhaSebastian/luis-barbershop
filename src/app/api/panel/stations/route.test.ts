@@ -1,5 +1,6 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import { POST } from "./route";
+import { OutsideBusinessHoursError } from "@/core/errors/domain-errors";
 
 const mocks = vi.hoisted(() => ({ session: vi.fn(), execute: vi.fn() }));
 vi.mock("@/app/panel/session", () => ({ getPanelSession: mocks.session }));
@@ -43,4 +44,26 @@ test("rechaza el precio y otros datos que solo controla el servidor", async () =
   expect(mocks.execute).not.toHaveBeenCalled();
   expect((await POST(request(cmd))).status).toBe(200);
   expect(mocks.execute).toHaveBeenCalledWith(staff, cmd);
+});
+
+test.each(["OWNER", "STAFF"])("devuelve 400 con próxima apertura para %s y permite finalizar", async (role) => {
+  const actor = { ...staff, role };
+  mocks.session.mockResolvedValue(actor);
+  const nextOpening = "Abre hoy a las 10:00";
+  mocks.execute.mockRejectedValueOnce(new OutsideBusinessHoursError("Fuera de horario · " + nextOpening, nextOpening));
+  const response = await POST(request(cmd));
+  expect(response.status).toBe(400);
+  expect(await response.json()).toEqual({
+    code: "OUTSIDE_BUSINESS_HOURS", error: "Fuera de horario · " + nextOpening, nextOpeningLabel: nextOpening,
+  });
+  const finish = { action: "finish", staffId, appointmentId: other };
+  expect((await POST(request(finish))).status).toBe(200);
+  expect(mocks.execute).toHaveBeenLastCalledWith(actor, finish);
+});
+
+test("si no hay próxima apertura conserva el aviso y devuelve null", async () => {
+  mocks.execute.mockRejectedValueOnce(new OutsideBusinessHoursError("Fuera de horario", null));
+  const response = await POST(request(cmd));
+  expect(response.status).toBe(400);
+  expect(await response.json()).toMatchObject({ code: "OUTSIDE_BUSINESS_HOURS", nextOpeningLabel: null });
 });
