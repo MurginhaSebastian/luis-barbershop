@@ -38,3 +38,14 @@ Con el sitio local en modo de prueba, abrir [Keyler](http://localhost:3000/?barb
 
 - Comparar el historial de migraciones de Railway con el de la rama y respaldar PostgreSQL. Aplicar las pendientes mediante `npm run db:migrate`, incluida la reconciliación `0022_reconcile_staff_profiles.sql`. Desde una instalación previa a 2.1, se incluyen también las migraciones 0018–0021 pendientes en el orden del journal.
 - Mantener `SITE_URL`, `WHATSAPP_DISPLAY_NUMBER`, la configuración de WhatsApp Cloud y las claves del asistente y del panel existentes. La subfase 2.2 no requiere variables nuevas en producción. `OWNER_INITIAL_PIN` es opcional y se usa solo para inicializar a Luis cuando todavía no tiene PIN.
+
+## 5. Horarios de estaciones y sincronización de WhatsApp
+
+- `+ Al paso` usa la jornada semanal vigente de Lima y los bloqueos generales o individuales del profesional. La apertura es inclusiva y el cierre exclusivo. El horario se valida en la transacción y un corte iniciado puede finalizar fuera de la jornada.
+- OWNER y STAFF reciben el estado de horario desde el servidor. La tarjeta bloquea el inicio fuera de horario, muestra la próxima apertura y la edición de Horarios revalida las vistas del panel.
+- El bot conserva el profesional y el área identificados en mensajes de enlaces directos y QR. La disponibilidad consulta el equipo activo y distingue las alternativas de la misma área.
+- Los turnos en atención bloquean la agenda; al finalizar, se recalcula la disponibilidad. Los recordatorios y el flujo de reserva continúan en WhatsApp.
+- La sección Horarios mantiene una jornada semanal común con excepciones por profesional mediante bloqueos. No requiere migraciones nuevas para estos ajustes.
+- La validación de regresión utiliza un PostgreSQL desechable en localhost y los proyectos móvil y escritorio de Playwright.
+
+**Resultado:** lint y TypeScript sin errores; Vitest 904/904 en 66 archivos, incluyendo PostgreSQL; compilación de producción correcta durante Playwright. De 280 escenarios E2E, 272 aprobaron inicialmente y los cuatro que fallaron por localizar el aviso también dentro del modal cerrado aprobaron al ajustar el selector y repetir únicamente esos casos. Los cuatro restantes se omiten por diseño del dispositivo: 276 aplicables aprobados, cero fallos pendientes.
