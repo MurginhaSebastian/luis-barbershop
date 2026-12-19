@@ -850,5 +850,31 @@ describe.skipIf(!baseUrl)("repositorios Drizzle (Postgres)", () => {
       expect((await statuses()).sort()).toEqual(["CANCELLED", "COMPLETED", "COMPLETED", "NO_SHOW"]);
       expect(await at("17:30")).toMatchObject({ completed: 0 });
     });
+
+    test("el bot lee Horarios en cada consulta y separa alternativas al ocupar una silla con WALK_IN", async () => {
+      await db.insert(schema.barbers).values({ id: OTHER_BARBER, name: "Profesional alternativo" });
+      const spaId = crypto.randomUUID();
+      await db.insert(schema.barbers).values({ id: spaId, name: "Profesional Spa", areas: ["spa", "barberia"] });
+      const { bot } = world();
+      const station = new DrizzleStationRepository(db);
+      const actor = { staffId: BARBER, role: "STAFF", tokenVersion: 1 } as const;
+      const now = utc("15:10");
+      const query = (at: Date) => bot.executeTool({
+        name: "consultar_huecos_dinamicos", arguments: { barberId: BARBER, serviceIds: [CORTE], date: DATE, time: "10:30" },
+      }, { verifiedPhone: "51900000077", now: at });
+
+      await deps.schedule.saveBusinessHours(1, []);
+      expect(await query(now)).toMatchObject({ ok: true, data: { slots: [], requestedTimeAvailable: false } });
+      await deps.schedule.saveBusinessHours(1, [{ openMinute: 600, closeMinute: 720 }]);
+      expect(await query(now)).toMatchObject({ ok: true, data: { requestedTimeAvailable: true } });
+      expect(await station.operate(actor, { action: "walk-in", staffId: BARBER, serviceId: CORTE }, () => now)).toBe("ok");
+      const occupied = await query(now);
+      expect(occupied).toMatchObject({ ok: true, data: { requestedTimeAvailable: false, alternatives: { otherBarbers: [
+        { barberId: OTHER_BARBER, requiresProfessionalConfirmation: true, slots: expect.arrayContaining([expect.objectContaining({ time: "10:30" })]) },
+      ] } } });
+      const [live] = await db.select().from(schema.appointments);
+      expect(await station.operate(actor, { action: "finish", staffId: BARBER, appointmentId: live.id }, () => utc("15:20"))).toBe("ok");
+      expect(await query(utc("15:20"))).toMatchObject({ ok: true, data: { requestedTimeAvailable: true } });
+    });
   });
 });
