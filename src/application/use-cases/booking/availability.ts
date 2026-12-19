@@ -41,6 +41,8 @@ export async function findFreeSlots(
   if (!barber?.active) throw new NotFoundError("Barbero");
 
   const range = shopDayRange(date);
+  const { notBefore, notAfter } = bookingWindow(now, options?.immediate ? 0 : undefined);
+  if (range.end <= notBefore || range.start > notAfter) return [];
   const [hours, blocks, appointments] = await Promise.all([
     deps.schedule.findBusinessHours(shopWeekday(date)),
     deps.schedule.findBlocks(barberId, range),
