@@ -1,5 +1,6 @@
 import type { IAppointmentRepository } from "@/application/ports/repositories/appointment-repository";
 import type { IServiceRepository } from "@/application/ports/repositories/service-repository";
+import type { IScheduleRepository } from "@/application/ports/repositories/schedule-repository";
 import type { StationAppointment, StationProfile } from "@/application/ports/repositories/station-repository";
 import { totalDuration } from "@/core/entities/appointment";
 import type { TimeSlot } from "@/core/entities/time-slot";
@@ -7,10 +8,12 @@ import { CONSULTATION_CUT_ID } from "@/core/entities/catalog";
 import { canOperateStation, canViewStation, canSeat, stationLabel, WAITING_FOR_CHAIR } from "@/core/entities/station";
 import type { StaffSession } from "@/core/entities/staff-access";
 import { shopDateOf, shopDayRange } from "@/core/scheduling/availability";
+import { loadBusinessHoursStatus } from "./station-business-hours";
 
 interface StationDayDeps {
   appointments: IAppointmentRepository;
   services: IServiceRepository;
+  schedule: IScheduleRepository;
   shortAppointments: (ids: string[]) => Promise<Set<string>>;
   countCompleted: (staffId: string, range: TimeSlot) => Promise<number>;
 }
@@ -22,10 +25,11 @@ export class GetStationDayUseCase {
     if (!canViewStation(actor, profile.staffId)) return null;
     const canOperate = canOperateStation(actor, profile.staffId);
     const range = shopDayRange(shopDateOf(now));
-    const [appointments, services, completedCount] = await Promise.all([
+    const [appointments, services, completedCount, hours] = await Promise.all([
       this.deps.appointments.findByBarberInRange(profile.staffId, range),
       canOperate ? this.deps.services.findAllActive() : [],
       this.deps.countCompleted(profile.staffId, range),
+      loadBusinessHoursStatus(this.deps.schedule, profile.staffId, now),
     ]);
     const today = appointments.filter((a) => a.slot.overlaps(range));
     const flags = actor.role === "OWNER" ? await this.deps.shortAppointments(today.map(({ id }) => id)) : null;
@@ -48,6 +52,9 @@ export class GetStationDayUseCase {
       timeline,
       completedCount,
       canOperate,
+      isWithinBusinessHours: hours.isWithinBusinessHours,
+      nextOpeningLabel: hours.nextOpeningLabel,
+      businessHoursMessage: hours.businessHoursMessage,
       services: services.filter((service) => service.id !== CONSULTATION_CUT_ID
         && (service.area ?? "barberia") === (profile.area === "SPA" ? "spa" : "barberia"))
         .map(({ id, name, durationMinutes }) => ({ id, name, durationMinutes })),
