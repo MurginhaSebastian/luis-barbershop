@@ -727,6 +727,7 @@ describe.skipIf(!baseUrl)("repositorios Drizzle (Postgres)", () => {
     const statuses = async () => (await db.select({ status: schema.appointments.status }).from(schema.appointments)).map((r) => r.status);
 
     test("Al paso reserva una sola silla, toma el precio de BD y libera temprano la hora del bot", async () => {
+      await deps.schedule.saveBusinessHours(1, [{ openMinute: 540, closeMinute: 720 }]);
       const { bot } = world();
       const station = new DrizzleStationRepository(db);
       const actor = { staffId: BARBER, role: "STAFF", tokenVersion: 1 } as const;
@@ -754,6 +755,34 @@ describe.skipIf(!baseUrl)("repositorios Drizzle (Postgres)", () => {
       const [finished] = await db.select().from(schema.appointments);
       expect(finished).toMatchObject({ status: "COMPLETED", completedAt, completedByStaffId: BARBER, shortDurationFlag: true });
       expect(JSON.stringify(await query(completedAt))).toContain('"time":"10:00"');
+    });
+
+    test("Al paso respeta cambios de Horarios en vivo, bloqueos y permite terminar después del cierre", async () => {
+      const station = new DrizzleStationRepository(db);
+      const actor = { staffId: BARBER, role: "STAFF", tokenVersion: 1 } as const;
+      const turn = { action: "walk-in", staffId: BARBER, serviceId: CORTE } as const;
+      const now = utc("15:30"); // Lunes 10:30 en Lima
+      await deps.schedule.saveBusinessHours(1, []);
+      await expect(station.operate(actor, turn, () => now)).rejects.toMatchObject({
+        code: "OUTSIDE_BUSINESS_HOURS", message: "Cerrado hoy",
+      });
+      await deps.schedule.saveBusinessHours(1, [{ openMinute: 600, closeMinute: 660 }]);
+      const block = crypto.randomUUID();
+      await deps.schedule.addBlock({ id: block, barberId: null, reason: null, slot: TimeSlot.create(utc("15:00"), utc("16:00")) });
+      await expect(station.operate(actor, turn, () => now)).rejects.toMatchObject({ code: "OUTSIDE_BUSINESS_HOURS" });
+      await deps.schedule.removeBlock(block);
+      const personalBlock = crypto.randomUUID();
+      await deps.schedule.addBlock({ id: personalBlock, barberId: BARBER, reason: null, slot: TimeSlot.create(utc("15:00"), utc("15:45")) });
+      await expect(station.operate(actor, turn, () => now)).rejects.toMatchObject({
+        code: "OUTSIDE_BUSINESS_HOURS", nextOpeningLabel: "Abre hoy a las 10:45",
+      });
+      expect(await statuses()).toEqual([]);
+      await deps.schedule.removeBlock(personalBlock);
+      expect(await station.operate(actor, turn, () => now)).toBe("ok");
+      const [live] = await db.select().from(schema.appointments);
+      await deps.schedule.saveBusinessHours(1, []);
+      expect(await station.operate(actor, { action: "finish", staffId: BARBER, appointmentId: live.id }, () => utc("16:15"))).toBe("ok");
+      expect(await statuses()).toEqual(["COMPLETED"]);
     });
 
     test("sentar conserva la cita, el cron respeta la atención en curso y otro profesional no la termina", async () => {
