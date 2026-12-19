@@ -842,8 +842,8 @@ function provisionalSlotReply(result: ToolResult, requested: string, name?: stri
   const next = data.alternatives?.nextFree;
   const nextHours = times(next?.slots);
   const other = data.alternatives?.otherBarbers?.find((barber) => times(barber.slots));
-  if (!sameDay && !nextHours && other) return {
-    exact, text: `A las ${hour} no hay espacio con ese profesional. ${other.name} tiene ${whatsappHours(times(other.slots)).replace(/\.$/u, "")}. ¿Prefieres atenderte con ${other.name}?`,
+  if (other) return {
+    exact, text: `A las ${hour} no hay espacio con ese profesional.${sameDay ? ` Tiene ${whatsappHours(sameDay).replace(/\.$/u, "")}.` : ""} ${other.name} tiene ${whatsappHours(times(other.slots)).replace(/\.$/u, "")}. ¿Prefieres atenderte con ${other.name}?`,
   };
   const alternatives = sameDay ? ` Tengo ${whatsappHours(sameDay).replace(/\.$/u, "")}.`
     : next && nextHours ? ` Tengo el ${dayMonth(next.date)} a las ${whatsappHours(nextHours).replace(/\.$/u, "")}.` : "";

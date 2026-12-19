@@ -394,28 +394,34 @@ export class BotToolExecutor {
       const ranked = typeof requested === "number" ? list.toSorted((a, b) => distance(a, requested) - distance(b, requested)) : list;
       return ranked.slice(0, count).map(slotView);
     };
-    const base = { date: args.date, ...(args.barberId && { requestedBarberId: args.barberId }), ...(serviceIds.includes(CONSULTATION_CUT_ID) ? {} : { totalDurationMinutes: totalDuration(services) }), slots: options(slots) };
-    if (slots.length > 0) return { ok: true, data: base };
+    const requestedTimeAvailable = args.time ? slots.some((slot) => shopTime(slot.start) === args.time) : undefined;
+    const base = { date: args.date, ...(args.barberId && { requestedBarberId: args.barberId }), ...(requestedTimeAvailable !== undefined && { requestedTimeAvailable }), ...(serviceIds.includes(CONSULTATION_CUT_ID) ? {} : { totalDurationMinutes: totalDuration(services) }), slots: options(slots) };
+    const requestedUnavailable = Boolean(args.barberId && args.time && !requestedTimeAvailable);
+    if (slots.length > 0 && !requestedUnavailable) return { ok: true, data: base };
     // Ese día sí hay horas, pero no en la franja pedida: se dicen aparte.
-    if (all.length > 0) return { ok: true, data: { ...base, noSlotsInFranja: true, otherSlots: options(all) } };
+    if (all.length > 0 && !slots.length && !requestedUnavailable) return { ok: true, data: { ...base, noSlotsInFranja: true, otherSlots: options(all) } };
     // El límite es global, incluso si se ofrecen otras personas o fechas.
-    const alt = await this.deps.availability.alternatives(query, context.now);
+    const alt = await this.deps.availability.alternatives(slots.length ? { ...query, sameDayOnly: true } : query, context.now);
     const alternativesBarbers = alt.otherBarbers.length ? await this.deps.barbers.findByIds(alt.otherBarbers.map((b) => b.barberId)) : [];
     const owner = alternativesBarbers.find((b) => b.isOwner);
-    let remaining: number = limit;
+    let remaining: number = limit - (slots.length > 0 ? 1 : 0);
     const otherBarbers = [];
-    for (const barber of alt.otherBarbers) {
+    const ordered = typeof requested === "number" ? [...alt.otherBarbers].sort((a, b) =>
+      Math.min(...a.slots.map((slot) => distance(slot, requested))) - Math.min(...b.slots.map((slot) => distance(slot, requested)))) : alt.otherBarbers;
+    for (const barber of ordered) {
       if (remaining === 0) break;
       if (barber.barberId === owner?.id) continue;
-      const offered = options(barber.slots, remaining);
+      const available = args.franja ? barber.slots.filter((s) => (Number(shopTime(s.start).slice(0, 2)) >= AFTERNOON_FROM_HOUR) === (args.franja === "tarde")) : barber.slots;
+      const offered = options(available, remaining);
+      if (!offered.length) continue;
       otherBarbers.push({ barberId: barber.barberId, name: barber.name, slots: offered, requiresProfessionalConfirmation: true });
       remaining -= offered.length;
     }
     const alternatives = {
       otherBarbers,
-      nextFree: remaining > 0 && alt.nextFree ? { date: alt.nextFree.date, slots: options(alt.nextFree.slots, remaining) } : null,
+      nextFree: !slots.length && remaining > 0 && alt.nextFree ? { date: alt.nextFree.date, slots: options(alt.nextFree.slots, remaining) } : null,
     };
-    return { ok: true, data: { ...base, alternatives } };
+    return { ok: true, data: { ...base, slots: options(slots, limit - otherBarbers.reduce((n, b) => n + b.slots.length, 0)), alternatives } };
   }
 
   private async baseCutIds(): Promise<string[]> {
