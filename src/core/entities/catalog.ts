@@ -43,6 +43,11 @@ export function coversArea(barber: Barber, area: ServiceArea): boolean {
   return (barber.areas ?? ["barberia"]).includes(area);
 }
 
+/** La estación viene del área principal configurada en Equipo, incluso en perfiles históricos multiarea. */
+export function primaryArea(barber: Pick<Barber, "areas">): ServiceArea {
+  return barber.areas?.[0] ?? "barberia";
+}
+
 /** Orden estable con el dueño al final: es el último recurso al repartir citas. */
 export function ownerLast<T extends { isOwner?: boolean }>(list: readonly T[]): T[] {
   return [...list.filter((b) => !b.isOwner), ...list.filter((b) => b.isOwner)];

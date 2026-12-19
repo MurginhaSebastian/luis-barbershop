@@ -1,6 +1,5 @@
 import { expect, type Page, type TestInfo, test } from "@playwright/test";
 import { PANEL_PASSWORD, resetBookings, seedAgendaDay } from "./database";
-import { bookUntilData, fillData } from "./helpers";
 
 // Se ejecuta con `npm run test:devices` (playwright.devices.config.ts), una vez por dispositivo.
 
@@ -64,15 +63,13 @@ test("portada: se ve entera, con el nombre y la reserva a la vista", async ({ pa
   expect(errors).toEqual([]);
 });
 
-test("reserva completa de principio a fin", async ({ page }, testInfo) => {
+test("la entrada de reserva informa de la indisponibilidad del canal", async ({ page }, testInfo) => {
   const errors = collectErrors(page);
-  await bookUntilData(page);
+  await page.goto("/reservar");
+  await expect(page.getByRole("heading", { name: "Reservar por WhatsApp" })).toBeVisible();
+  await expect(page.getByText(/asistente está temporalmente desconectado/)).toBeVisible();
   await expectSoundLayout(page);
-  await fillData(page);
-  await page.getByRole("button", { name: "Reservar cita" }).click();
-  await expect(page.getByRole("heading", { name: "Reserva registrada" })).toBeVisible();
-  await expectSoundLayout(page);
-  await capture(page, testInfo, "reserva-confirmada");
+  await capture(page, testInfo, "reserva-canal");
   expect(errors).toEqual([]);
 });
 

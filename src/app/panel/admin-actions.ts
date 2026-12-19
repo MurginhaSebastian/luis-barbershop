@@ -1,6 +1,7 @@
 "use server";
 
 import { z } from "zod";
+import { revalidatePath } from "next/cache";
 import { TimeSlot } from "@/core/entities/time-slot";
 import { getUseCases } from "@/infrastructure/container";
 import type { AdminState } from "@/presentation/components/panel/admin-state";
@@ -48,6 +49,7 @@ export async function saveDayHoursAction(_prev: AdminState, form: FormData): Pro
   if (!parsed.success) return firstIssue(parsed.error);
   return run(async () => {
     await getUseCases().manageSchedule.saveDayHours(parsed.data.weekday, parsed.data.hours);
+    for (const path of ["/", "/panel", "/panel/mi-silla", "/panel/reservar", "/panel/horario"]) revalidatePath(path);
     return { ok: "Guardado." };
   });
 }

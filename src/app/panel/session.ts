@@ -1,5 +1,5 @@
 import { cookies, headers } from "next/headers";
-import { redirect } from "next/navigation";
+import { forbidden, redirect } from "next/navigation";
 import { connection } from "next/server";
 import { cache } from "react";
 import { createSessionToken, getPanelConfig, resolveStaffSession, sessionMaxAge } from "@/infrastructure/auth/session";
@@ -35,9 +35,14 @@ export async function requireOwner() {
 }
 
 /** Las secciones existentes del panel y sus acciones son exclusivas del dueño. */
-export async function requirePanelSession(options?: { mutation: true }): Promise<void> {
-  await requireOwner();
-  if (options?.mutation && !isPanelOrigin(await headers())) throw new Error("Origen del panel no autorizado.");
+export async function requirePanelSession(options?: { mutation?: true; forbiddenForStaff?: true }): Promise<void> {
+  if (options?.forbiddenForStaff) {
+    const session = await requireSession();
+    if (session.role !== "OWNER") forbidden();
+  } else {
+    await requireOwner();
+  }
+  if (options?.mutation && !isPanelOrigin(await headers())) forbidden();
 }
 
 export async function startPanelSession(sessionSecret: string, session?: StaffSession): Promise<boolean> {

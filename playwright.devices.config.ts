@@ -4,6 +4,7 @@ import base from "./playwright.config";
 // La web en otros motores y pantallas: `npm run test:devices`. Safari y Firefox necesitan, una vez,
 // `npx playwright install webkit firefox`; los móviles Android usan Edge, que es Chromium.
 const PORT = 3101;
+const server = Array.isArray(base.webServer) ? base.webServer[0] : base.webServer;
 
 export default defineConfig({
   ...base,
@@ -21,7 +22,7 @@ export default defineConfig({
     { name: "Edge 1920", use: { ...devices["Desktop Edge"], channel: "msedge", viewport: { width: 1920, height: 1080 } } },
   ],
   webServer: {
-    ...base.webServer,
+    ...server,
     command: `npm run build && npx next start -p ${PORT}`,
     url: `http://localhost:${PORT}/icon.svg`,
   },

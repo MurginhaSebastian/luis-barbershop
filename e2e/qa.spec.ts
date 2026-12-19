@@ -1,28 +1,23 @@
 import { expect, type Page, test } from "@playwright/test";
-import { PANEL_PASSWORD, resetBookings, withE2eDatabase } from "./database";
+import { formatDayParts } from "../src/presentation/lib/format";
+import { resetBookings, withE2eDatabase } from "./database";
 
 const todayTitle = () =>
   new Date().toLocaleDateString("es-PE", { timeZone: "America/Lima", day: "numeric", month: "long", year: "numeric" });
-import { bookUntilData, chooseBarber, chooseDay, chooseFirstHour, chooseServices, fillData, newPhone, pendingCards, pendingList } from "./helpers";
+import { bookUntilData, chooseBarber, chooseDay, chooseFirstHour, chooseServices, fillData, loginOwner, pendingCards, pendingList, seedBotBooking } from "./helpers";
 
 test.beforeEach(() => resetBookings());
 
 const BASE = "http://localhost:3100";
 
-async function login(page: Page) {
-  await page.goto("/panel/entrar");
-  await page.getByText("Acceso de Luis con contraseña maestra", { exact: true }).click();
-  await page.getByLabel("Clave").fill(PANEL_PASSWORD);
-  await page.getByRole("button", { name: "Entrar" }).click();
-  await expect(page.getByRole("heading", { name: "Agenda", level: 1 })).toBeVisible();
-}
+const login = loginOwner;
+const submit = (page: Page) => page.getByRole("button", { name: "Guardar cita confirmada" });
+const confirmed = (page: Page) => page.getByText("Cita confirmada", { exact: true });
+const professionals = (page: Page) => page.getByRole("group", { name: "Elegir profesional" });
+const availableHours = (page: Page) => page.getByRole("button", { name: /^\d{2}:\d{2}$/ });
 
-async function bookAs(page: Page, name: string) {
-  await bookUntilData(page);
-  await page.getByLabel("Nombre").fill(name);
-  await page.getByLabel(/Celular/).fill(newPhone());
-  await page.getByRole("button", { name: "Reservar cita" }).click();
-  await expect(page.getByRole("heading", { name: "Reserva registrada" })).toBeVisible();
+async function bookAs(name: string) {
+  await seedBotBooking({ name });
 }
 
 const count = (table: string) =>
@@ -33,16 +28,16 @@ const sql = (query: string) => withE2eDatabase((db) => db.query(query));
 test.describe("datos hostiles", () => {
   test("un nombre con código no se ejecuta en el panel", async ({ page }) => {
     const attack = `<img src=x onerror="window.__xss=1">`;
-    await bookAs(page, attack);
+    await bookAs(attack);
     await login(page);
     await expect(pendingCards(page).first()).toContainText(attack);
     expect(await page.evaluate(() => (window as unknown as { __xss?: number }).__xss)).toBeUndefined();
     await expect(pendingList(page).locator("img")).toHaveCount(0);
   });
 
-  test("un nombre con comillas e intento de SQL se guarda como texto", async ({ page }) => {
+  test("un nombre con comillas e intento de SQL se guarda como texto", async () => {
     const attack = `Robert'); DROP TABLE customers;--`;
-    await bookAs(page, attack);
+    await bookAs(attack);
     expect(await count("customers")).toBe(1);
     const { rows } = await sql("SELECT customer_name FROM appointments");
     expect(rows[0].customer_name).toBe(attack);
@@ -50,7 +45,7 @@ test.describe("datos hostiles", () => {
 
   test("un nombre larguísimo sin espacios no rompe el panel en el móvil", async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 });
-    await bookAs(page, "A".repeat(60));
+    await bookAs("A".repeat(60));
     await login(page);
     await expect(pendingCards(page).first()).toBeVisible();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
@@ -71,14 +66,15 @@ test.describe("datos hostiles", () => {
       forgedStatus = forged.status();
       await route.abort();
     });
-    await page.getByRole("button", { name: "Reservar cita" }).click();
+    await submit(page).click();
     await expect.poll(() => forgedStatus, { message: "el envío falsificado debe haberse hecho" }).toBeGreaterThanOrEqual(400);
     expect(await count("appointments")).toBe(0);
   });
 });
 
 test.describe("uso real y torpe", () => {
-  test("en un celular lento, marcar un servicio antes de que cargue el JavaScript no se pierde", async ({ page }) => {
+  test("en un celular lento, el catálogo y la elección de servicio funcionan al cargar JavaScript", async ({ page }) => {
+    await login(page);
     let release = () => {};
     const javascript = new Promise<void>((resolve) => (release = resolve));
     await page.route("**/_next/static/chunks/**/*.js", async (route) => {
@@ -86,41 +82,56 @@ test.describe("uso real y torpe", () => {
       await route.continue();
     });
 
-    await page.goto("/reservar", { waitUntil: "commit" });
-    await page.getByLabel(/Corte clásico/).check();
+    await page.goto("/panel/reservar", { waitUntil: "commit" });
     release();
-
-    await expect(page.getByRole("button", { name: "Continuar" })).toBeEnabled();
-    await expect(page.getByLabel(/Corte clásico/)).toBeChecked();
-    await expect(page.getByLabel("Resumen de tu reserva")).toContainText("S/ 30.00");
+    const service = page.getByRole("button", { name: /Corte clásico/ });
+    await expect(service).toBeVisible();
+    // Confirma que la selección sí responde una vez recuperada la conexión.
+    await expect(async () => {
+      if (await service.getAttribute("aria-pressed") === "true") {
+        await service.click();
+        await expect(service).toHaveAttribute("aria-pressed", "false", { timeout: 1000 });
+      }
+      await service.click();
+      await expect(service).toHaveAttribute("aria-pressed", "true", { timeout: 1000 });
+    }).toPass();
+    const cejas = page.getByRole("button", { name: /^Cejas / });
+    if (await cejas.getAttribute("aria-pressed") === "true") await cejas.click();
+    await expect(page.getByText("Total: S/ 30.00")).toBeVisible();
   });
 
   test("el doble clic en Reservar crea una sola cita", async ({ page }) => {
     await bookUntilData(page);
     await fillData(page);
-    await page.getByRole("button", { name: "Reservar cita" }).dblclick();
-    await expect(page.getByRole("heading", { name: "Reserva registrada" })).toBeVisible();
+    await submit(page).dblclick();
+    await expect(confirmed(page)).toBeVisible();
     expect(await count("appointments")).toBe(1);
   });
 
-  test("recargar a mitad de la reserva no pierde lo elegido", async ({ page }) => {
-    await chooseServices(page, [/Corte clásico/, /Cejas/]);
-    await chooseBarber(page, "Luis");
-    await chooseDay(page);
-    const day = new URL(page.url()).searchParams.get("dia");
+  test("recargar una reserva manual conserva el día enlazado y no crea citas", async ({ page }) => {
+    await login(page);
+    const day = new Date(Date.now() + 3 * 86_400_000);
+    while (day.getUTCDay() === 0) day.setUTCDate(day.getUTCDate() + 1);
+    const date = day.toISOString().slice(0, 10);
+    await page.goto(`/panel/reservar?dia=${date}`);
+    const selected = page.getByRole("list", { name: "Elegir día" }).getByRole("button", { pressed: true });
+    const { weekday, day: dayOfMonth, month } = formatDayParts(date);
+    const name = new RegExp(`^${weekday} ${dayOfMonth} ${month}$`, "i");
+    await expect(selected).toHaveAccessibleName(name);
     await page.reload();
-    await expect(page.getByRole("heading", { name: /Qué día/ })).toBeVisible();
-    await expect(page.getByLabel("Resumen de tu reserva")).toContainText("S/ 40.00");
-    expect(new URL(page.url()).searchParams.get("dia")).toBe(day);
+    await expect(page.getByRole("heading", { name: "Día y hora disponible" })).toBeVisible();
+    await expect(selected).toHaveAccessibleName(name);
+    expect(await count("appointments")).toBe(0);
   });
 
   test("volver atrás tras reservar no duplica la cita", async ({ page }) => {
     await bookUntilData(page);
     await fillData(page);
-    await page.getByRole("button", { name: "Reservar cita" }).click();
-    await expect(page.getByRole("heading", { name: "Reserva registrada" })).toBeVisible();
+    await submit(page).click();
+    await expect(confirmed(page)).toBeVisible();
+    await page.getByRole("link", { name: "Ver en la agenda" }).click();
     await page.goBack();
-    await expect(page.getByRole("heading", { name: "Reserva registrada" })).toHaveCount(0);
+    await expect(page).toHaveURL(/\/panel\/reservar/);
     expect(await count("appointments")).toBe(1);
   });
 
@@ -133,9 +144,9 @@ test.describe("uso real y torpe", () => {
 
     const shown = await bookUntilData(page);
     await fillData(page);
-    await page.getByRole("button", { name: "Reservar cita" }).click();
-    await expect(page.getByRole("heading", { name: "Reserva registrada" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Reserva registrada" }).locator("..")).toContainText(shown);
+    await submit(page).click();
+    await expect(confirmed(page)).toBeVisible();
+    await expect(page.getByText(shown, { exact: true })).toBeVisible();
 
     const { rows } = await sql("SELECT to_char(starts_at AT TIME ZONE 'America/Lima', 'HH24:MI') AS hora FROM appointments");
     expect(rows[0].hora).toBe(shown);
@@ -144,10 +155,10 @@ test.describe("uso real y torpe", () => {
   });
 
   test("dos pestañas del panel: la segunda ve un aviso, no un error", async ({ page, context }) => {
-    await bookAs(page, "Cliente Prueba");
+    await bookAs("Cliente Prueba");
     await login(page);
     const other = await context.newPage();
-    await other.goto("/panel");
+    await other.goto("/panel?vista=dia");
 
     await page.getByRole("button", { name: "Confirmar cita" }).click();
     await expect(page.getByText("Nada por confirmar.")).toBeVisible();
@@ -178,7 +189,7 @@ test.describe("catálogo en situaciones raras", () => {
 
   test("lo oculto no se ofrece en la web ni en la reserva", async ({ page }) => {
     await sql("UPDATE services SET active = false WHERE name = 'Fade'");
-    await sql("UPDATE barbers SET active = false WHERE name = 'Barbero invitado'");
+    await sql("UPDATE barbers SET active = false WHERE name = 'Keyler'");
     await sql("UPDATE products SET active = false WHERE name = 'Cera mate'");
 
     await page.goto("/");
@@ -186,41 +197,46 @@ test.describe("catálogo en situaciones raras", () => {
     await expect(page.getByRole("link", { name: /Fade/ })).toHaveCount(0);
     await expect(page.getByText("Cera mate")).toHaveCount(0);
 
+    await login(page);
     await chooseServices(page, [/Corte clásico/]);
-    await expect(page.getByLabel(/Fade/)).toHaveCount(0);
-    await expect(page.getByRole("main").getByRole("link", { name: "Barbero invitado" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Fade/ })).toHaveCount(0);
+    await expect(professionals(page).getByRole("button", { name: "Keyler" })).toHaveCount(0);
     await chooseBarber(page, "Luis");
     await chooseDay(page);
     await chooseFirstHour(page);
-    await expect(page.getByRole("button", { name: "Añadir Cera mate" })).toHaveCount(0);
+    await expect(submit(page)).toBeEnabled();
   });
 
   test("sin servicios la web lo dice y no se puede continuar", async ({ page }) => {
     await sql("UPDATE services SET active = false");
     await page.goto("/");
     await expect(page.getByText("Estamos actualizando nuestra carta de servicios.")).toBeVisible();
-    await page.goto("/reservar");
-    await expect(page.getByRole("button", { name: "Continuar" })).toBeDisabled();
+    await login(page);
+    await page.goto("/panel/reservar");
+    await expect(page.getByRole("heading", { name: "Aún no hay servicios visibles" })).toBeVisible();
+    await expect(submit(page)).toHaveCount(0);
   });
 
   test("sin horario configurado la reserva lo explica en vez de romperse", async ({ page }) => {
     await sql("DELETE FROM business_hours");
+    await login(page);
     await chooseServices(page, [/Corte clásico/]);
-    await page.getByRole("main").getByRole("link", { name: "Luis" }).click();
-    await expect(page.getByText(/no hay días disponibles/)).toBeVisible();
+    await chooseBarber(page, "Luis");
+    await expect(page.getByText("Ese día la barbería está cerrada.")).toBeVisible();
+    await expect(submit(page)).toBeDisabled();
   });
 
   test("un barbero de vacaciones no ofrece horas, pero el otro sí", async ({ page }) => {
     await sql(`INSERT INTO schedule_blocks (barber_id, starts_at, ends_at)
       SELECT id, now() - interval '1 day', now() + interval '30 days' FROM barbers WHERE name = 'Luis'`);
+    await login(page);
     await chooseServices(page, [/Corte clásico/]);
     await chooseBarber(page, "Luis");
     await expect(page.getByText(/No quedan horas libres ese día con Luis/)).toBeVisible();
 
-    await page.getByRole("link", { name: "Atrás" }).click();
-    await chooseBarber(page, "Barbero invitado");
+    await chooseBarber(page, "Keyler");
     await chooseDay(page);
-    await expect(page.getByRole("region", { name: "Mañana" }).getByRole("link").first()).toBeVisible();
+    await expect(availableHours(page).first()).toBeVisible();
   });
 });
 

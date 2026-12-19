@@ -19,7 +19,6 @@ import {
 } from "@/core/entities/confirmation";
 import { normalizePhone } from "@/core/entities/customer";
 import { SlotUnavailableError } from "@/core/errors/domain-errors";
-import { shopDateOf } from "@/core/scheduling/availability";
 import { CUSTOMER_CANCEL_MIN_MINUTES } from "@/core/scheduling/booking-policy";
 
 export interface BookingConfirmationDeps {
@@ -33,10 +32,6 @@ export interface BookingConfirmationDeps {
   messaging: IMessagingService | null;
   /** Número conectado a la API, al que el cliente escribe para confirmar. Aparte del WhatsApp de Luis. */
   confirmationNumber: string | null;
-  /** Dirección pública de la web, para enlazar a la reserva en los mensajes. */
-  siteUrl?: string;
-  /** Con el asistente de IA activo se reserva escribiendo en este mismo chat: /reservar queda para Luis. */
-  rebookByChat?: boolean;
   now: () => Date;
   randomBytes: (length: number) => Uint8Array;
 }
@@ -146,16 +141,6 @@ export class BookingConfirmationUseCase implements AiAssistantPort {
     return { kind: "inactive" };
   }
 
-  /** La web en el paso de elegir hora, con sus mismos servicios, barbero y día: ahí ve las horas libres. */
-  private rebookLink(appointment: Appointment): string | null {
-    if (this.deps.rebookByChat || !this.deps.siteUrl) return null;
-    const params = new URLSearchParams({ paso: "3" });
-    for (const s of appointment.services) params.append("servicios", s.serviceId);
-    params.append("barbero", appointment.barberId);
-    params.append("dia", shopDateOf(appointment.slot.start));
-    return `${this.deps.siteUrl}/reservar?${params}`;
-  }
-
   /**
    * Avisa a cada cliente de que su hora quedó libre por no confirmar a tiempo (otro la tomó o venció), con la
    * plantilla aprobada: el cliente no ha escrito en 24 h. Un aviso fallido no impide los demás.
@@ -179,11 +164,7 @@ export class BookingConfirmationUseCase implements AiAssistantPort {
   }
 
   private async reply(outcome: MessageOutcome): Promise<string> {
-    const book = this.deps.rebookByChat
-      ? "Si quieres otra hora, escríbeme por aquí y te ayudo a reservarla."
-      : this.deps.siteUrl
-        ? `Reserva otra hora aquí: ${this.deps.siteUrl}/reservar`
-        : "Reserva otra hora en nuestra web.";
+    const book = "Si quieres otra hora, escríbeme por aquí y te ayudo a reservarla.";
     switch (outcome.kind) {
       case "confirmed": {
         const { appointment } = outcome;
@@ -200,9 +181,7 @@ export class BookingConfirmationUseCase implements AiAssistantPort {
       case "already-confirmed":
         return "Tu cita ya estaba confirmada. ¡Te esperamos!";
       case "slot-taken": {
-        const link = this.rebookLink(outcome.appointment);
-        const next = link ? `Mira las horas libres que quedan aquí: ${link}` : book;
-        return `Lo sentimos: como no se confirmó a tiempo, tu hora del ${shopDateTime(outcome.appointment.slot.start)} ya no está disponible. ${next}`;
+        return `Lo sentimos: como no se confirmó a tiempo, tu hora del ${shopDateTime(outcome.appointment.slot.start)} ya no está disponible. ${book}`;
       }
       case "inactive":
         return `Esa cita ya no está activa. ${book}`;

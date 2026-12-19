@@ -1,4 +1,4 @@
-import { Appointment, AppointmentStatus, type ProductLine, totalDuration } from "@/core/entities/appointment";
+import { Appointment, type AppointmentSource, AppointmentStatus, type ProductLine, totalDuration } from "@/core/entities/appointment";
 import { type Customer, normalizePhone } from "@/core/entities/customer";
 import { TimeSlot } from "@/core/entities/time-slot";
 import {
@@ -22,6 +22,7 @@ export interface CreateAppointmentInput {
   products?: readonly { productId: string; quantity: number }[];
   customer: { name: string; phone: string };
   start: Date;
+  source?: AppointmentSource;
 }
 
 export interface BookingResult {
@@ -54,7 +55,7 @@ export class CreateAppointmentUseCase {
       shopDateOf(input.start),
       totalDuration(services),
       bookingArea(services),
-      { now: bookedAt },
+      { now: bookedAt, primaryAreaOnly: input.source === "WHATSAPP" },
     );
     const candidates = byBarber
       .filter((b) => b.slots.some((slot) => slot.start.getTime() === input.start.getTime()))
@@ -101,6 +102,7 @@ export class CreateAppointmentUseCase {
         bookedAt,
         services: lines,
         products,
+        source: input.source,
       });
       try {
         await this.deps.appointments.save(appointment, displacing);

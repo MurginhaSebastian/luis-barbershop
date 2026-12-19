@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarDays, CalendarPlus, Clock, ExternalLink, Globe, KeyRound, LogOut, MessageSquare, Package, Scissors, Users } from "lucide-react";
+import { CalendarDays, Clock, ExternalLink, Globe, KeyRound, LogOut, MessageSquare, Package, Scissors } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -11,11 +11,9 @@ import { cn } from "@/presentation/lib/utils";
 
 const SECTIONS = [
   { href: "/panel", label: "Agenda", Icon: CalendarDays },
-  { href: "/panel/reservar", label: "Reservar", Icon: CalendarPlus },
   { href: "/panel/chats", label: "Chats", Icon: MessageSquare },
   { href: "/panel/servicios", label: "Servicios", Icon: Scissors },
   { href: "/panel/productos", label: "Productos", Icon: Package },
-  { href: "/panel/barberos", label: "Barberos", Icon: Users },
   { href: "/panel/equipo", label: "Equipo y Accesos", Icon: KeyRound },
   { href: "/panel/horario", label: "Horarios", Icon: Clock },
   { href: "/panel/web", label: "Web", Icon: Globe },
@@ -31,9 +29,15 @@ const item =
 export function PanelShell({ role, logout, children }: { role?: StaffRole; logout: () => Promise<void>; children: ReactNode }) {
   const pathname = usePathname();
   const current = useRef<HTMLAnchorElement>(null);
+  const nav = useRef<HTMLElement>(null);
   // En el móvil las secciones se deslizan: la actual debe quedar a la vista.
   useEffect(() => {
-    current.current?.scrollIntoView({ block: "nearest", inline: "center" });
+    const menu = nav.current;
+    const link = current.current;
+    if (!menu || !link || menu.scrollWidth <= menu.clientWidth) return;
+    const menuRect = menu.getBoundingClientRect();
+    const linkRect = link.getBoundingClientRect();
+    menu.scrollLeft += linkRect.left + linkRect.width / 2 - menuRect.left - menuRect.width / 2;
   }, [pathname]);
 
   if (pathname === "/panel/entrar") return children;
@@ -48,9 +52,9 @@ export function PanelShell({ role, logout, children }: { role?: StaffRole; logou
             <span className="font-eyebrow text-label-sm text-gold uppercase">Panel</span>
           </p>
         </div>
-        <nav aria-label="Secciones del panel" className="flex min-w-0 gap-1 overflow-x-auto px-3 pb-2 lg:flex-1 lg:flex-col lg:overflow-visible lg:py-4">
+        <nav ref={nav} aria-label="Secciones del panel" className="flex min-w-0 gap-1 overflow-x-auto overscroll-x-contain px-3 pb-2 lg:flex-1 lg:flex-col lg:overflow-visible lg:py-4">
           {sections.map(({ href, label, Icon }) => {
-            const active = pathname === href;
+            const active = pathname === href || (href === "/panel" && pathname === "/panel/reservar") || (href === "/panel/equipo" && pathname === "/panel/barberos");
             return (
               <Link
                 key={href}

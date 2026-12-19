@@ -1,14 +1,22 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Suspense } from "react";
 import { z } from "zod";
 import { shopDateOf } from "@/core/scheduling/availability";
-import { getUseCases, getVapidPublicKey } from "@/infrastructure/container";
+import { getAssistantWhatsApp, getUseCases, getVapidPublicKey } from "@/infrastructure/container";
+import { STATION_LABELS } from "@/core/entities/station";
 import { AgendaView } from "@/presentation/components/panel/agenda-view";
 import { AutoRefresh } from "@/presentation/components/panel/auto-refresh";
 import { PushToggle } from "@/presentation/components/panel/push-toggle";
+import { STATUS } from "@/presentation/components/panel/appointment-status";
+import { StationCard } from "@/presentation/components/panel/station-card";
+import { StationShare } from "@/presentation/components/panel/station-share";
+import { StationTimeline } from "@/presentation/components/panel/station-timeline";
+import { stationLinks } from "@/presentation/lib/station-links";
+import type { StaffSession } from "@/core/entities/staff-access";
 import { changeStatusAction } from "./actions";
 import { sendTestPushAction, subscribePushAction, unsubscribePushAction } from "./push-actions";
-import { requirePanelSession } from "./session";
+import { requireOwner } from "./session";
 
 export const metadata: Metadata = { title: "Agenda" };
 
@@ -25,14 +33,19 @@ export default function PanelPage({ searchParams }: PageProps<"/panel">) {
 }
 
 async function Panel({ searchParams }: Pick<PageProps<"/panel">, "searchParams">) {
-  await requirePanelSession();
-  const today = shopDateOf(new Date());
+  const owner = await requireOwner();
+  const now = new Date();
+  const today = shopDateOf(now);
   const params = await searchParams;
+  if (params.dia === undefined && params.vista === undefined) {
+    return <><OwnerTabs current="estaciones" /><OwnerStations owner={owner} now={now} params={params} /></>;
+  }
   const date = z.iso.date().catch(today).parse(params.dia);
   const view = z.enum(["dia", "semana", "mes"]).catch("dia").parse(params.vista);
   const agenda = await getUseCases().getAgenda.execute({ date, view });
   return (
     <>
+      <OwnerTabs current="calendario" />
       <AgendaView
         agenda={agenda}
         date={date}
@@ -51,5 +64,87 @@ async function Panel({ searchParams }: Pick<PageProps<"/panel">, "searchParams">
       />
       <AutoRefresh />
     </>
+  );
+}
+
+function OwnerTabs({ current }: { current: "estaciones" | "calendario" }) {
+  return (
+    <nav aria-label="Agenda y estaciones" className="mb-4 grid grid-cols-2 gap-1 rounded-lg border border-dark-outline bg-dark-canvas p-1 text-on-dark-canvas sm:mb-6">
+      {[{ id: "calendario", label: "Calendario", href: "/panel?vista=dia" }, { id: "estaciones", label: "Estaciones de hoy", href: "/panel" }].map((tab) => (
+        <Link key={tab.id} href={tab.href} aria-current={current === tab.id ? "page" : undefined}
+          className={`flex min-h-12 items-center justify-center rounded-md px-3 text-center font-semibold focus-visible:outline-2 focus-visible:outline-gold ${current === tab.id ? "bg-gold text-on-gold" : "hover:bg-dark-elevated"}`}>
+          {tab.label}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
+async function OwnerStations({ owner, now, params }: {
+  owner: StaffSession; now: Date; params: Awaited<PageProps<"/panel">["searchParams"]>;
+}) {
+  const { listActiveStations, getStationDay } = getUseCases();
+  const profiles = await listActiveStations();
+  const days = (await Promise.all(profiles.map((profile) => getStationDay.execute(owner, profile, now))))
+    .filter((day) => day !== null);
+  const columns = Object.entries(STATION_LABELS);
+  const labels = new Map(profiles.map(({ staffId, name }) => [staffId, name]));
+  const number = getAssistantWhatsApp();
+  const staff = typeof params.profesional === "string" && labels.has(params.profesional) ? params.profesional : "";
+  const status = typeof params.estado === "string" && Object.hasOwn(STATUS, params.estado) ? params.estado : "";
+  const timeline = days.flatMap((day) => day.timeline)
+    .filter((appointment) => (!staff || appointment.staffId === staff) && (!status || appointment.status === status))
+    .sort((a, b) => a.start.getTime() - b.start.getTime());
+
+  return (
+    <div className="space-y-6 rounded-2xl bg-dark-canvas p-4 text-on-dark-canvas sm:p-6">
+      <h2 className="font-heading text-4xl">Estaciones de hoy</h2>
+      <section aria-label="Estaciones" className="grid gap-4 md:grid-cols-2">
+        {columns.map(([slug, label]) => {
+          const day = days.find(({ profile }) => profile.slug === slug);
+          return day ? (
+            <div key={slug} className="space-y-2">
+              <StationCard day={day} asOf={now.getTime()} />
+              <details className="rounded-lg border border-dark-outline p-2">
+                <summary className="cursor-pointer p-1 text-sm text-gold">Enlace y QR · {day.profile.name}</summary>
+                <StationShare links={stationLinks(number, day.profile)} name={day.profile.name} />
+              </details>
+            </div>
+          ) : (
+            <article key={slug} className="rounded-xl border border-dark-outline bg-dark-elevated p-5">
+              <h3 className="font-headline text-lg">{label}</h3>
+              <p className="mt-2 text-sm text-dark-muted">Fuera de servicio</p>
+            </article>
+          );
+        })}
+      </section>
+      <div className="flex flex-wrap items-center gap-4">
+        <Link href="/panel/reservar" className="inline-flex min-h-11 items-center rounded-lg bg-gold px-4 font-semibold text-black">
+          + Agendar cita manual
+        </Link>
+      </div>
+      <section className="space-y-3" aria-labelledby="turnos-hoy">
+        <h2 id="turnos-hoy" className="font-headline text-xl">Turnos de hoy</h2>
+        <form action="/panel" method="get" className="flex flex-wrap items-end gap-3">
+          <label className="grid gap-1 text-sm">
+            Profesional
+            <select name="profesional" defaultValue={staff} className="min-h-11 rounded-lg border border-dark-outline bg-dark-elevated px-2">
+              <option value="">Todos</option>
+              {profiles.map(({ staffId, name }) => <option key={staffId} value={staffId}>{name}</option>)}
+            </select>
+          </label>
+          <label className="grid gap-1 text-sm">
+            Estado
+            <select name="estado" defaultValue={status} className="min-h-11 rounded-lg border border-dark-outline bg-dark-elevated px-2">
+              <option value="">Todos</option>
+              {Object.entries(STATUS).map(([value, item]) => <option key={value} value={value}>{item.short}</option>)}
+            </select>
+          </label>
+          <button type="submit" className="min-h-11 rounded-lg border border-gold/40 px-3 text-sm text-gold">Filtrar</button>
+        </form>
+        <StationTimeline appointments={timeline} staffNames={labels} />
+      </section>
+      <AutoRefresh />
+    </div>
   );
 }

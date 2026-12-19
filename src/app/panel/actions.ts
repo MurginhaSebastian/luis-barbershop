@@ -49,7 +49,7 @@ export async function loginAction(_prev: LoginState, form: FormData): Promise<Lo
 }
 
 // Poner en riesgo y vencer es cosa del sistema (ciclo de confirmaciones), no un botón del panel.
-const statusChange = z.object({ id: z.uuid(), status: z.enum(AppointmentStatus).exclude(["EXPIRED", "AT_RISK"]) }).strict();
+const statusChange = z.strictObject({ id: z.uuid(), status: z.enum(AppointmentStatus).exclude(["EXPIRED", "AT_RISK", "IN_PROGRESS"]) });
 
 export async function changeStatusAction(id: string, status: AppointmentStatus): Promise<{ error?: string }> {
   await requirePanelSession({ mutation: true });

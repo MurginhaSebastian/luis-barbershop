@@ -26,7 +26,7 @@ test("el primer turno se presenta en una línea y reserva los avisos para despu�
   expect(prompt).toContain("Si no hay historial en las últimas 4 horas, preséntate una sola vez");
   expect(prompt).toContain("¡Hola! Soy el bot de D'luiss Barber Shop. Te ayudo a agendar, cambiar o cancelar citas.");
   expect(prompt).toContain("En ese mismo mensaje responde o avanza con lo que el cliente pidió");
-  expect(prompt).toContain("Nunca menciones comandos para hablar con Luis ni invites a pedir hablar con el dueño en el saludo");
+  expect(prompt).toContain("Nunca menciones comandos para hablar con el dueño ni invites a pedir hablar con el dueño en el saludo");
   expect(prompt).toContain("Menciona los recordatorios solo después de guardar la cita");
   expect(prompt).not.toContain("sin crear cuenta");
   expect(prompt).toContain("En los siguientes mensajes sigue el hilo sin volver a saludar");
@@ -97,8 +97,8 @@ test("el prompt señala el inicio y entiende servicios, vocativos y mensajes neu
   const first = t.bodies()[0].messages[0].content;
   expect(first).toContain("Si CONTEXTO indica INICIO DE CHAT, haz la presentación");
   expect(t.bodies()[0].messages.at(-1).content).toContain("INICIO DE CHAT: sin historial en las últimas 4 horas");
-  expect(first).toContain("corte, clásico, fade, degradado, taper, mullet");
-  expect(first).toContain("tinturación, balayage, iluminación");
+  expect(first).toContain("solo reconoce como servicios y profesionales reservables los que figuran en CATÁLOGO");
+  expect(first).not.toContain("corte, clásico, fade, degradado, taper, mullet");
   expect(first).toContain("amigo, amiga, bro o maestro como saludos al local");
   expect(first).toContain("disculpe u ok, contesta brevemente según el hilo y sin ofrecer horarios");
   expect(t.bodies()[1].messages.at(-1).content).not.toContain("INICIO DE CHAT:");
@@ -215,6 +215,34 @@ describe("memoria persistente", () => {
     };
     return { memory, draft: () => draft, pending: () => pending };
   }
+
+  test.each([
+    ["Hola, quiero reservar una cita con Keyler", "Keyler", "barberia", "Barbería"],
+    ["Hola, quiero reservar una cita en Spa con Jessi", "Jessi", "spa", "Spa"],
+    ["Hola, quiero cortarme con Keyler", "Keyler", "barberia", "Barbería"],
+    ["Hola, quiero cortarme con Miguel", "Miguel", "barberia", "Barbería"],
+    ["Hola, quiero cortarme con Luis", "Luis", "barberia", "Barbería"],
+    ["Hola, quiero reservar en Spa con Jessi", "Jessi", "spa", "Spa"],
+  ])("el enlace prellenado reconoce el profesional en el primer turno: %s", async (incoming, name, area, label) => {
+    const state = makeMemory();
+    const t = makeAssistant([], [{ id: "profesional", name, active: true, areas: [area] }],
+      undefined, undefined, undefined, undefined, state.memory);
+    await t.assistant.handleMessage(message(incoming));
+    expect(state.draft()).toMatchObject({ barberId: "profesional" });
+    expect(t.sendText).toHaveBeenCalledWith(ME, expect.stringContaining(`con ${name} en ${label}. ¿Qué servicio buscas y para qué día?`));
+    expect(t.fetchImpl).not.toHaveBeenCalled();
+    expect(systemPrompt()).toContain("pide al cliente que elija explícitamente a esa persona");
+  });
+
+  test("un enlace con un nombre nuevo del catálogo reconoce su área vigente sin lista fija", async () => {
+    const state = makeMemory();
+    const t = makeAssistant([], [{ id: "new", name: "María Sol", active: true, areas: ["spa", "barberia"] }],
+      undefined, undefined, undefined, undefined, state.memory);
+    await t.assistant.handleMessage(message("Hola, quiero reservar en Spa con María Sol"));
+    expect(state.draft()).toMatchObject({ barberId: "new" });
+    expect(t.sendText).toHaveBeenCalledWith(ME, expect.stringContaining("con María Sol en Spa"));
+    expect(t.fetchImpl).not.toHaveBeenCalled();
+  });
 
   test.each(["sí", "dale"])("consulta a las 7 sin servicio, guarda la propuesta con los datos y aplica solo un %s", async (yes) => {
     const state = makeMemory();
@@ -342,6 +370,28 @@ describe("memoria persistente", () => {
     ], undefined, undefined, undefined, undefined, undefined, state.memory);
     await t.assistant.handleMessage(message("Fade mañana"));
     expect(state.draft()).toMatchObject({ barberId: "b1", serviceIds: [FADE.id], date: "2026-11-17" });
+    expect(t.executeTool).toHaveBeenCalledWith(
+      expect.objectContaining({ arguments: expect.objectContaining({ barberId: "b1" }) }), expect.anything(),
+    );
+  });
+
+  test("bloquea una reserva con otro barbero hasta que el cliente lo elija explícitamente", async () => {
+    const state = makeMemory();
+    const booking = { serviceIds: [FADE.id], barberId: "b2", customerName: "Pedro", startTime: "2026-11-17T17:00:00-05:00" };
+    const t = makeAssistant([
+      groq({ tool_calls: [call("book", "reservar_cita", booking)] }),
+      groq({ content: "¿Prefieres atenderte con Miguel?" }),
+      groq({ tool_calls: [call("book", "reservar_cita", booking)] }),
+    ], [{ id: "b1", name: "Keyler", active: true }, { id: "b2", name: "Miguel", active: true }],
+    undefined, undefined, undefined, undefined, state.memory);
+    await t.assistant.handleMessage(message("Hola, quiero reservar una cita con Keyler"));
+    await t.assistant.handleMessage(message("Fade mañana a las 5 pm"));
+    expect(t.executeTool).not.toHaveBeenCalled();
+    expect(state.draft()).toMatchObject({ barberId: "b1" });
+    await t.assistant.handleMessage(message("Miguel"));
+    expect(t.executeTool).toHaveBeenCalledWith(
+      { name: "reservar_cita", arguments: booking }, expect.objectContaining({ prepareBooking: true }),
+    );
   });
 });
 
@@ -616,7 +666,7 @@ describe("respuestas fijas", () => {
   test("el prompt reserva la derivación para una petición explícita o un asunto ajeno", async () => {
     const t = makeAssistant([groq({ content: "ok" })]);
     await t.assistant.handleMessage(message("quiero info"));
-    expect(t.bodies()[0].messages[0].content).toContain("Usa derivar_a_luis solo si el cliente pide por iniciativa propia hablar con Luis");
+    expect(t.bodies()[0].messages[0].content).toContain("Usa derivar_a_luis solo si el cliente pide por iniciativa propia hablar con el dueño");
     expect(t.bodies()[0].messages[0].content).not.toContain("+51900000000");
   });
 });
@@ -670,7 +720,7 @@ describe("traspaso a Luis en un chat compartido", () => {
     await t.assistant.handleMessage(message("¿Me ayudan a buscar trabajo?"));
     const prompt = t.bodies()[0].messages[0].content;
     expect(prompt).toContain("No ofrezcas la derivación en el saludo ni durante una reserva");
-    expect(prompt).toContain(HANDOFF_REPLY);
+    expect(prompt).toContain("el sistema envía la respuesta de derivación");
     expect(t.executeTool).toHaveBeenCalledExactlyOnceWith({ name: "derivar_a_luis", arguments: {} }, expect.objectContaining({ verifiedPhone: ME }));
     expect(t.sendText).toHaveBeenCalledExactlyOnceWith(ME, HANDOFF_REPLY);
     expect(t.pause.handoff).toHaveBeenCalledWith(ME);

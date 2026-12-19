@@ -7,6 +7,7 @@ import type { IScheduleRepository } from "@/application/ports/repositories/sched
 import { type Appointment, AppointmentStatus } from "@/core/entities/appointment";
 import { TimeSlot } from "@/core/entities/time-slot";
 import { addDays, shopDayRange, shopInstant, shopWeekday } from "@/core/scheduling/availability";
+import type { StaffSession } from "@/core/entities/staff-access";
 
 /** Lo que el barbero necesita ver de una cita, en datos planos para la pantalla. */
 export interface AgendaItem {
@@ -48,6 +49,8 @@ export interface Agenda {
 }
 
 export type AgendaView = "dia" | "semana" | "mes";
+export type PersonalCalendarItem = Pick<AgendaItem, "id" | "start" | "end" | "status" | "customerName" | "barberName" | "services">;
+export type CalendarAgenda = Pick<Agenda, "view" | "days" | "open" | "blocks" | "activeBarbers"> & { items: PersonalCalendarItem[] };
 
 /** Lunes (inclusive) de la semana de esa fecha. */
 const mondayOf = (date: string) => addDays(date, -((shopWeekday(date) + 6) % 7));
@@ -81,6 +84,31 @@ export interface GetAgendaDeps {
 
 export class GetAgendaUseCase {
   constructor(private readonly deps: GetAgendaDeps) {}
+
+  /** Calendario personal sin teléfonos, importes ni consultas de citas ajenas. */
+  async executePersonal(actor: StaffSession & { name: string }, date: string, view: "dia" | "semana"): Promise<CalendarAgenda> {
+    const days = visibleDays(date, view);
+    const range = TimeSlot.create(shopDayRange(days[0]).start, shopDayRange(days[days.length - 1]).end);
+    const weekdays = [...new Set(days.map(shopWeekday))];
+    const [appointments, blocks, hours] = await Promise.all([
+      this.deps.appointments.findByBarberInRange(actor.staffId, range),
+      this.deps.schedule.findBlocks(actor.staffId, range),
+      Promise.all(weekdays.map((weekday) => this.deps.schedule.findBusinessHours(weekday))),
+    ]);
+    return {
+      view, days, activeBarbers: [actor.name],
+      items: appointments.filter((a) => a.barberId === actor.staffId && a.slot.overlaps(range))
+        .toSorted((a, b) => a.slot.start.getTime() - b.slot.start.getTime())
+        .map((a) => ({
+          id: a.id, start: a.slot.start.toISOString(), end: a.slot.end.toISOString(), status: a.status,
+          customerName: a.customerName, barberName: actor.name, services: a.services.map((line) => line.name),
+        })),
+      blocks: blocks.map((b) => ({ barberName: actor.name, start: b.start.toISOString(), end: b.end.toISOString() })),
+      open: days.flatMap((day) => hours[weekdays.indexOf(shopWeekday(day))].map((hour) => ({
+        date: day, start: shopInstant(day, hour.openMinute).toISOString(), end: shopInstant(day, hour.closeMinute).toISOString(),
+      }))),
+    };
+  }
 
   async execute({ date, view = "dia" }: { date: string; view?: AgendaView }): Promise<Agenda> {
     const days = visibleDays(date, view);

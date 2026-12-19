@@ -17,6 +17,14 @@ export class SlotUnavailableError extends DomainError {
 
 export class BookingWindowError extends DomainError {}
 
+export class OutsideBusinessHoursError extends DomainError {
+  readonly code = "OUTSIDE_BUSINESS_HOURS";
+
+  constructor(message: string, readonly nextOpeningLabel: string | null) {
+    super(message);
+  }
+}
+
 export class TooManyActiveAppointmentsError extends DomainError {
   constructor(limit: number) {
     super(`Este celular ya tiene ${limit} citas por venir. Escríbenos por WhatsApp si necesitas otra.`);

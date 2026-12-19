@@ -95,8 +95,10 @@ export function readWhatsAppConfig(env: Record<string, string | undefined>): Wha
     WHATSAPP_VERIFY_TOKEN: verifyToken,
     WHATSAPP_API_URL: apiUrl,
   } = env;
-  const displayNumber = env.WHATSAPP_DISPLAY_NUMBER?.replace(/\D/g, "");
-  if (!token || !phoneNumberId || !appSecret || !verifyToken || !displayNumber) return null;
+  const configuredNumber = env.WHATSAPP_DISPLAY_NUMBER?.trim() ?? "";
+  const displayNumber = configuredNumber.replace(/\D/g, "");
+  if (!token || !phoneNumberId || !appSecret || !verifyToken ||
+    !/^\+?[\d\s()-]+$/.test(configuredNumber) || !/^[1-9]\d{7,14}$/.test(displayNumber)) return null;
   return { token, phoneNumberId, appSecret, verifyToken, displayNumber, ...(apiUrl && { apiUrl }) };
 }
 

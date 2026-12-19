@@ -5,6 +5,7 @@ import type { BookingDraft, PendingAction } from "@/infrastructure/assistant/con
 import type { IncomingMessage } from "@/application/ports/assistant";
 import type { ServiceArea } from "@/core/entities/catalog";
 import { STAFF_AREAS, STAFF_ROLES } from "@/core/entities/staff-access";
+import { APPOINTMENT_SOURCES } from "@/core/entities/appointment";
 
 const instant = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 
@@ -16,7 +17,9 @@ export const appointmentStatus = pgEnum("appointment_status", [
   "NO_SHOW",
   "EXPIRED",
   "AT_RISK",
+  "IN_PROGRESS",
 ]);
+export const appointmentSource = pgEnum("appointment_source", APPOINTMENT_SOURCES);
 
 export const staffRole = pgEnum("staff_role", STAFF_ROLES);
 export const staffArea = pgEnum("staff_area", STAFF_AREAS);
@@ -33,6 +36,8 @@ export const barbers = pgTable(
     id: uuid().primaryKey().defaultRandom(),
     name: text().notNull(),
     active: boolean().notNull().default(true),
+    /** Perfil ficticio retirado: se conserva únicamente para las referencias históricas. */
+    isDemo: boolean("is_demo").notNull().default(false),
     /** El dueño no se renombra ni se oculta; solo puede haber uno. */
     isOwner: boolean("is_owner").notNull().default(false),
     areas: text().array().$type<ServiceArea[]>().notNull().default(sql`'{barberia}'`),
@@ -52,6 +57,7 @@ export const barbers = pgTable(
   (t) => [
     uniqueIndex("barbers_one_owner_idx").on(t.isOwner).where(sql`${t.isOwner}`),
     check("barbers_areas_valid", sql`cardinality(${t.areas}) > 0 and ${t.areas} <@ array['barberia','spa']`),
+    check("barbers_demo_inactive", sql`not ${t.isDemo} or not ${t.active}`),
   ],
 );
 
@@ -123,7 +129,7 @@ export const scheduleBlocks = pgTable(
   ],
 );
 
-// La restricción que impide solapes por barbero está en las migraciones 0001 y 0009 (Drizzle no modela EXCLUDE).
+// La restricción EXCLUDE que impide solapes por barbero se mantiene en SQL.
 export const appointments = pgTable(
   "appointments",
   {
@@ -139,10 +145,17 @@ export const appointments = pgTable(
     confirmedAt: instant("confirmed_at"),
     /** Cuándo se le pidió confirmar, 35 min antes. */
     reminderSentAt: instant("reminder_sent_at"),
+    source: appointmentSource().notNull().default("LEGACY"),
+    startedAt: instant("started_at"),
+    completedAt: instant("completed_at"),
+    createdByStaffId: uuid("created_by_staff_id").references(() => barbers.id),
+    completedByStaffId: uuid("completed_by_staff_id").references(() => barbers.id),
+    shortDurationFlag: boolean("short_duration_flag").notNull().default(false),
   },
   (t) => [
     check("appointments_range", sql`${t.endsAt} > ${t.startsAt}`),
     index("appointments_barber_starts_idx").on(t.barberId, t.startsAt),
+    uniqueIndex("appointments_one_in_chair_idx").on(t.barberId).where(sql`${t.status} = 'IN_PROGRESS'`),
   ],
 );
 

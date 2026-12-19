@@ -1,8 +1,10 @@
--- Datos de ejemplo para desarrollo (ficticios; precios en céntimos de sol). Se puede repetir sin duplicar.
-INSERT INTO barbers (id, name, is_owner, areas) VALUES
-  ('10000000-0000-4000-8000-000000000001', 'Luis', true, '{barberia}'),
-  ('10000000-0000-4000-8000-000000000002', 'Barbero invitado', false, '{barberia}'),
-  ('10000000-0000-4000-8000-000000000003', 'Estilista invitada', false, '{spa}')
+-- Equipo inicial real y catálogo de ejemplo para desarrollo (precios en céntimos de sol).
+-- Se puede repetir sin duplicar ni sustituir los profesionales ya migrados.
+INSERT INTO barbers (id, name, slug, is_owner, areas) VALUES
+  ('10000000-0000-4000-8000-000000000001', 'Luis', 'luis', true, '{barberia}'),
+  ('10000000-0000-4000-8000-000000000002', 'Keyler', 'keyler', false, '{barberia}'),
+  ('10000000-0000-4000-8000-000000000003', 'Jessi', 'jessi', false, '{spa}'),
+  ('10000000-0000-4000-8000-000000000004', 'Miguel', 'miguel', false, '{barberia}')
 ON CONFLICT DO NOTHING;
 
 INSERT INTO services (id, name, duration_minutes, price_cents, area) VALUES

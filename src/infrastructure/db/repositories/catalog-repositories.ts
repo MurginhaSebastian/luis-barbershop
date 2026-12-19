@@ -5,6 +5,7 @@ import type { IServiceRepository } from "@/application/ports/repositories/servic
 import { CONSULTATION_CUT_ID, type Barber, type Product, type Service } from "@/core/entities/catalog";
 import type { Db } from "../client";
 import { barbers, products, services } from "../schema";
+import { activeRealBarbers, realBarbers } from "./barber-visibility";
 
 export class DrizzleServiceRepository implements IServiceRepository {
   constructor(private readonly db: Db) {}
@@ -63,11 +64,11 @@ export class DrizzleBarberRepository implements IBarberRepository {
   }
 
   async findAllActive(): Promise<Barber[]> {
-    return this.db.select(barberFields).from(barbers).where(eq(barbers.active, true)).orderBy(barbers.name);
+    return this.db.select(barberFields).from(barbers).where(activeRealBarbers).orderBy(barbers.name);
   }
 
   async findAll(): Promise<Barber[]> {
-    return this.db.select(barberFields).from(barbers).orderBy(barbers.name);
+    return this.db.select(barberFields).from(barbers).where(realBarbers).orderBy(barbers.name);
   }
 
   async save(barber: Barber): Promise<void> {
@@ -75,7 +76,7 @@ export class DrizzleBarberRepository implements IBarberRepository {
     await this.db.insert(barbers).values(row).onConflictDoUpdate({ target: barbers.id, set: {
       ...row, updatedAt: new Date(),
       tokenVersion: sql`${barbers.tokenVersion} + CASE WHEN ${barbers.active} IS DISTINCT FROM excluded.active THEN 1 ELSE 0 END`,
-    } });
+    }, setWhere: realBarbers });
   }
 }
 

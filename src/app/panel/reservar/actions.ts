@@ -10,7 +10,7 @@ import { ANY_BARBER } from "@/presentation/lib/booking-flow";
 import type { PanelBookingState, PanelSlotsResult } from "@/presentation/components/panel/panel-booking";
 import { requirePanelSession } from "../session";
 
-const slotsQuerySchema = z.object({
+const slotsQuerySchema = z.strictObject({
   serviceIds: z.array(z.uuid()).min(1).max(5),
   barberId: z.uuid().nullable(),
   date: z.iso.date(),
@@ -21,7 +21,7 @@ export async function getPanelSlotsAction(input: {
   barberId: string | null;
   date: string;
 }): Promise<PanelSlotsResult> {
-  await requirePanelSession();
+  await requirePanelSession({ forbiddenForStaff: true });
   const parsed = slotsQuerySchema.safeParse(input);
   if (!parsed.success) return { slots: [], closed: false, error: "Revisa el servicio y el día elegidos." };
 
@@ -51,7 +51,7 @@ export async function getPanelSlotsAction(input: {
   }
 }
 
-const createSchema = z.object({
+const createSchema = z.strictObject({
   barberId: z.union([z.uuid(), z.literal(ANY_BARBER)]).transform((v) => (v === ANY_BARBER ? null : v)),
   serviceIds: z.array(z.uuid()).min(1, "Elige al menos un servicio.").max(5),
   name: z.string().trim().min(2, "Escribe el nombre del cliente.").max(60, "El nombre es demasiado largo."),
@@ -68,7 +68,7 @@ const createSchema = z.object({
 });
 
 export async function createPanelAppointmentAction(_prev: PanelBookingState, form: FormData): Promise<PanelBookingState> {
-  await requirePanelSession({ mutation: true });
+  await requirePanelSession({ mutation: true, forbiddenForStaff: true });
   const parsed = createSchema.safeParse({
     barberId: form.get("barberId"),
     serviceIds: form.getAll("serviceIds"),

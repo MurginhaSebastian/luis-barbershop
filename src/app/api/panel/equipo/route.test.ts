@@ -1,6 +1,6 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import { POST } from "./route";
-import { staffCommand } from "@/app/panel/staff-schema";
+import { staffCommand, staffPinCommandForRole } from "@/app/panel/staff-schema";
 
 const mocks = vi.hoisted(() => ({ session: vi.fn(), db: vi.fn() }));
 vi.mock("@/app/panel/session", () => ({ getPanelSession: mocks.session }));
@@ -33,4 +33,21 @@ test("solo acepta campos de perfil y nombres sin HTML", () => {
   expect(staffCommand.safeParse({ ...create, name: "<script>alert(1)</script>" }).success).toBe(false);
   expect(staffCommand.safeParse({ ...create, role: "OWNER" }).success).toBe(false);
   expect(staffCommand.safeParse({ ...create, staffId: "otro" }).success).toBe(false);
+  expect(staffCommand.safeParse({ ...create, areas: ["SPA", "BARBERIA"] }).success).toBe(true);
+  expect(staffCommand.safeParse({ ...create, areas: [] }).success).toBe(false);
+  expect(staffCommand.safeParse({ ...create, areas: ["BARBERIA"] }).success).toBe(false);
+});
+
+test.each([
+  { role: "OWNER" as const, correct: "504932", wrong: "5049" },
+  { role: "STAFF" as const, correct: "5049", wrong: "504932" },
+])("Zod exige un PIN manual para el rol objetivo $role", ({ role, correct, wrong }) => {
+  const command = { type: "pin", id: "00000000-0000-4000-8000-000000000001", method: "password", credential: "prueba" };
+  const schema = staffPinCommandForRole(role);
+  expect(schema.safeParse({ ...command, pin: correct }).success).toBe(true);
+  expect(schema.safeParse({ ...command, pin: wrong }).success).toBe(false);
+  expect(schema.safeParse({ ...command, pin: "50493" }).success).toBe(false);
+  expect(schema.safeParse({ ...command, role }).success).toBe(false);
+  expect(schema.safeParse(command).success).toBe(false);
+  expect(staffCommand.safeParse(command).success).toBe(false);
 });

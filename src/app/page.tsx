@@ -1,5 +1,5 @@
 import { connection } from "next/server";
-import { Suspense } from "react";
+import { cache, Suspense } from "react";
 import { getAssistantWhatsApp, getUseCases } from "@/infrastructure/container";
 import { BookLink } from "@/presentation/components/landing/book-link";
 import { Hero, HeroActions, HeroMedia, HeroPerks } from "@/presentation/components/landing/hero";
@@ -17,10 +17,13 @@ import { describeOpening } from "@/presentation/lib/hours";
 import { jsonLdHtml, shopJsonLd } from "@/presentation/lib/json-ld";
 import { mapsHref } from "@/presentation/lib/maps";
 import { whatsappLink } from "@/presentation/lib/whatsapp";
+import { stationBookingMessage } from "@/core/entities/station";
 import { SITE_URL } from "./site-url";
 import { getSiteSettings } from "./site-settings";
 
-export default function Home() {
+type HomeParams = PageProps<"/">["searchParams"];
+
+export default function Home({ searchParams }: PageProps<"/">) {
   return (
     <main className="landing">
       {/* El armazón estático ya trae la portada; al llegar los ajustes se añade el botón de WhatsApp. */}
@@ -32,7 +35,7 @@ export default function Home() {
         }
         actions={
           <Suspense fallback={<HeroActions />}>
-            <HeroActionsWithSettings />
+            <HeroActionsWithSettings searchParams={searchParams} />
           </Suspense>
         }
         corners={
@@ -41,9 +44,7 @@ export default function Home() {
           </Suspense>
         }
       />
-      <Suspense fallback={<HeroPerks />}>
-        <HeroPerksWithSettings />
-      </Suspense>
+      <HeroPerks />
 
       <Suspense fallback={<p className={`${container} min-h-[40rem] bg-dark-canvas py-20 text-dark-muted`}>Cargando servicios…</p>}>
         <CatalogSections />
@@ -57,7 +58,7 @@ export default function Home() {
         <Suspense fallback={<BookLink className={barClass}>
             <ArrowLabel>Reservar cita</ArrowLabel>
           </BookLink>}>
-          <MobileBookBar />
+          <MobileBookBar searchParams={searchParams} />
         </Suspense>
       </div>
     </main>
@@ -66,10 +67,10 @@ export default function Home() {
 
 const barClass = `${arrowBtn("gold")} w-full [&>span:first-child]:flex-1 [&>span:first-child]:justify-center`;
 
-async function MobileBookBar() {
-  await connection();
+async function MobileBookBar({ searchParams }: { searchParams: HomeParams }) {
+  const { assistant, text } = await bookingContact(searchParams);
   return (
-    <BookLink assistant={getAssistantWhatsApp()} className={barClass}>
+    <BookLink assistant={assistant} text={text} className={barClass}>
       <ArrowLabel>Reservar cita</ArrowLabel>
     </BookLink>
   );
@@ -80,15 +81,19 @@ async function HeroMediaWithSettings() {
   return <HeroMedia image={images.hero} />;
 }
 
-// El asistente se lee tras esperar los ajustes (dentro de Suspense, en la petición); si la portada pasara a estática, quedaría fijado en el build.
-async function heroAssistantHref() {
-  await getSiteSettings();
+const bookingContact = cache(async (searchParams: HomeParams) => {
+  await connection();
   const assistant = getAssistantWhatsApp();
-  return assistant ? whatsappLink(assistant, "Hola, quiero reservar una cita") : undefined;
-}
+  const params = await searchParams;
+  const slug = params.profesional ?? params.barbero;
+  const profile = assistant && typeof slug === "string" && /^[a-z0-9-]{1,80}$/.test(slug)
+    ? await getUseCases().findActiveStation(slug) : null;
+  return { assistant, text: profile ? stationBookingMessage(profile.name, profile.area) : "Hola, quiero reservar una cita" };
+});
 
-async function HeroActionsWithSettings() {
-  return <HeroActions assistantHref={await heroAssistantHref()} />;
+async function HeroActionsWithSettings({ searchParams }: { searchParams: HomeParams }) {
+  const { assistant, text } = await bookingContact(searchParams);
+  return <HeroActions assistantHref={assistant ? whatsappLink(assistant, text) : undefined} />;
 }
 
 async function HeroCornersWithSettings() {
@@ -104,10 +109,6 @@ async function HeroCornersWithSettings() {
       ]}
     />
   );
-}
-
-async function HeroPerksWithSettings() {
-  return <HeroPerks assistantHref={await heroAssistantHref()} />;
 }
 
 async function ClosingWithSettings() {
@@ -142,7 +143,7 @@ async function CatalogSections() {
           {barberia.length > 0 ? (
             <>
               <p className="mx-auto mt-4 max-w-md text-center font-body text-body-lg text-dark-muted">
-                Toca un servicio para reservarlo. Puedes sumar otros en el siguiente paso.
+                Toca un servicio para pedirlo por WhatsApp.
               </p>
               <div className="mt-14">
                 <ServiceGallery services={barberia} assistant={assistant} />
@@ -174,7 +175,7 @@ async function CatalogSections() {
           whatsappHref={contact.whatsapp ? whatsappLink(contact.whatsapp, assistant ? "Hola, tengo una consulta." : undefined) : undefined}
         />
       )}
-      {sections.howToBook && <HowToBook assistant={assistant} address={contact.address} mapsUrl={mapsHref(contact)} />}
+      {sections.howToBook && <HowToBook address={contact.address} mapsUrl={mapsHref(contact)} />}
       {sections.about && <About image={images.about} />}
       {sections.whyUs && <WhyUs />}
       {sections.products && <Products products={products} />}
