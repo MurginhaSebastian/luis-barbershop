@@ -36,6 +36,7 @@ test("la portada prellena el profesional activo y el QR de espejo se descarga", 
     await image.scrollIntoViewIfNeeded();
     await expect(image).toBeVisible();
     await expect.poll(() => image.evaluate((element) => (element as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+    expect((await image.boundingBox())?.width).toBeGreaterThan(200);
   }
   await expect(page.getByRole("link", { name: "Mi silla", exact: true })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Calendario", exact: true })).toBeVisible();
@@ -49,7 +50,7 @@ test("la portada prellena el profesional activo y el QR de espejo se descarga", 
 
   const card = stations.getByRole("article").filter({ has: page.getByRole("heading", { name: "Silla 1 • Luis" }) });
   const chair = card.getByRole("img", { name: "Silla de barbería de Luis" });
-  await expect(chair).toHaveClass(/opacity-80/);
+  await expect(chair).toHaveClass(/opacity-95/);
   await card.getByRole("button", { name: "+ Al paso", exact: true }).click();
   const walk = page.getByRole("dialog", { name: "Cliente al paso" });
   await walk.getByText("Fade", { exact: true }).click();
@@ -82,7 +83,7 @@ test("la portada prellena el profesional activo y el QR de espejo se descarga", 
   await page.route((url) => url.searchParams.get("url") === "/images/chairs/jessi.png", (route) => route.abort());
   await page.reload();
   const spaFallback = stations.getByRole("img", { name: "Silla de Spa de Jessi" });
-  await spaFallback.scrollIntoViewIfNeeded();
+  await stations.getByRole("article").filter({ has: page.getByRole("heading", { name: /Jessi/ }) }).scrollIntoViewIfNeeded();
   await expect(spaFallback).toHaveJSProperty("tagName", "svg");
   await expect(spaFallback).toBeVisible();
 

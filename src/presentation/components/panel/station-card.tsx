@@ -13,7 +13,7 @@ import { cn } from "@/presentation/lib/utils";
 const sourceLabels: Record<AppointmentSource, string> = {
   WHATSAPP: "WhatsApp", PANEL: "Panel", WALK_IN: "Al paso", LEGACY: "Canal sin registrar",
 };
-const actionClass = "inline-flex min-h-11 items-center justify-center rounded-lg bg-gold px-4 py-2 font-semibold text-black hover:brightness-110 disabled:opacity-50";
+const actionClass = "inline-flex min-h-12 w-full items-center justify-center rounded-lg bg-gold px-4 py-3 font-semibold text-black hover:brightness-110 disabled:opacity-50";
 
 const chairImages = new Map([
   ["luis", "/images/chairs/luis.png"],
@@ -30,15 +30,15 @@ function StationIllustration({ profile, occupied }: { profile: StationProfile; o
   const Icon = spa ? Sparkles : Armchair;
 
   return (
-    <div className={cn("relative grid size-28 shrink-0 place-items-center rounded-xl sm:size-36",
+    <div className={cn("relative mx-auto grid aspect-square w-full max-w-80 place-items-center rounded-2xl",
       occupied ? "bg-gold/10" : "bg-dark-canvas/30")}>
       {image && !failed ? (
-        <Image src={image} alt={label} fill sizes="(min-width: 640px) 144px, 112px"
-          className={cn("object-contain p-1 transition-[opacity,filter] duration-300 motion-reduce:transition-none",
-            occupied ? "opacity-100 drop-shadow-[0_0_10px_rgba(212,175,55,0.5)]" : "opacity-80")}
+        <Image src={image} alt={label} fill sizes="(max-width: 400px) 80vw, 320px"
+          className={cn("object-contain transition-[opacity,filter] duration-300 motion-reduce:transition-none",
+            occupied ? "opacity-100 drop-shadow-[0_0_16px_rgba(212,175,55,0.5)]" : "opacity-95")}
           onError={() => setFailed(true)} />
       ) : (
-        <Icon role="img" aria-label={label} className={cn("size-12", occupied ? "text-gold" : "text-dark-muted")} />
+        <Icon role="img" aria-label={label} className={cn("size-24", occupied ? "text-gold" : "text-dark-muted")} />
       )}
     </div>
   );
@@ -97,8 +97,8 @@ export function StationCard({ day, asOf, staff }: { day: StationDay; asOf: numbe
   return (
     <article className={cn("space-y-4 rounded-xl border bg-dark-elevated p-4 text-on-dark-elevated sm:p-5",
       live ? "border-gold/55" : next ? "border-sky-400/45" : "border-emerald-400/45")}>
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0 space-y-2">
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="break-words font-headline text-lg">{day.label}{!staff && ` • ${profile.name}`}</h2>
           <span className={cn("inline-block rounded-full px-2 py-1 text-xs font-semibold",
             live ? "bg-gold/15 text-gold" : next ? "bg-sky-400/15 text-sky-200" : "bg-emerald-400/15 text-emerald-200")}>
@@ -172,7 +172,7 @@ export function StationCard({ day, asOf, staff }: { day: StationDay; asOf: numbe
           </label>
           {error && <p role="alert" className="text-sm text-red-200">{error}</p>}
           {!isWithinBusinessHours && businessHoursMessage && <p className="text-xs text-dark-muted" role="status">{businessHoursMessage}</p>}
-          <button type="submit" className={`${actionClass} w-full`} disabled={busy || !serviceId || !isWithinBusinessHours}>⚡ Sentar en silla ahora</button>
+          <button type="submit" className={actionClass} disabled={busy || !serviceId || !isWithinBusinessHours}>⚡ Sentar en silla ahora</button>
         </form>
       </dialog>}
     </article>
