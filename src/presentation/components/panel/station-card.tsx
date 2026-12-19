@@ -14,7 +14,7 @@ const sourceLabels: Record<AppointmentSource, string> = {
 const actionClass = "inline-flex min-h-11 items-center justify-center rounded-lg bg-gold px-4 py-2 font-semibold text-black hover:brightness-110 disabled:opacity-50";
 
 export function StationCard({ day, asOf, staff }: { day: StationDay; asOf: number; staff?: boolean }) {
-  const { profile, live, next, freeUntil, services, canOperate } = day;
+  const { profile, live, next, freeUntil, services, canOperate, isWithinBusinessHours, businessHoursMessage } = day;
   const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -44,7 +44,7 @@ export function StationCard({ day, asOf, staff }: { day: StationDay; asOf: numbe
       });
       if (!response.ok) {
         const result = await response.json().catch(() => null);
-        if (response.status === 409) router.refresh();
+        if (response.status === 409 || result?.code === "OUTSIDE_BUSINESS_HOURS") router.refresh();
         throw new Error(result?.error ?? "No se pudo registrar la atención.");
       }
       dialog.current?.close();
@@ -96,18 +96,21 @@ export function StationCard({ day, asOf, staff }: { day: StationDay; asOf: numbe
       ) : (
         <>
           <p className="text-dark-muted">{freeUntil ? `Libre hasta ${shopTime(freeUntil)}` : "Disponible"}</p>
-          {canOperate && <button type="button" className={actionClass} disabled={busy || services.length === 0}
+          {canOperate && <button type="button" className={actionClass} disabled={busy || !isWithinBusinessHours || services.length === 0}
             onClick={() => { setError(""); dialog.current?.showModal(); setModalOpen(true); }}>
             {staff ? "⚡ Cliente al paso (Ahora)" : "+ Al paso"}
           </button>}
         </>
+      )}
+      {canOperate && !isWithinBusinessHours && businessHoursMessage && (
+        <p className="text-xs text-dark-muted" role="status">{businessHoursMessage}</p>
       )}
       {error && !modalOpen && <p role="alert" className="text-sm text-red-200">{error}</p>}
       {canOperate && <dialog ref={dialog} aria-labelledby={titleId} onClose={() => { setModalOpen(false); setError(""); }}
         className="m-auto max-h-[85dvh] w-[min(94vw,34rem)] overflow-y-auto rounded-xl border border-dark-outline bg-dark-elevated p-5 text-on-dark-elevated backdrop:bg-black/70">
         <form className="space-y-4" onSubmit={(event) => {
           event.preventDefault();
-          void operate({ action: "walk-in", staffId, serviceId, customerName: name });
+          if (isWithinBusinessHours) void operate({ action: "walk-in", staffId, serviceId, customerName: name });
         }}>
           <div className="flex items-center justify-between gap-3">
             <h3 id={titleId} className="font-headline text-xl">Cliente al paso</h3>
@@ -134,7 +137,8 @@ export function StationCard({ day, asOf, staff }: { day: StationDay; asOf: numbe
               placeholder="Cliente al paso" className="block min-h-11 w-full rounded-lg border border-dark-outline bg-dark-canvas px-3" />
           </label>
           {error && <p role="alert" className="text-sm text-red-200">{error}</p>}
-          <button type="submit" className={`${actionClass} w-full`} disabled={busy || !serviceId}>⚡ Sentar en silla ahora</button>
+          {!isWithinBusinessHours && businessHoursMessage && <p className="text-xs text-dark-muted" role="status">{businessHoursMessage}</p>}
+          <button type="submit" className={`${actionClass} w-full`} disabled={busy || !serviceId || !isWithinBusinessHours}>⚡ Sentar en silla ahora</button>
         </form>
       </dialog>}
     </article>
