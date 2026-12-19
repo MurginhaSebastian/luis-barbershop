@@ -1,22 +1,25 @@
-| Portada `/` | 95 | 100 || Dispositivos | `npm run test:devices` | iPhone 15, iPad Mini, Pixel 7, Galaxy S9+ (320 px), Safari, Firefox y Edge 1920. Con capturas; 25 pasadas, 0 fallidas y 3 omitidas de 28 (24 de noviembre). La agenda del panel no se prueba en Safari/iPhone en local (no guardan la cookie segura sin HTTPS) || Navegador | `npm run test:e2e` | 254 pasadas, 0 fallidas y 4 omitidas (24 de noviembre): agenda en 320 px y escritorio, reserva (también la de spa), panel, WhatsApp de punta a punta (recordatorio, en riesgo, vencida, tomar una hora en riesgo), accesibilidad (axe), teclado, seguridad, móvil y escritorio || Mutación | `npm run test:mutation` | Rompe 81 reglas críticas a propósito y exige que alguna prueba lo note: 81 de 81 detectadas el 24 de noviembre || Cobertura | `npm run test:coverage` | 97,6 % de líneas, 96,5 % de sentencias, 90,9 % de ramas y 96,5 % de funciones (24 de noviembre; mínimo exigido: 90 %) || Lógica | `npm test` | 726 pruebas (24 de noviembre): reglas, casos de uso, acciones, herramientas y adaptador de IA (con Groq simulado) y repositorios contra Postgres real |# D'luiss Barber Shop: informe del proyecto
+# D'luiss Barber Shop: informe del proyecto
 
 Documento para entender qué se ha construido, qué se pidió, cómo está hecho y qué falta, pensado para
-consultarlo con un experto. Estado al **4 de diciembre de 2026**. Las mediciones históricas conservan su fecha.
+consultarlo con un experto. Estado al **19 de diciembre de 2026**, tras publicar las subfases 2.1 y 2.2.
+Las auditorías y mediciones históricas conservan su fecha.
 
 ---
 
 ## 1. Resumen en una página
 
 **Qué es.** Una web para una barbería en Trujillo (Perú):
-- los clientes reservan su hora en línea, sin crear cuenta;
-- el barbero (Luis) gestiona su agenda, su catálogo y la propia web desde un panel privado.
+- los clientes reservan por WhatsApp, sin crear cuenta;
+- Luis gestiona el negocio desde el panel de dueño y cada profesional administra su propia estación.
 
 **Estado.**
 - En producción en Railway con HTTPS, PostgreSQL y un volumen persistente para las fotos.
   Railway aloja la web pública, el panel y el webhook de WhatsApp. [Web de producción](https://dluissbarbershop.com)
-- La reserva pública y la reserva manual desde el panel están disponibles. El asistente de Groq está
-  configurado y el webhook respondió al desafío en producción. La conversación real por WhatsApp y las
-  notificaciones en teléfonos físicos siguen pendientes de prueba.
+- La reserva pública se atiende en el bot de WhatsApp. La reserva manual sigue disponible para OWNER.
+  Claude Haiku 5.5 y el respaldo Groq están disponibles. El panel, el webhook y la conexión con Meta
+  se verificaron tras cerrar el acceso público temporal a PostgreSQL.
+- El PR #3 se fusionó a `main` (`4bd1df1`). Railway terminó en SUCCESS, con las migraciones
+  `0018`–`0023` aplicadas, las 30 citas existentes intactas y cuatro perfiles activos.
 
 **Repositorio.** `github.com/MurginhaSebastian/luis-barbershop`. Es **público**, por lo que no contiene
 datos reales (teléfonos, direcciones, clientes) ni contraseñas.
@@ -31,7 +34,8 @@ datos reales (teléfonos, direcciones, clientes) ni contraseñas.
 | Cobertura de la lógica | 96,5 % de sentencias, 90,9 % de ramas, 96,5 % de funciones y 97,6 % de líneas (24 de noviembre) |
 | Lighthouse | Portada: móvil 95 de rendimiento y 100 en accesibilidad, buenas prácticas y SEO; escritorio 100 en todo (24 de noviembre) |
 | Dispositivos emulados | 7: 25 pruebas pasadas, 0 fallidas y 3 omitidas de 28 (24 de noviembre) |
-| Revisión más reciente | 793 pruebas, lint, tipos y build en verde (4 de diciembre, `34fa182`) |
+| Revisión más reciente | 904 pruebas, lint, tipos y build en verde (19 de diciembre) |
+| E2E de subfases 2.1 y 2.2 | 276 aprobadas, 4 omitidas por diseño y cero fallos pendientes tras repetir únicamente los cuatro selectores corregidos |
 
 ---
 
@@ -43,18 +47,40 @@ datos reales (teléfonos, direcciones, clientes) ni contraseñas.
   se crea una cita «Corte a consultar» con un bloque interno de 70 minutos, que se conserva al reprogramarla.
 - La confirmación por WhatsApp indica el día y la hora. La agenda marca el precio como por cotizar en el local.
 
-### Subfase 2.2 en revisión
+### Subfase 2.1 — Equipo, identidad y permisos
 
-- `/panel` muestra a Luis las cuatro estaciones y los turnos de hoy. `/panel/mi-silla` limita los datos y las
-  acciones al perfil que inició sesión. El agendamiento manual queda disponible para el dueño.
-- El autoservicio pasa por el bot oficial. La portada acepta un `barbero` o `profesional` activo y prellena
-  el mensaje de WhatsApp. El PNG de cada estación se genera en el navegador.
-- «Al paso» toma de PostgreSQL la duración y el precio del servicio y registra el inicio real y su autor.
-  «Terminar corte» guarda quién completó la atención. El dueño ve la alerta cuando la duración real es
-  menor al 35 % de la estimación. El turno próximo puede sentarse hasta 15 minutos antes de su hora.
-- La migración `0021_station_appointments.sql` añade estado, canal y auditoría. Las citas previas mantienen
-  su estado y quedan con canal histórico sin registrar. Para futuras publicaciones se conserva
-  `npm run db:migrate` y la configuración existente de WhatsApp.
+- Identidades individuales con roles OWNER y STAFF. Luis, Keyler y Miguel pertenecen a Barbería y Jessi a Spa.
+- PIN manual de exactamente seis dígitos para Luis y cuatro para cada STAFF, reglas contra PIN triviales,
+  protección con scrypt, límites persistentes de intentos y revocación inmediata de sesiones mediante
+  `tokenVersion`. La contraseña maestra permite recuperar el acceso y autorizar cambios de PIN.
+- La reconciliación busca por slug o nombre normalizado para preservar IDs y relaciones con citas.
+  Los perfiles demo identificados se desactivan conservando los vínculos históricos.
+- Acceso restringido en servidor por rol y perfil, incluyendo citas, operaciones, administración y datos
+  financieros. Los perfiles STAFF no pueden crear reservas futuras, operar sillas ajenas ni acceder a ingresos.
+
+### Subfase 2.2 — Estaciones, agenda y WhatsApp
+
+- `/panel` integra las cuatro estaciones con la agenda completa Día/Semana/Mes, filtros por profesionales
+  activos e iniciales de colores en las citas. En móvil mantiene la navegación de OWNER. Luis opera su silla
+  y monitorea las demás. `/panel/mi-silla` contiene la estación, turnos y calendario personal Día/Semana.
+- «Equipo y Accesos» reúne perfiles, silla o área, estado, PIN y enlaces/QR. El autoservicio se gestiona
+  exclusivamente en WhatsApp. Los enlaces compartidos y QR apuntan directamente a `wa.me` con el mensaje
+  prellenado; la portada reconoce `barbero` o `profesional` activo.
+- «Al paso» obtiene la duración y el precio desde PostgreSQL y registra el canal WALK_IN, inicio y autor.
+  «Sentar en silla» conserva la cita existente y permite iniciar un próximo turno hasta 15 minutos antes.
+  «Terminar corte» registra fin y autor. OWNER recibe una alerta si la duración real es inferior al 35 % de lo estimado.
+- Se valida en la transacción la jornada de Lima (apertura inclusiva, cierre exclusivo) y los bloqueos
+  globales o individuales. Fuera de jornada se deshabilita el inicio y se comunica la próxima apertura,
+  mientras finalizar cortes sigue permitido. Guardar Horarios revalida las vistas.
+- El bot reconoce el profesional y el área desde el primer mensaje prellenado, lee el equipo y horario
+  activos, excluye turnos WALK_IN/IN_PROGRESS y franjas cerradas o pasadas. Las alternativas se ofrecen
+  por profesionales de la misma área, separadas de los huecos propios y con autorización explícita para reservar.
+- Cuatro imágenes de sillas en `public/images/chairs/` visibles tanto para OWNER como STAFF: gran formato,
+  contraste oscuro/dorado, brillo según estado, fallback accesible y botones de ancho completo.
+- Se añadieron las migraciones `0021_station_appointments.sql`, `0022_reconcile_staff_profiles.sql` y
+  `0023_retire_demo_staff.sql`, junto a `0018`–`0020` de la subfase 2.1. Publicadas y verificadas en Railway.
+
+El detalle de las pruebas y correcciones se conserva en [QA de las subfases 2.1 y 2.2](qa-subfases-2-1-2-2.md).
 
 ## 2. Alcance pedido (en orden cronológico)
 
@@ -140,10 +166,9 @@ Lo que se fue pidiendo durante el proyecto, en resumen:
     pie y cada servicio, que escribe su nombre en el mensaje) abren el WhatsApp del asistente, y "Cómo
     reservar" explica los pasos por WhatsApp. El botón flotante de Luis se mantiene y su mensaje es "Hola,
     tengo una consulta."
-  - Sin IA, los botones llevan a la reserva web.
-- **Reserva pública en 4 pasos** (con la IA activa sigue disponible como alternativa). Servicios → barbero
-  o «sin preferencia» → día y hora libres → nombre y celular.
-  - El estado vive en la dirección web: el botón "Atrás" funciona y recargar no pierde nada.
+  - Si el asistente oficial no está disponible, la web muestra el aviso y permite volver al catálogo.
+- **Reserva pública por WhatsApp.** Servicio, profesional o primera disponibilidad, día y hora y nombre.
+  El remitente verificado por Meta identifica al cliente. `/reservar` conduce al bot o informa de su desconexión.
   - La cita dura la suma de sus servicios (corte 30 + cejas 15 = 45 min). Además de las horas en punto y
     media, se ofrece empezar justo cuando termina otra cita, para no dejar huecos muertos.
   - Se puede reservar hasta con 5 minutos de antelación.
@@ -212,12 +237,12 @@ Lo que se fue pidiendo durante el proyecto, en resumen:
 
 | Pieza | Versión | Para qué |
 |---|---|---|
-| Next.js (App Router) | 16.4.3 | Marco web: páginas, servidor y acciones |
+| Next.js (App Router) | 16.4.6 | Marco web: páginas, servidor y acciones |
 | React | 19.3 | Interfaz |
 | TypeScript (estricto) | 5 | Lenguaje, con tipos |
 | Tailwind CSS + shadcn/ui | 4 | Estilos y componentes |
 | Zod | 4.6 | Validación de todo lo que entra |
-| PostgreSQL + Drizzle ORM | 17 / 0.45 | Base de datos y acceso a ella |
+| PostgreSQL + Drizzle ORM | 17 local, 18 Railway / 0.45 | Base de datos y acceso a ella |
 | web-push | 3.6.7 | Avisos push (estándar VAPID) |
 | sharp | 0.35 | Procesar fotos subidas |
 | WhatsApp Cloud API (Meta) | Graph v27.0 | Confirmación por WhatsApp |
@@ -248,20 +273,22 @@ src/infrastructure/ Implementaciones concretas de los puertos: Postgres, WhatsAp
 **Por qué así.** Las reglas del negocio no dependen de la base de datos ni del proveedor externo. Cambiar
 Postgres por Supabase, o Groq por Claude en la IA, solo toca `infrastructure/`.
 
-### 4.3 Base de datos (14 tablas, 13 migraciones)
+### 4.3 Base de datos (migraciones hasta 0023)
 
 | Tabla | Contenido |
 |---|---|
 | `barbers`, `services`, `products` | Catálogo (se ocultan, no se borran). Cada servicio y cada profesional lleva su área (Barbería o Spa y estilista) y un barbero es el dueño |
 | `customers` | Clientes, identificados por celular |
 | `business_hours`, `schedule_blocks` | Horario semanal y bloqueos (por barbero o de toda la barbería) |
-| `appointments` | Citas, con cuándo se confirmaron y cuándo se envió el recordatorio. Una **restricción anti-solape** en la base impide dos citas pendientes o confirmadas a la misma hora del mismo barbero |
+| `appointments` | Citas, confirmaciones, recordatorios, canal, inicio/fin de atención y autores. Restricción anti-solape para PENDING, CONFIRMED e IN_PROGRESS y una sola atención en curso por silla |
 | `appointment_services`, `appointment_products` | Copia de nombre y precio al reservar: cambiar un precio no altera citas existentes |
 | `site_settings` | Contacto, secciones visibles y fotos de la web (una fila JSON) |
 | `push_subscriptions` | Dispositivos del barbero que reciben avisos |
 | `booking_confirmations` | Código para confirmar cada cita por WhatsApp y hasta cuándo (15 min antes) |
 | `processed_messages` | Mensajes de WhatsApp ya atendidos (Meta puede repetirlos) |
-| `assistant_messages` | Últimos turnos de cada conversación con el asistente de IA (2 últimas horas; lo de más de 24 h se borra) |
+| `assistant_messages` | Historial reciente del asistente (hasta 16 mensajes de las últimas cuatro horas) |
+| `conversation_state`, `assistant_pauses` | Borrador de conversación, propuesta pendiente y pausa humana por chat |
+| `panel_pin_attempts` | Límites persistentes de intentos de acceso por PIN |
 
 ### 4.4 Reglas de negocio clave
 
@@ -304,9 +331,11 @@ Postgres por Supabase, o Groq por Claude en la IA, solo toca `infrastructure/`.
 
 ### 4.5 Seguridad
 
-- **Panel con una sola clave para la barbería.**
-  - Se guarda cifrada (scrypt). La sesión dura 12 h, firmada, en una cookie no accesible desde JavaScript.
-  - Tras varios intentos fallidos, frena nuevos intentos.
+- **Panel con credenciales individuales.**
+  - La contraseña maestra y los PIN se almacenan como hashes scrypt. Las sesiones firmadas duran 12 h para
+    OWNER y 24 h para STAFF, con cookie inaccesible desde JavaScript.
+  - Los intentos de PIN se limitan mediante PostgreSQL y la sesión comprueba el rol, el perfil activo y su
+    versión de token. El cambio de PIN revoca las sesiones anteriores.
 - **Cada acción del panel comprueba la sesión por separado**: proteger la página no basta.
 - **Toda entrada se valida con Zod.** Los enlaces de contacto solo admiten `https:`, para evitar código
   malicioso.
@@ -327,7 +356,7 @@ Postgres por Supabase, o Groq por Claude en la IA, solo toca `infrastructure/`.
 | **WhatsApp Cloud API (Meta)** | Confirmar y cancelar citas, recordatorio de −35 min, aviso a quien pierde su hora | Webhook verificado en producción y flujos cubiertos con WhatsApp simulado. Queda verificar mensajes y plantillas con Meta real |
 | **Web Push (VAPID)** | Avisos al barbero | Probado en navegador local. **Falta**: probar en un celular real (exige HTTPS) |
 | **Almacenamiento de fotos** | Guardar fotos de portada, servicios y productos | Producción usa un volumen de Railway. Existe un adaptador de Supabase Storage probado con respuestas simuladas |
-| **IA (Groq)** | Asistente que responde en WhatsApp | Configurado en producción y verificado con Groq real en evaluaciones parciales. Queda terminar las regresiones y la prueba por WhatsApp |
+| **IA (Anthropic / OpenAI / Groq)** | Asistente que responde en WhatsApp | Cadena de proveedores configurable. En producción se verificaron los modelos disponibles de Anthropic y Groq y la conectividad con Meta |
 
 ---
 
@@ -370,7 +399,7 @@ WhatsApp. Usar el de Luis le haría perder sus conversaciones normales.
 - Si la plantilla `recordatorio_cita` no está aprobada, el recordatorio no sale, pero la cita igual queda en
   riesgo a los 15 minutos. Hay que tenerla aprobada antes de activar WhatsApp.
 
-**Fase 2: asistente con IA (programado; falta la clave de Groq).** Responde en lenguaje natural ("¿tienen hora
+**Registro histórico previo a las subfases 2.1 y 2.2.** En su primera versión el asistente respondía en lenguaje natural ("¿tienen hora
 el sábado en la tarde?") usando cinco herramientas que siguen las mismas reglas de la web:
 
 | Herramienta | Qué hace |
@@ -442,7 +471,7 @@ el sábado en la tarde?") usando cinco herramientas que siguen las mismas reglas
 
 ---
 
-### 5.1 Auditoría técnica del asistente (8 de diciembre de 2026)
+### 5.1 Auditoría técnica del asistente (8 de diciembre de 2026, histórica)
 
 Revisión de solo lectura sobre el commit `46fd2d8`. Los valores son los definidos por el repositorio. La configuración efectiva de Railway y los secretos quedan fuera de la revisión.
 
@@ -540,6 +569,13 @@ El catálogo y el horario se omiten si están vacíos. El catálogo agrupa servi
 
 ## 6. Calidad y pruebas
 
+**Cierre de las subfases 2.1 y 2.2 (19 de diciembre de 2026).** Lint, TypeScript, Vitest (904 pruebas en 66
+archivos) y build en verde. En Playwright, 272 de 280 escenarios pasaron inicialmente, cuatro se omitieron
+por diseño y los cuatro restantes pasaron tras ajustar sus selectores y repetir solo esos casos. Total
+276 casos aplicables aprobados. La validación de las ilustraciones y controles de estaciones obtuvo 4/4
+en móvil y escritorio. Las pruebas de integración usaron PostgreSQL aislado.
+[Informe QA](qa-subfases-2-1-2-2.md).
+
 | Tipo | Comando | Qué comprueba |
 |---|---|---|
 | Lógica | `npm test` | 601 pruebas (21 de noviembre): reglas, casos de uso, acciones, herramientas y adaptador de IA (con Groq simulado) y repositorios contra Postgres real |
@@ -615,14 +651,59 @@ Cifras comprobadas en las páginas oficiales en noviembre de 2026. Conviene revi
 
 ## 8. Producción y pendientes
 
-Railway aloja la web con PostgreSQL, HTTPS y un volumen para las fotos. Al publicar `ccbe433` se guardó un
-respaldo de Postgres y de las fotos y quedó aplicada la migración `0014`. El despliegue posterior de
-`34fa182` se verificó el 4 de diciembre. [Registro de QA y despliegue](qa-2026-11.md)
+Railway aloja la web con PostgreSQL, HTTPS y un volumen para las fotos. El despliegue del PR #3 se completó el
+**19 de diciembre de 2026**. El PR de la rama `feat/fase-2-2-estaciones-whatsapp` se integró a `main` conservando
+el historial. [PR #3](https://github.com/MurginhaSebastian/luis-barbershop/pull/3).
 
-- [ ] Probar una conversación real por WhatsApp con un número de prueba, incluida la consulta de horas,
-  la reserva y la derivación a Luis.
-- [ ] Completar con Groq real los chats de regresión que quedaron interrumpidos por cuota y correr la
-  evaluación completa cuando el cupo lo permita.
+### 8.1 Respaldo y despliegue
+
+| Verificación | Resultado |
+|---|---|
+| Commit final de la rama | `4d3108d` |
+| Merge en `main` | `4bd1df152080df968c8901cf12816d447801ea73` |
+| Backup PostgreSQL | `pg_dump` en formato SQL, 239.198 bytes, archivo privado local `.backups/prod-pre-pr3.sql` excluido de Git. Se verificó el marcador de finalización y se restauró en PostgreSQL 18 aislado. |
+| Ensayo previo | Las seis migraciones pendientes aprobaron en la restauración con los datos reales. Las 30 citas del respaldo conservaron sus IDs, cliente, profesional y horarios. |
+| Despliegue | Railway web, ID `abd0a673-b81f-4c68-be30-bc2ae5ca28f0`, estado SUCCESS y servicio Online. Se subió una exportación limpia del commit de merge. |
+| Migraciones | `npm run db:migrate` ejecutado automáticamente en pre-deploy. Los logs confirmaron migración exitosa y arranque. |
+| Integridad en producción | 30/30 citas conservadas, cero cambios en identificadores, relaciones y horarios verificados, cuatro profesionales activos sin duplicados. |
+
+Migraciones aplicadas en esta publicación, en orden:
+
+1. `0018_staff_profiles.sql` — perfiles y acceso individual.
+2. `0019_seed_staff_profiles.sql` — equipo inicial.
+3. `0020_panel_pin_rate_limit.sql` — control persistente de intentos de PIN.
+4. `0021_station_appointments.sql` — estaciones, canal y tiempos de atención.
+5. `0022_reconcile_staff_profiles.sql` — reconciliación de perfiles preservando sus vínculos.
+6. `0023_retire_demo_staff.sql` — retiro de perfiles demo sin borrar citas.
+
+La conexión pública de PostgreSQL se habilitó temporalmente para el backup y se deshabilitó tras verificar
+producción. El servicio mantiene su conexión privada; el respaldo y el registro privado de verificación se
+conservaron fuera del historial de Git. El entorno local desechable de restauración se eliminó al finalizar.
+
+### 8.2 Verificaciones de producción después del despliegue
+
+| Prueba | Resultado |
+|---|---|
+| Landing pública y `/panel` | HTTP 200 |
+| `/panel/entrar` tras cerrar Public Networking | HTTP 200, acceso maestro y los cuatro perfiles visibles desde PostgreSQL |
+| Enlaces personalizados | Landing de Keyler conserva el enlace directo de WhatsApp |
+| Imágenes de Luis, Keyler, Miguel y Jessi | HTTP 200, tipo `image/png` |
+| API exclusiva OWNER sin sesión | HTTP 401 |
+| Webhook de WhatsApp, evento firmado de prueba sin mensajes | HTTP 200 y respuesta OK |
+| Webhook sin firma / verificación sin autorización | HTTP 401 / 403 |
+| Meta Graph API | HTTP 200, ID y número oficial coinciden con la configuración |
+| Anthropic `claude-haiku-5-5` y Groq `openai/gpt-oss-120b` | Consulta de modelos disponible en las dos APIs |
+| Actividad de WhatsApp | 12 solicitudes HTTP 200 del webhook en la consulta reciente; registros con 1 enviado, 3 entregados y 4 leídos |
+| Red de PostgreSQL | Public Networking desactivado, `DATABASE_PUBLIC_URL` ausente; web y Postgres Online |
+
+No se enviaron mensajes de diagnóstico a clientes ni se crearon, cancelaron o alteraron citas reales. La prueba
+firmada carecía de mensajes, por lo que verificó la entrada del webhook sin iniciar una reserva.
+Los estados de entrega proceden de la actividad normal registrada por Meta.
+
+### 8.3 Pendientes de validación en campo
+
+- [ ] Probar un flujo completo de consulta, reserva, cambio de cita y derivación con un número de prueba.
+- [ ] Completar las conversaciones de regresión con proveedores reales cuando corresponda.
 - [ ] Confirmar la ejecución del cron cada cinco minutos y verificar de punta a punta las plantillas Meta
   `recordatorio_cita` y `cita_vencida`, con confirmación, cancelación y vencimiento.
 - [ ] Verificar avisos push en Android y iPhone físicos.
@@ -635,14 +716,12 @@ respaldo de Postgres y de las fotos y quedó aplicada la migración `0014`. El d
 
 ## 9. Limitaciones conocidas y riesgos
 
-- **Validación externa pendiente.** El webhook y Groq tienen comprobaciones registradas. Falta probar los
-  mensajes de WhatsApp con Meta real y la recepción de push en celulares físicos. El adaptador opcional
-  de Supabase se verificó con respuestas simuladas.
+- **Validación externa pendiente.** La conectividad con Meta, el webhook y los proveedores Anthropic/Groq
+  fue verificada. Falta la prueba controlada completa de reserva/modificación y la recepción de push en
+  celulares físicos. El adaptador opcional de Supabase se verificó con respuestas simuladas.
 - **Dispositivos emulados, no físicos.** Falta probar en un iPhone y un Android reales.
-- **Una sola clave del panel para toda la barbería.** No hay usuarios por barbero ni registro de quién hizo
-  qué.
-- **El freno de intentos de acceso vive en la memoria del servidor.** Si la web corre en varias instancias,
-  habría que moverlo a un almacenamiento compartido.
+- **Operación de equipo.** Cada profesional debe configurar su PIN mediante OWNER y registrar la finalización
+  de sus atenciones. Los intentos de PIN se controlan en PostgreSQL y los turnos de estación registran su autor.
 - **Límite de 2 citas por celular.** Puede superarse con dos reservas exactamente simultáneas del mismo
   número (riesgo bajo).
 - **Reservas de última hora.** Con 5 minutos de antelación mínima, alguien puede reservar para "ya". Es lo
@@ -661,8 +740,9 @@ respaldo de Postgres y de las fotos y quedó aplicada la migración `0014`. El d
 ---
 
 **Del asistente con IA:**
-- **Privacidad.** Los mensajes de los clientes pasan por Groq (un proveedor externo) y se guardan 24 horas en la
-  base (2 h de contexto; el resto cuenta el uso). La página pública de privacidad describe este tratamiento.
+- **Privacidad.** Los mensajes de los clientes se procesan mediante los proveedores de IA configurados y quedan
+  en la base con retención limitada. El contexto reciente incluye hasta 16 mensajes de las últimas cuatro horas.
+  La página pública de privacidad describe este tratamiento.
 - **Costo y abuso.** Cada celular tiene un tope de 12 mensajes por hora y 25 por día, y la multimedia no llama a
   Groq. Aun así, con el plan gratuito basta una ráfaga para chocar con el límite de tokens por minuto (ver la
   prueba real, sección 5).
@@ -725,7 +805,7 @@ respaldo de Postgres y de las fotos y quedó aplicada la migración `0014`. El d
 | Qué | Dónde |
 |---|---|
 | Instrucciones técnicas completas | [`README.md`](../README.md) y [`CLAUDE.md`](../CLAUDE.md) |
-| Pruebas y auditoría | [`docs/qa-2026-11.md`](qa-2026-11.md), [`docs/auditoria-2026-11.md`](auditoria-2026-11.md) |
+| Pruebas y auditoría | [QA subfases 2.1 y 2.2](qa-subfases-2-1-2-2.md), [`docs/qa-2026-11.md`](qa-2026-11.md), [`docs/auditoria-2026-11.md`](auditoria-2026-11.md) |
 | Configurar WhatsApp paso a paso | `README.md`, sección "Configurar WhatsApp" |
 | Variables necesarias | [`.env.example`](../.env.example) |
 | Créditos de fotos y video | `public/images/CREDITS.md`, `public/videos/CREDITS.md` |

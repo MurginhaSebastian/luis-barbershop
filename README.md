@@ -3,7 +3,7 @@
 Web de una barbería en Trujillo: los clientes reservan su hora en línea y el barbero lleva la agenda automatizado con un bot de whatsapp, el catálogo y
 la web desde un panel propio. Precios en soles, horario de Lima.
 
-[Web en producción](https://dluissbarbershop.com) · [Informe del proyecto](docs/informe-del-proyecto.md) · [Registro de QA](docs/qa-2026-11.md)
+[Web en producción](https://dluissbarbershop.com) · [Informe del proyecto](docs/informe-del-proyecto.md) · [QA de las subfases 2.1 y 2.2](docs/qa-subfases-2-1-2-2.md)
 
 ## Qué hace
 
@@ -25,13 +25,18 @@ la web desde un panel propio. Precios en soles, horario de Lima.
 - Botón de WhatsApp y enlaces a redes, si la barbería los configura.
 
 **Para el equipo** (`/panel/entrar`, con PIN personal)
-- Luis ve las cuatro estaciones, la lista cronológica de hoy y las alertas de duración. «Equipo y Accesos» permite
-  crear perfiles y administrar sus PINs.
-- Cada profesional opera su silla desde «Mi silla». Puede sentar un turno próximo, registrar una atención al paso
-  y marcarla como terminada. La silla bloquea disponibilidad durante la atención y se libera al terminar.
-- El equipo puede compartir la portada personalizada o descargar un QR PNG que abre el bot con el mensaje
-  prellenado para su estación.
-- Agenda en vistas Día, Semana y Mes, con filtro por profesional, huecos libres, estados y ficha de cita.
+- Luis (OWNER) ve las cuatro estaciones, los turnos de hoy, alertas de duración y el calendario completo en móvil
+  y escritorio. Opera su propia silla y monitorea las de Keyler y Miguel (Barbería) y Jessi (Spa).
+- Cada profesional (STAFF) accede a «Mi silla», sus turnos y su calendario personal Día/Semana. Puede sentar
+  un turno próximo, registrar una atención al paso y terminarla. El servidor aísla citas y operaciones por perfil.
+- «Equipo y Accesos» reúne nombre, área, estación, estado, enlace y QR de WhatsApp y gestión manual del PIN
+  (seis dígitos para OWNER, cuatro para STAFF), con autorización del dueño y revocación de sesiones anteriores.
+- «Al paso» respeta la jornada vigente de Horarios y los bloqueos generales o individuales. Se deshabilita fuera
+  de horario e indica la próxima apertura. Una atención en curso puede terminar siempre y bloquea los huecos
+  del bot hasta que se registre su finalización.
+- Las cuatro tarjetas muestran imágenes de las sillas personalizadas, brillo al estar en atención y controles
+  grandes. Cada profesional comparte un enlace directo `wa.me` o descarga un QR PNG con su mensaje prellenado.
+- La agenda completa ofrece Día, Semana y Mes, filtro por profesional activo, iniciales, huecos, estados y ficha.
 - Luis puede agendar desde `/panel/reservar`. La reserva manual se guarda confirmada.
 - Citas por confirmar de cualquier día, con hasta cuándo puede confirmar cada cliente; también puede
   confirmar o cancelar a mano (abre WhatsApp con el mensaje escrito).
@@ -43,13 +48,18 @@ la web desde un panel propio. Precios en soles, horario de Lima.
   Las fotos se comprimen y se les quita la información de ubicación.
 - Chats de WhatsApp con atajos y pausa del asistente mientras Luis atiende.
 
-La subfase 2.2 agrega la migración `0021_station_appointments.sql`. Al publicar esta versión, aplícala con
-`npm run db:migrate`. La función usa la configuración existente del sitio y del número oficial de WhatsApp.
+**Sincronización del bot:** reconoce el profesional y su área desde el enlace o QR, consulta horarios y bloqueos
+vigentes, ofrece alternativas de la misma área y requiere autorización expresa antes de sustituir al profesional.
+Agendar, modificar o cancelar se gestiona dentro del chat, con titularidad del número verificado por Meta.
+
+Las subfases 2.1 y 2.2 están publicadas desde el 19 de diciembre de 2026. Las migraciones `0018`–`0023`
+incorporan perfiles, acceso por PIN, estaciones y reconciliación del equipo, preservando citas históricas.
 
 ## Tecnología
 
 Next.js 16 (App Router, Partial Prerender) · React 19 · TypeScript estricto · Tailwind CSS 4 · shadcn/ui ·
-Zod 4 · PostgreSQL 17 + Drizzle · Web Push (VAPID) · WhatsApp Cloud API · Groq · Vitest · Playwright + axe ·
+Zod 4 · PostgreSQL (17 en local, 18 en Railway) + Drizzle · Web Push (VAPID) · WhatsApp Cloud API · Anthropic,
+OpenAI y Groq · Vitest · Playwright + axe ·
 Lighthouse.
 
 Organizada en **Clean Architecture**. Las dependencias solo apuntan hacia dentro y ESLint lo hace cumplir:
@@ -99,7 +109,7 @@ npm run dev          # http://localhost:3000 (panel en /panel)
 | `UPLOADS_DIR` | Carpeta de fotos en disco | En Railway, debe apuntar al volumen persistente. |
 | `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN` | Confirmación por WhatsApp | Ver [Configurar WhatsApp](#configurar-whatsapp). Sin ellas las citas se confirman a mano y nunca quedan en riesgo. |
 | `WHATSAPP_DISPLAY_NUMBER` | Número al que escriben para confirmar | El conectado a la API, solo cifras con 51. Un chip aparte: **no** es el WhatsApp de Luis. |
-| `AI_PROVIDER`, `GROQ_API_KEY`, `AI_MODEL` | Asistente de IA en WhatsApp | Vacío: responde el asistente básico (código y palabras clave). `AI_PROVIDER=groq` con la clave de Groq: responde la IA, con el modelo `openai/gpt-oss-120b` salvo que `AI_MODEL` diga otro. |
+| `AI_PROVIDER`, `AI_FALLBACK_PROVIDER`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GROQ_API_KEY` | Asistente de IA en WhatsApp | Principal Anthropic por defecto, respaldo OpenAI si tiene clave, luego Groq y asistente básico. Modelos configurables con `ANTHROPIC_MODEL`, `OPENAI_MODEL`, `GROQ_MODEL` o `AI_MODEL`. En producción se verificaron Claude Haiku 5.5 y Groq. |
 | `CRON_SECRET` | Ciclo de confirmaciones | La tarea `GET /api/cron/vencer` lo exige; se llama cada 5 minutos (aviso de -35 min, en riesgo a -15, vencida a su hora). |
 | `SITE_URL` | Enlaces en los mensajes | La dirección pública, con `https://`. |
 
@@ -127,24 +137,33 @@ Conserva `PANEL_SESSION_SECRET` al desplegar otra versión. Si lo rotas, asigna 
 
 ## Calidad
 
-- **4 de diciembre de 2026:** 793 pruebas de Vitest aprobadas, además de lint, tipos y build, en la revisión
-  `34fa182`. Groq devolvió un 429 durante la segunda conversación de regresión.
-- **Navegador:** la reserva manual quedó verificada de punta a punta en móvil y escritorio. La suite cubre
-  también reserva pública, agenda, accesibilidad con axe y flujos de WhatsApp simulados.
+- **19 de diciembre de 2026:** 904 pruebas de Vitest aprobadas, además de lint, tipos y build.
+- **Navegador:** 280 escenarios en móvil y escritorio, 276 aprobados y cuatro omitidos por diseño. Los cuatro
+  selectores que fallaron inicialmente se corrigieron y pasaron en la repetición dirigida. Las cuatro pruebas de
+  estaciones también pasaron tras integrar las ilustraciones y ampliar los controles.
 - **Lighthouse local del 3 de diciembre:** portada móvil 85, 95 y 96 en rendimiento (mediana 95). Escritorio
   100 en las cuatro categorías. El panel excluye sus páginas de los buscadores.
-- Resultados completos en [QA](docs/qa-2026-11.md) y [auditoría](docs/auditoria-2026-11.md).
+- Resultados en [QA de las subfases 2.1 y 2.2](docs/qa-subfases-2-1-2-2.md) y [QA histórico](docs/qa-2026-11.md).
 
 ## Producción y pendientes
 
-Producción corre en Railway con PostgreSQL y un volumen persistente para las fotos. La migración `0014` quedó
-aplicada. El 4 de diciembre se verificaron la portada, la reserva pública, el acceso al panel y el desafío del webhook y con miras a mejoras
+El [PR #3](https://github.com/MurginhaSebastian/luis-barbershop/pull/3) se integró en `main` con el commit
+`4bd1df1` el 19 de diciembre de 2026. Railway ejecutó `npm run db:migrate` antes de arrancar y terminó en
+SUCCESS (despliegue `abd0a673-b81f-4c68-be30-bc2ae5ca28f0`). Se restauró y ensayó previamente un respaldo
+privado de PostgreSQL de 239.198 bytes. Las seis migraciones pendientes (`0018`–`0023`) se aplicaron,
+se conservaron las 30 citas existentes y quedaron cuatro profesionales activos sin duplicados.
+
+El smoke test confirmó HTTP 200 en portada, panel y cuatro imágenes, HTTP 401 en el endpoint OWNER sin sesión,
+webhook firmado HTTP 200 y rechazo de peticiones sin firma. Tras desactivar Public Networking de PostgreSQL,
+se verificaron el acceso al panel, la consulta del equipo, el número oficial con Meta, los modelos de Anthropic y
+Groq y registros de mensajes entregados y leídos. Las comprobaciones se hicieron sin crear ni modificar citas.
+
 Para preparar otro entorno, ejecuta `npm run db:migrate`, genera claves propias `PANEL_*` y `VAPID_*`, configura
 HTTPS y define el almacenamiento de fotos. Con Supabase, `SUPABASE_URL` debe estar disponible al compilar y ejecutar.
 Para WhatsApp, configura el webhook, `SITE_URL` y el cron de confirmaciones cada cinco minutos.
 
-Quedan por verificar una conversación real por WhatsApp, el ciclo completo de plantillas de Meta, las
-regresiones de Groq con cupo disponible, los avisos push en teléfonos físicos y la portada con contenido real.
+Quedan por validar en campo un flujo completo de reserva y cambio de cita con un número de prueba, el ciclo de
+plantillas de Meta y los avisos push en teléfonos físicos.
 Consulta el [estado y los pendientes](docs/informe-del-proyecto.md#8-producción-y-pendientes).
 
 ## Configurar WhatsApp
@@ -171,10 +190,9 @@ Consulta el [estado y los pendientes](docs/informe-del-proyecto.md#8-producción
    automático con una consulta recibe ese número de Luis.
 6. Programa `GET /api/cron/vencer` cada 5 minutos con la cabecera `Authorization: Bearer <CRON_SECRET>`
    mediante el programador del entorno.
-7. (Opcional) Asistente con IA: crea una clave en [console.groq.com](https://console.groq.com) y pon
-   `AI_PROVIDER=groq` y `GROQ_API_KEY`. Responderá en lenguaje natural, con las mismas reglas de la web. Los
-   mensajes pasan por Groq y se usan hasta 2 horas como contexto. El asistente borra los mensajes que
-   cumplen 24 horas la siguiente vez que atiende un mensaje.
+7. Asistente con IA: configura `AI_PROVIDER` y las claves de los proveedores elegidos. El asistente responde
+   en lenguaje natural usando hasta 16 mensajes de las últimas cuatro horas y el borrador de conversación
+   persistente. El servidor valida las propuestas de cita; las confirmaciones no requieren otra llamada al modelo.
 
 Consulta en Meta la tarifa vigente para las plantillas de utilidad en Perú.
 
