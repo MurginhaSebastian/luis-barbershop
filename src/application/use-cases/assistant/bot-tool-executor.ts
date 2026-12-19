@@ -205,7 +205,7 @@ export class BotToolExecutor {
     }
   }
 
-  /** Lo mismo que la reserva web (app/reservar/actions.ts): código si nace pendiente, y los mismos avisos. */
+  /** Código si la cita nace pendiente y avisos por WhatsApp. */
   private async book(args: Args<"reservar_cita">, context: ToolContext): Promise<ToolResult> {
     if (isGenericName(args.customerName)) return fail("CUSTOMER_NAME_REQUIRED", "Pregúntale su nombre antes de reservar.");
     const allowConsultation = context.allowConsultation ?? false;

@@ -68,8 +68,6 @@ export function getUseCases() {
     confirmations: new DrizzleConfirmationRepository(db),
     assistantPauses: new DrizzleAssistantPauseRepository(db),
     processedMessages,
-    siteUrl: process.env.SITE_URL?.replace(/\/$/, ""),
-    rebookByChat: aiAssistantEnabled(process.env) && whatsapp !== null,
     messaging: whatsapp ? devReplies(new WhatsAppCloudSender(whatsapp, fetch, (id) => processedMessages.claim("out:" + id))) : null,
     confirmationNumber: whatsapp?.displayNumber ?? null,
     now: () => new Date(),
