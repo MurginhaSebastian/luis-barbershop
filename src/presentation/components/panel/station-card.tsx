@@ -1,9 +1,11 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import Image from "next/image";
+import { Armchair, Sparkles } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { shopTime } from "@/application/shop-time";
-import type { StationCommand } from "@/application/ports/repositories/station-repository";
+import type { StationCommand, StationProfile } from "@/application/ports/repositories/station-repository";
 import type { StationDay } from "@/application/use-cases/agenda/get-station-day";
 import type { AppointmentSource } from "@/core/entities/appointment";
 import { cn } from "@/presentation/lib/utils";
@@ -12,6 +14,35 @@ const sourceLabels: Record<AppointmentSource, string> = {
   WHATSAPP: "WhatsApp", PANEL: "Panel", WALK_IN: "Al paso", LEGACY: "Canal sin registrar",
 };
 const actionClass = "inline-flex min-h-11 items-center justify-center rounded-lg bg-gold px-4 py-2 font-semibold text-black hover:brightness-110 disabled:opacity-50";
+
+const chairImages = new Map([
+  ["luis", "/images/chairs/luis.png"],
+  ["keyler", "/images/chairs/keyler.png"],
+  ["miguel", "/images/chairs/miguel.png"],
+  ["jessi", "/images/chairs/jessi.png"],
+]);
+
+function StationIllustration({ profile, occupied }: { profile: StationProfile; occupied: boolean }) {
+  const [failed, setFailed] = useState(false);
+  const image = chairImages.get(profile.slug ?? "");
+  const spa = profile.area === "SPA";
+  const label = `Silla de ${spa ? "Spa" : "barbería"} de ${profile.name}`;
+  const Icon = spa ? Sparkles : Armchair;
+
+  return (
+    <div className={cn("relative grid size-28 shrink-0 place-items-center rounded-xl sm:size-36",
+      occupied ? "bg-gold/10" : "bg-dark-canvas/30")}>
+      {image && !failed ? (
+        <Image src={image} alt={label} fill sizes="(min-width: 640px) 144px, 112px"
+          className={cn("object-contain p-1 transition-[opacity,filter] duration-300 motion-reduce:transition-none",
+            occupied ? "opacity-100 drop-shadow-[0_0_10px_rgba(212,175,55,0.5)]" : "opacity-80")}
+          onError={() => setFailed(true)} />
+      ) : (
+        <Icon role="img" aria-label={label} className={cn("size-12", occupied ? "text-gold" : "text-dark-muted")} />
+      )}
+    </div>
+  );
+}
 
 export function StationCard({ day, asOf, staff }: { day: StationDay; asOf: number; staff?: boolean }) {
   const { profile, live, next, freeUntil, services, canOperate, isWithinBusinessHours, businessHoursMessage } = day;
@@ -66,12 +97,15 @@ export function StationCard({ day, asOf, staff }: { day: StationDay; asOf: numbe
   return (
     <article className={cn("space-y-4 rounded-xl border bg-dark-elevated p-4 text-on-dark-elevated sm:p-5",
       live ? "border-gold/55" : next ? "border-sky-400/45" : "border-emerald-400/45")}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-headline text-lg">{day.label}{!staff && ` • ${profile.name}`}</h2>
-        <span className={cn("rounded-full px-2 py-1 text-xs font-semibold",
-          live ? "bg-gold/15 text-gold" : next ? "bg-sky-400/15 text-sky-200" : "bg-emerald-400/15 text-emerald-200")}>
-          {live ? "En silla" : next ? "Próximo turno" : "Libre"}
-        </span>
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0 space-y-2">
+          <h2 className="break-words font-headline text-lg">{day.label}{!staff && ` • ${profile.name}`}</h2>
+          <span className={cn("inline-block rounded-full px-2 py-1 text-xs font-semibold",
+            live ? "bg-gold/15 text-gold" : next ? "bg-sky-400/15 text-sky-200" : "bg-emerald-400/15 text-emerald-200")}>
+            {live ? "En silla" : next ? "Próximo turno" : "Libre"}
+          </span>
+        </div>
+        <StationIllustration key={profile.slug ?? profile.staffId} profile={profile} occupied={Boolean(live)} />
       </div>
       {live ? (
         <>
