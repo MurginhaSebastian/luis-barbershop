@@ -274,6 +274,38 @@ describe("consultar_huecos_dinamicos", () => {
     expect(free.data).not.toHaveProperty("alternatives");
   });
 
+  test("WALK_IN ocupa la hora solicitada aunque queden otros huecos; alternativas solo del área principal", async () => {
+    const spa = { id: id(13), name: "Profesional Spa", active: true, areas: ["spa", "barberia"] as Barber["areas"] };
+    const inactive = { id: id(14), name: "Inactivo", active: false };
+    const active = await w.deps.barbers.findAllActive();
+    vi.spyOn(w.deps.barbers, "findAllActive").mockResolvedValue([...active, spa, inactive]);
+    w.book(id(67), OTHER, lima("10:00"));
+    const reservation = w.appointments.get(id(67))!;
+    w.appointments.set(id(67), Appointment.restore({ ...reservation, source: "WALK_IN", status: AppointmentStatus.IN_PROGRESS, startedAt: lima("10:18") }));
+    at("10:20");
+    const args = { serviceIds: [CORTE], date: "2026-11-12", barberId: LUIS, time: "10:30" };
+    const result = await call("consultar_huecos_dinamicos", args);
+    expect(result).toMatchObject({ ok: true, data: { requestedTimeAvailable: false, requestedBarberId: LUIS,
+      alternatives: { otherBarbers: [{ barberId: ANA, requiresProfessionalConfirmation: true, slots: expect.arrayContaining([{ startTime: shopIso(lima("10:30")), time: "10:30" }]) }] } } });
+    const data = (result as { data: { slots: { time: string }[] } }).data;
+    expect(data.slots.map((slot) => slot.time)).not.toContain("10:30");
+    expect(data.slots.length).toBeGreaterThan(0);
+    expect(await call("reservar_cita", { ...args, startTime: shopIso(lima("10:30")), customerName: "Pedro" }, { ...me(), prepareBooking: true })).toMatchObject({ ok: false });
+    w.appointments.set(id(67), Appointment.restore({ ...reservation, status: AppointmentStatus.COMPLETED }));
+    expect(await call("consultar_huecos_dinamicos", args)).toMatchObject({ ok: true, data: { requestedTimeAvailable: true } });
+  });
+
+  test("un corte en curso que supera su estimación bloquea el resto del día hasta finalizar", async () => {
+    w.book(id(68), OTHER, lima("10:00"));
+    const reservation = w.appointments.get(id(68))!;
+    w.appointments.set(id(68), Appointment.restore({ ...reservation, status: AppointmentStatus.IN_PROGRESS, source: "WALK_IN", startedAt: lima("10:00") }));
+    at("10:31");
+    const args = { serviceIds: [CORTE], date: "2026-11-12", barberId: LUIS, time: "11:00" };
+    expect(await call("consultar_huecos_dinamicos", args)).toMatchObject({ ok: true, data: { slots: [], requestedTimeAvailable: false } });
+    w.appointments.set(id(68), Appointment.restore({ ...reservation, status: AppointmentStatus.COMPLETED }));
+    expect(await call("consultar_huecos_dinamicos", args)).toMatchObject({ ok: true, data: { requestedTimeAvailable: true } });
+  });
+
   test("un servicio retirado es un error de negocio que el modelo puede explicar", async () => {
     expect(await call("consultar_huecos_dinamicos", { serviceIds: [RETIRADO], date: "2026-11-12" })).toMatchObject({
       ok: false,

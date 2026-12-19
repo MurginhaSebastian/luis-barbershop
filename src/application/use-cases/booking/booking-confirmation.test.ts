@@ -71,7 +71,6 @@ function makeDeps() {
     siteSettings: { get: async () => site.settings, save: async () => {} },
     messaging: { sendText, sendTemplate },
     confirmationNumber: CONFIRMATION_NUMBER,
-    siteUrl: "https://barberia.example",
     now: () => NOW,
     randomBytes: (n) => new Uint8Array(n),
   };
@@ -157,7 +156,7 @@ describe("confirmar por WhatsApp", () => {
     t.appointments.set("a1", book("a1", PEDRO).changeStatus(AppointmentStatus.AT_RISK).changeStatus(AppointmentStatus.EXPIRED));
     expect((await useCase.handleMessage(message("Confirmo mi cita KRT482"))).kind).toBe("slot-taken");
     expect(t.appointments.get("a1")?.status).toBe(AppointmentStatus.EXPIRED);
-    expect(replied()[0].text).toContain("https://barberia.example/reservar?paso=3&servicios=s1&barbero=b1&dia=2026-11-12");
+    expect(replied()[0].text).toContain("escríbeme por aquí");
   });
 
   describe("en riesgo (faltan 15 min o menos y no había confirmado)", () => {
@@ -190,7 +189,7 @@ describe("confirmar por WhatsApp", () => {
       };
       expect((await useCase.handleMessage(message("Confirmo mi cita KRT482"))).kind).toBe("slot-taken");
       expect(t.appointments.get("a1")?.status).toBe(AppointmentStatus.AT_RISK);
-      expect(replied()[0].text).toMatch(/ya no está disponible.*reservar\?paso=3/);
+      expect(replied()[0].text).toMatch(/ya no está disponible.*escríbeme por aquí/);
     });
   });
 
@@ -220,9 +219,9 @@ describe("confirmar por WhatsApp", () => {
     });
   });
 
-  test("con la IA activa (rebookByChat) las respuestas invitan a escribir por el chat, sin /reservar", async () => {
-    const chat = new BookingConfirmationUseCase({ ...t.deps, rebookByChat: true });
-    const early = new BookingConfirmationUseCase({ ...t.deps, rebookByChat: true, now: () => new Date(lima("2026-11-12", "16:00").getTime() - 60 * 60_000) });
+  test("las respuestas invitan a escribir por el chat, sin /reservar, incluso en el asistente básico", async () => {
+    const chat = new BookingConfirmationUseCase(t.deps);
+    const early = new BookingConfirmationUseCase({ ...t.deps, now: () => new Date(lima("2026-11-12", "16:00").getTime() - 60 * 60_000) });
     await pending("a1", PEDRO);
     t.appointments.set("a1", book("a1", PEDRO).changeStatus(AppointmentStatus.AT_RISK).changeStatus(AppointmentStatus.EXPIRED));
     expect((await chat.handleMessage(message("Confirmo mi cita KRT482"))).kind).toBe("slot-taken");
@@ -259,10 +258,10 @@ describe("confirmar por WhatsApp", () => {
     expect(replied()[0].text).not.toContain("900000000");
   });
 
-  test("sin WhatsApp de contacto, la consulta se manda a la web", async () => {
+  test("sin WhatsApp de contacto, la consulta se mantiene en el chat", async () => {
     t.site.settings = { ...DEFAULT_SITE_SETTINGS, contact: {} };
     await useCase.handleMessage(message("Hola, ¿tienen hora el sábado?"));
-    expect(replied()[0].text).toContain("https://barberia.example/reservar");
+    expect(replied()[0].text).toContain("escríbeme por aquí");
   });
 
   test("un número que nunca reservó no encuentra nada", async () => {
