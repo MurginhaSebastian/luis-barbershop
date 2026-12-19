@@ -5,7 +5,7 @@ import { MAX_INPUT_CHARS } from "@/application/use-cases/assistant/message-batch
 import { shopTime, whatsappHours } from "@/application/shop-time";
 import { AFTERNOON_FROM_HOUR } from "@/core/scheduling/booking-policy";
 import { addDays, shopDateOf, shopInstant, shopWeekday } from "@/core/scheduling/availability";
-import { CONSULTATION_CUT_ID, CONSULTATION_CUT_NAME, AREA_LABEL, ownerLast, type ServiceArea } from "@/core/entities/catalog";
+import { CONSULTATION_CUT_ID, CONSULTATION_CUT_NAME, AREA_LABEL, ownerLast, primaryArea, type ServiceArea } from "@/core/entities/catalog";
 import { describeWeeklyHours } from "@/core/scheduling/describe-weekly-hours";
 import { describeUpcomingDays } from "@/core/scheduling/upcoming-days";
 import { SHOP_NAME, type ShopContact } from "@/core/entities/site";
@@ -25,6 +25,7 @@ import { codeInMessage } from "@/core/entities/confirmation";
 import { normalizePhone } from "@/core/entities/customer";
 import { cleanModelText } from "./clean-model-text";
 import { IdAliases } from "./id-aliases";
+import { prefilledStationIntent } from "./prefilled-station";
 import { HANDOFF_REPLY, isPromptInjection, OFFTOPIC_REPLY, requestsHuman } from "@/application/use-cases/assistant/quick-replies";
 
 const MAX_TOOL_ROUNDS = 3;
@@ -496,6 +497,12 @@ export class ConversationAssistant implements AiAssistantPort {
     ]);
     let draft = remembered?.draft;
     let pending = remembered?.pending;
+    const stationIntent = !pending && prefilledStationIntent(text, barbers);
+    if (stationIntent && stationIntent.areaMismatch) {
+      const reply = `${stationIntent.professional.name} atiende en ${stationIntent.area === "spa" ? "Spa" : "Barbería"}. ¿Prefieres esa área o buscas otro profesional?`;
+      return history.length === 0 ? `${INTRO}\n${reply}` : reply;
+    }
+    if (stationIntent) patch.barberId = stationIntent.professional.id;
     if (EXPECTS_RESERVATION.test(plain) && !EDIT_INTENT.test(plain)) {
       const result = await this.deps.tools.executeTool({ name: "listar_catalogo_y_mis_citas", arguments: {} }, { verifiedPhone: phone, now });
       if (!result.ok) return "No pude comprobar tu turno. ¿Me confirmas el corte y el nombre?";
@@ -547,11 +554,8 @@ export class ConversationAssistant implements AiAssistantPort {
         draft = { ...draft, ...patch };
       }
     }
-    const prefilled = !pending && patch.barberId && /^(?:hola,?\s+)?quiero (?:cortarme|reservar(?: una cita)?(?: en spa)?) con [\p{L}\s'-]+[.!]?$/u.test(plain)
-      ? barbers.find((barber) => barber.id === patch.barberId) : undefined;
-    if (prefilled) {
-      const area = (prefilled.areas ?? ["barberia"])[0];
-      const reply = `Claro, con ${prefilled.name} en ${area === "spa" ? "Spa" : "Barbería"}. ¿Qué servicio buscas y para qué día?`;
+    if (stationIntent) {
+      const reply = `Claro, con ${stationIntent.professional.name} en ${stationIntent.area === "spa" ? "Spa" : "Barbería"}. ¿Qué servicio buscas y para qué día?`;
       return history.length === 0 ? `${INTRO}\n${reply}` : reply;
     }
     const bookingIntent = !editing && !CANCEL_INTENT.test(plain) && !ASKS_FOR_SLOT.test(plain) &&
@@ -671,7 +675,7 @@ export class ConversationAssistant implements AiAssistantPort {
       .join(" | ");
     const b = ownerLast(barbers)
       .map((x) => {
-        const tags = [x.isOwner && "dueño", (x.areas ?? ["barberia"]).map((a) => AREA_LABEL[a]).join(" y ")].filter(Boolean).join(", ");
+        const tags = [x.isOwner && "dueño", AREA_LABEL[primaryArea(x)]].filter(Boolean).join(", ");
         return `${x.name} [${aliases.register("b", x.id)}] (${tags})`;
       })
       .join("; ");
