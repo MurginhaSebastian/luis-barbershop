@@ -1,6 +1,8 @@
 "use server";
 
 import { z } from "zod";
+import { MAX_IMAGE_BYTES } from "@/core/entities/image";
+import { assertValidService } from "@/core/catalog/rules";
 import { revalidatePath } from "next/cache";
 import { TimeSlot } from "@/core/entities/time-slot";
 import { getUseCases } from "@/infrastructure/container";
@@ -16,7 +18,25 @@ export async function saveServiceAction(_prev: AdminState, form: FormData): Prom
   const parsed = parseServiceForm(form);
   if (!parsed.success) return firstIssue(parsed.error);
   return run(async () => {
-    await getUseCases().manageCatalog.saveService(parsed.data);
+    assertValidService(parsed.data);
+    const { manageCatalog, manageSite } = getUseCases();
+    const file = form.get("file");
+    const remove = form.get("removePhoto") === "on";
+    const hasPhoto = file instanceof File && file.size > 0;
+    if (!hasPhoto && !remove) {
+      await manageCatalog.saveService(parsed.data);
+      return { ok: "Guardado." };
+    }
+    if (hasPhoto && file.size > MAX_IMAGE_BYTES) return { error: "La foto pesa más de 5 MB." };
+    const previous = parsed.data.id && (await manageCatalog.listServices()).find((s) => s.id === parsed.data.id)?.imageUrl;
+    const imageUrl = hasPhoto ? await manageSite.store(new Uint8Array(await file.arrayBuffer())) : null;
+    try {
+      await manageCatalog.saveService({ ...parsed.data, imageUrl });
+    } catch (error) {
+      await manageSite.discard(imageUrl);
+      throw error;
+    }
+    await manageSite.discard(previous || null);
     return { ok: "Guardado." };
   });
 }
@@ -26,8 +46,45 @@ export async function saveProductAction(_prev: AdminState, form: FormData): Prom
   const parsed = parseProductForm(form);
   if (!parsed.success) return firstIssue(parsed.error);
   return run(async () => {
-    await getUseCases().manageCatalog.saveProduct(parsed.data);
+    const { manageCatalog, manageSite } = getUseCases();
+    const file = form.get("file");
+    const remove = form.get("removePhoto") === "on";
+    const hasPhoto = file instanceof File && file.size > 0;
+    if (!hasPhoto && !remove) {
+      await manageCatalog.saveProduct(parsed.data);
+      return { ok: "Guardado." };
+    }
+    if (hasPhoto && file.size > MAX_IMAGE_BYTES) return { error: "La foto pesa más de 5 MB." };
+    const previous = parsed.data.id && (await manageCatalog.listProducts()).find((p) => p.id === parsed.data.id)?.imageUrl;
+    const imageUrl = hasPhoto ? await manageSite.store(new Uint8Array(await file.arrayBuffer())) : null;
+    try {
+      await manageCatalog.saveProduct({ ...parsed.data, imageUrl });
+    } catch (error) {
+      await manageSite.discard(imageUrl);
+      throw error;
+    }
+    await manageSite.discard(previous || null);
     return { ok: "Guardado." };
+  });
+}
+
+export async function deleteServiceAction(_prev: AdminState, form: FormData): Promise<AdminState> {
+  await requirePanelSession({ mutation: true });
+  const parsed = z.uuid().safeParse(form.get("id"));
+  if (!parsed.success) return { error: "No se pudo identificar el servicio." };
+  return run(async () => {
+    const result = await getUseCases().manageCatalog.deleteService(parsed.data);
+    return { ok: result === "archived" ? "Servicio archivado." : "Servicio eliminado." };
+  });
+}
+
+export async function deleteProductAction(_prev: AdminState, form: FormData): Promise<AdminState> {
+  await requirePanelSession({ mutation: true });
+  const parsed = z.uuid().safeParse(form.get("id"));
+  if (!parsed.success) return { error: "No se pudo identificar el producto." };
+  return run(async () => {
+    await getUseCases().manageCatalog.deleteProduct(parsed.data);
+    return { ok: "Producto eliminado." };
   });
 }
 

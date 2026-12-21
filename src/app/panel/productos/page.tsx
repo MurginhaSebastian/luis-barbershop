@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import { getUseCases } from "@/infrastructure/container";
 import { CatalogGrid } from "@/presentation/components/panel/catalog-grid";
 import { formatPrice } from "@/presentation/lib/format";
-import { saveProductAction } from "../admin-actions";
+import { deleteProductAction, saveProductAction } from "../admin-actions";
 import { requirePanelSession } from "../session";
 
 export const metadata: Metadata = { title: "Productos" };
@@ -20,14 +20,18 @@ export default function ProductosPage() {
 
 async function Products() {
   await requirePanelSession();
-  const products = await getUseCases().manageCatalog.listProducts();
+  const { manageCatalog, manageSite } = getUseCases();
+  const products = await manageCatalog.listProducts();
+  const canUpload = manageSite.canUploadImages;
   return (
     <CatalogGrid
       title="Productos"
-      note="Los clientes los ven en la web y pueden pedirlos al reservar."
+      note="Los clientes los ven en la web y pueden pedirlos al llegar o por WhatsApp."
       addLabel="Nuevo producto"
       addHeading="Añadir producto"
       action={saveProductAction}
+      remove={deleteProductAction}
+      photo={{ canUpload }}
       fields={[
         { name: "name", label: "Nombre" },
         { name: "price", label: "Precio (S/)", inputMode: "decimal" },
@@ -37,6 +41,7 @@ async function Products() {
         title: p.name,
         price: formatPrice(p.priceCents),
         active: p.active,
+        photo: { current: p.imageUrl, canUpload },
         values: { name: p.name, price: (p.priceCents / 100).toFixed(2) },
       }))}
     />

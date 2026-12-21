@@ -58,26 +58,26 @@ export class ManageSiteUseCase {
   async setServiceImage(serviceId: string, bytes: Uint8Array): Promise<void> {
     const service = await this.findService(serviceId);
     const url = await this.store(bytes);
-    await this.deps.services.save({ ...service, imageUrl: url });
+    await this.deps.services.save({ ...service, imageUrl: url }, true);
     await this.discard(service.imageUrl);
   }
 
   async removeServiceImage(serviceId: string): Promise<void> {
     const service = await this.findService(serviceId);
-    await this.deps.services.save({ ...service, imageUrl: null });
+    await this.deps.services.save({ ...service, imageUrl: null }, true);
     await this.discard(service.imageUrl);
   }
 
   async setProductImage(productId: string, bytes: Uint8Array): Promise<void> {
     const product = await this.findProduct(productId);
     const url = await this.store(bytes);
-    await this.deps.products.save({ ...product, imageUrl: url });
+    await this.deps.products.save({ ...product, imageUrl: url }, true);
     await this.discard(product.imageUrl);
   }
 
   async removeProductImage(productId: string): Promise<void> {
     const product = await this.findProduct(productId);
-    await this.deps.products.save({ ...product, imageUrl: null });
+    await this.deps.products.save({ ...product, imageUrl: null }, true);
     await this.discard(product.imageUrl);
   }
 
@@ -94,7 +94,7 @@ export class ManageSiteUseCase {
   }
 
   /** Valida, reduce a WebP y guarda con un nombre nuevo: cambiar de foto cambia la URL y no hay caché vieja. */
-  private async store(bytes: Uint8Array): Promise<string> {
+  async store(bytes: Uint8Array): Promise<string> {
     if (!this.deps.images) throw new InvalidImageError("Este servidor aún no tiene dónde guardar fotos.");
     assertValidImage(bytes);
     const webp = await this.deps.imageOptimizer.toWebp(bytes).catch(() => {
@@ -103,7 +103,7 @@ export class ManageSiteUseCase {
     return this.deps.images.save(`${crypto.randomUUID()}.webp`, webp);
   }
 
-  private async discard(url: string | null | undefined): Promise<void> {
+  async discard(url: string | null | undefined): Promise<void> {
     if (!url || !this.deps.images) return;
     // shortcut: si el borrado falla, la foto vieja queda huérfana en el almacenamiento; limpiar si crece.
     await this.deps.images.remove(url).catch(() => {});
