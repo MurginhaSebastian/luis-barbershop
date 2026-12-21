@@ -36,6 +36,20 @@ export class ManageScheduleUseCase {
     await this.deps.schedule.saveBusinessHours(weekday, hours);
   }
 
+  getOwnWeeklyHours(barberId: string): Promise<BusinessHours[][] | null> {
+    return this.deps.schedule.findOwnWeeklyHours?.(barberId) ?? Promise.resolve(null);
+  }
+
+  async saveOwnWeeklyHours(barberId: string, week: BusinessHours[][] | null): Promise<void> {
+    if (!(await this.deps.barbers.findById(barberId))) throw new NotFoundError("El profesional");
+    if (week !== null) {
+      if (week.length !== 7) throw new InvalidCatalogError("Configura los siete días de la semana.");
+      week.forEach(assertValidHours);
+    }
+    if (!this.deps.schedule.saveOwnWeeklyHours) throw new InvalidCatalogError("El horario propio no está disponible.");
+    await this.deps.schedule.saveOwnWeeklyHours(barberId, week);
+  }
+
   async listBlocks(): Promise<BlockItem[]> {
     const blocks = await this.deps.schedule.findBlocksFrom(this.deps.now());
     const ids = blocks.flatMap((b) => (b.barberId ? [b.barberId] : []));
