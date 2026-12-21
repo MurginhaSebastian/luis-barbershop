@@ -9,6 +9,8 @@ import { TimeSlot } from "@/core/entities/time-slot";
 import { addDays, shopDayRange, shopInstant, shopWeekday } from "@/core/scheduling/availability";
 import type { StaffSession } from "@/core/entities/staff-access";
 
+import { findEffectiveHours } from "./effective-hours";
+
 /** Lo que el barbero necesita ver de una cita, en datos planos para la pantalla. */
 export interface AgendaItem {
   id: string;
@@ -93,7 +95,7 @@ export class GetAgendaUseCase {
     const [appointments, blocks, hours] = await Promise.all([
       this.deps.appointments.findByBarberInRange(actor.staffId, range),
       this.deps.schedule.findBlocks(actor.staffId, range),
-      Promise.all(weekdays.map((weekday) => this.deps.schedule.findBusinessHours(weekday))),
+      Promise.all(weekdays.map((weekday) => findEffectiveHours(this.deps.schedule, actor.staffId, weekday))),
     ]);
     return {
       view, days, activeBarbers: [actor.name],

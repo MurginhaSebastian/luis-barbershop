@@ -7,6 +7,8 @@ import type { IBarberRepository } from "@/application/ports/repositories/barber-
 import type { IScheduleRepository } from "@/application/ports/repositories/schedule-repository";
 import type { IServiceRepository } from "@/application/ports/repositories/service-repository";
 
+import { findEffectiveHours } from "../agenda/effective-hours";
+
 export interface AvailabilityDeps {
   barbers: IBarberRepository;
   services: IServiceRepository;
@@ -44,7 +46,7 @@ export async function findFreeSlots(
   const { notBefore, notAfter } = bookingWindow(now, options?.immediate ? 0 : undefined);
   if (range.end <= notBefore || range.start > notAfter) return [];
   const [hours, blocks, appointments] = await Promise.all([
-    deps.schedule.findBusinessHours(shopWeekday(date)),
+    findEffectiveHours(deps.schedule, barberId, shopWeekday(date)),
     deps.schedule.findBlocks(barberId, range),
     deps.appointments.findByBarberInRange(barberId, range),
   ]);

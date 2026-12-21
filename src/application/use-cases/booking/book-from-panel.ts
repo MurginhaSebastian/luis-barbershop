@@ -9,6 +9,8 @@ import { type AvailabilityDeps, type BarberSlots, findFreeSlotsByBarber, loadBoo
 import type { BookingResult } from "./create-appointment";
 import type { SlotAlternatives } from "./get-available-slots";
 
+import { findEffectiveHours } from "../agenda/effective-hours";
+
 export interface PanelSlotsInput {
   barberId: string | null;
   serviceIds: readonly string[];
@@ -43,11 +45,9 @@ export class BookFromPanelUseCase {
     const services = await loadBookableServices(this.deps.services, input.serviceIds);
     const duration = totalDuration(services);
     const area = bookingArea(services);
-    const [hours, byBarber] = await Promise.all([
-      this.deps.schedule.findBusinessHours(shopWeekday(input.date)),
-      findFreeSlotsByBarber(this.deps, input.barberId, input.date, duration, area, { immediate: true }),
-    ]);
-    const closed = hours.length === 0;
+    const byBarber = await findFreeSlotsByBarber(this.deps, input.barberId, input.date, duration, area, { immediate: true });
+    const hours = await Promise.all(byBarber.map((b) => findEffectiveHours(this.deps.schedule, b.barberId, shopWeekday(input.date))));
+    const closed = hours.every((day) => day.length === 0);
     const slots = unionSlots(byBarber);
     if (slots.length > 0) return { slots, closed };
 

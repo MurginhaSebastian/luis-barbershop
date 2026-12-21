@@ -46,7 +46,7 @@ export class DrizzleStationRepository implements IStationRepository {
         if (!station?.active) return "not-found";
         // Una edición de Horarios no puede cambiar la decisión entre lectura y alta.
         // Solo se bloquea para iniciar un walk-in; terminar una atención no depende de Horarios.
-        if (command.action === "walk-in") await tx.execute(sql`LOCK TABLE business_hours, schedule_blocks IN SHARE MODE`);
+        if (command.action === "walk-in") await tx.execute(sql`LOCK TABLE business_hours, staff_weekly_hours, schedule_blocks IN SHARE MODE`);
         const now = clock();
         const scope = eq(appointments.barberId, station.id);
         const [occupied] = await tx.select().from(appointments)
