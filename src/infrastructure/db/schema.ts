@@ -71,6 +71,8 @@ export const services = pgTable(
     active: boolean().notNull().default(true),
     imageUrl: text("image_url"),
     area: text().$type<ServiceArea>().notNull().default("barberia"),
+    description: text(),
+    deletedAt: instant("deleted_at"),
   },
   (t) => [
     check("services_area_valid", sql`${t.area} in ('barberia','spa')`),
@@ -87,6 +89,7 @@ export const products = pgTable(
     priceCents: integer("price_cents").notNull(),
     active: boolean().notNull().default(true),
     imageUrl: text("image_url"),
+    deletedAt: instant("deleted_at"),
   },
   (t) => [check("products_price_non_negative", sql`${t.priceCents} >= 0`)],
 );
@@ -112,6 +115,12 @@ export const businessHours = pgTable(
     check("business_hours_range", sql`0 <= ${t.openMinute} AND ${t.openMinute} < ${t.closeMinute} AND ${t.closeMinute} <= 1440`),
   ],
 );
+
+/** Configuración semanal propia; sin fila se heredan los horarios generales. */
+export const staffWeeklyHours = pgTable("staff_weekly_hours", {
+  barberId: uuid("barber_id").primaryKey().references(() => barbers.id, { onDelete: "cascade" }),
+  week: jsonb().$type<import("@/core/scheduling/availability").BusinessHours[][]>().notNull(),
+}, (t) => [check("staff_weekly_hours_week_valid", sql`jsonb_typeof(${t.week}) = 'array' AND jsonb_array_length(${t.week}) = 7`)]);
 
 /** barber_id NULL = bloqueo de toda la barbería (feriado, cierre). */
 export const scheduleBlocks = pgTable(

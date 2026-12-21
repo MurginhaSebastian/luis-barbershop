@@ -169,6 +169,13 @@
       "when": 1797632142987,
       "tag": "0023_retire_demo_staff",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797822750482,
+      "tag": "0024_mini_operativo_panel",
+      "breakpoints": true
     }
   ]
 }
