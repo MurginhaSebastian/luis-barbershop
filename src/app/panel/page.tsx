@@ -7,6 +7,7 @@ import { getAssistantWhatsApp, getUseCases, getVapidPublicKey } from "@/infrastr
 import { STATION_LABELS } from "@/core/entities/station";
 import { AgendaView } from "@/presentation/components/panel/agenda-view";
 import { AutoRefresh } from "@/presentation/components/panel/auto-refresh";
+import { EarlyClosure } from "@/presentation/components/panel/early-closure";
 import { PushToggle } from "@/presentation/components/panel/push-toggle";
 import { STATUS } from "@/presentation/components/panel/appointment-status";
 import { StationCard } from "@/presentation/components/panel/station-card";
@@ -36,15 +37,16 @@ async function Panel({ searchParams }: Pick<PageProps<"/panel">, "searchParams">
   const owner = await requireOwner();
   const now = new Date();
   const today = shopDateOf(now);
-  const params = await searchParams;
+  const [params, closure] = await Promise.all([searchParams, getUseCases().earlyClosure.status(now)]);
   if (params.dia === undefined && params.vista === undefined) {
-    return <><OwnerTabs current="estaciones" /><OwnerStations owner={owner} now={now} params={params} /></>;
+    return <><EarlyClosure status={closure} owner /><OwnerTabs current="estaciones" /><OwnerStations owner={owner} now={now} params={params} /></>;
   }
   const date = z.iso.date().catch(today).parse(params.dia);
   const view = z.enum(["dia", "semana", "mes"]).catch("dia").parse(params.vista);
   const agenda = await getUseCases().getAgenda.execute({ date, view });
   return (
     <>
+      <EarlyClosure status={closure} owner />
       <OwnerTabs current="calendario" />
       <AgendaView
         agenda={agenda}
