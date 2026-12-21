@@ -1,52 +1,94 @@
-import { and, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import type { IBarberRepository } from "@/application/ports/repositories/barber-repository";
-import type { IProductRepository } from "@/application/ports/repositories/product-repository";
-import type { IServiceRepository } from "@/application/ports/repositories/service-repository";
+import type { IAdminProductRepository } from "@/application/ports/repositories/product-repository";
+import type { IAdminServiceRepository } from "@/application/ports/repositories/service-repository";
 import { CONSULTATION_CUT_ID, type Barber, type Product, type Service } from "@/core/entities/catalog";
+import { InvalidCatalogError, NotFoundError } from "@/core/errors/domain-errors";
 import type { Db } from "../client";
-import { barbers, products, services } from "../schema";
+import { appointmentProducts, appointments, appointmentServices, barbers, products, services } from "../schema";
 import { activeRealBarbers, realBarbers } from "./barber-visibility";
 
-export class DrizzleServiceRepository implements IServiceRepository {
+export class DrizzleServiceRepository implements IAdminServiceRepository {
   constructor(private readonly db: Db) {}
 
   async findByIds(ids: readonly string[]): Promise<Service[]> {
     if (ids.length === 0) return [];
-    return this.db.select().from(services).where(inArray(services.id, [...ids]));
+    return this.db.select(serviceFields).from(services).where(and(inArray(services.id, [...ids]), isNull(services.deletedAt)));
   }
 
   async findAllActive(): Promise<Service[]> {
-    return this.db.select().from(services).where(and(eq(services.active, true), ne(services.id, CONSULTATION_CUT_ID))).orderBy(services.name);
+    return this.db.select(serviceFields).from(services).where(and(eq(services.active, true), isNull(services.deletedAt), ne(services.id, CONSULTATION_CUT_ID))).orderBy(services.name);
   }
 
   async findAll(): Promise<Service[]> {
-    return this.db.select().from(services).where(ne(services.id, CONSULTATION_CUT_ID)).orderBy(services.name);
+    return this.db.select(serviceFields).from(services).where(and(isNull(services.deletedAt), ne(services.id, CONSULTATION_CUT_ID))).orderBy(services.name);
   }
 
-  async save(service: Service): Promise<void> {
+  async save(service: Service, updateOnly = false): Promise<void> {
     const row = { ...service, area: service.area ?? "barberia" };
-    await this.db.insert(services).values(row).onConflictDoUpdate({ target: services.id, set: row });
+    if (updateOnly) {
+      const updated = await this.db.update(services).set(row).where(and(eq(services.id, service.id), isNull(services.deletedAt), ne(services.id, CONSULTATION_CUT_ID))).returning({ id: services.id });
+      if (!updated.length) throw new NotFoundError("El servicio");
+      return;
+    }
+    await this.db.insert(services).values(row).onConflictDoUpdate({ target: services.id, set: row, setWhere: isNull(services.deletedAt) });
+  }
+
+  async delete(id: string, now: Date): Promise<"deleted" | "archived"> {
+    return this.db.transaction(async (tx) => {
+      const [service] = await tx.select().from(services).where(and(eq(services.id, id), isNull(services.deletedAt), ne(services.id, CONSULTATION_CUT_ID))).for("update");
+      if (!service) throw new NotFoundError("El servicio");
+      const linked = await tx.select({ status: appointments.status, start: appointments.startsAt }).from(appointmentServices)
+        .innerJoin(appointments, eq(appointmentServices.appointmentId, appointments.id)).where(eq(appointmentServices.serviceId, id));
+      const upcoming = linked.filter((a) => a.start >= now && ["PENDING", "CONFIRMED", "AT_RISK"].includes(a.status)).length;
+      if (upcoming > 0) throw new InvalidCatalogError(`Tiene ${upcoming} citas futuras. Puedes ocultarlo o cancelar/reprogramar las citas antes de eliminarlo.`);
+      if (linked.length) {
+        await tx.update(services).set({ deletedAt: now, active: false }).where(eq(services.id, id));
+        return "archived";
+      }
+      await tx.delete(services).where(eq(services.id, id));
+      return "deleted";
+    });
   }
 }
 
-export class DrizzleProductRepository implements IProductRepository {
+export class DrizzleProductRepository implements IAdminProductRepository {
   constructor(private readonly db: Db) {}
 
   async findByIds(ids: readonly string[]): Promise<Product[]> {
     if (ids.length === 0) return [];
-    return this.db.select().from(products).where(inArray(products.id, [...ids]));
+    return this.db.select(productFields).from(products).where(and(inArray(products.id, [...ids]), isNull(products.deletedAt)));
   }
 
   async findAllActive(): Promise<Product[]> {
-    return this.db.select().from(products).where(eq(products.active, true)).orderBy(products.name);
+    return this.db.select(productFields).from(products).where(and(eq(products.active, true), isNull(products.deletedAt))).orderBy(products.name);
   }
 
   async findAll(): Promise<Product[]> {
-    return this.db.select().from(products).orderBy(products.name);
+    return this.db.select(productFields).from(products).where(isNull(products.deletedAt)).orderBy(products.name);
   }
 
-  async save(product: Product): Promise<void> {
-    await this.db.insert(products).values(product).onConflictDoUpdate({ target: products.id, set: product });
+  async save(product: Product, updateOnly = false): Promise<void> {
+    if (updateOnly) {
+      const updated = await this.db.update(products).set(product).where(and(eq(products.id, product.id), isNull(products.deletedAt))).returning({ id: products.id });
+      if (!updated.length) throw new NotFoundError("El producto");
+      return;
+    }
+    await this.db.insert(products).values(product).onConflictDoUpdate({ target: products.id, set: product, setWhere: isNull(products.deletedAt) });
+  }
+
+  async delete(id: string, now: Date): Promise<"deleted" | "archived"> {
+    return this.db.transaction(async (tx) => {
+      const [product] = await tx.select().from(products).where(and(eq(products.id, id), isNull(products.deletedAt))).for("update");
+      if (!product) throw new NotFoundError("El producto");
+      const linked = await tx.select({ id: appointmentProducts.appointmentId }).from(appointmentProducts).where(eq(appointmentProducts.productId, id)).limit(1);
+      if (linked.length) {
+        await tx.update(products).set({ deletedAt: now, active: false }).where(eq(products.id, id));
+        return "archived";
+      }
+      await tx.delete(products).where(eq(products.id, id));
+      return "deleted";
+    });
   }
 }
 
@@ -81,3 +123,6 @@ export class DrizzleBarberRepository implements IBarberRepository {
 }
 
 const barberFields = { id: barbers.id, name: barbers.name, active: barbers.active, isOwner: barbers.isOwner, areas: barbers.areas };
+
+const serviceFields = { id: services.id, name: services.name, durationMinutes: services.durationMinutes, priceCents: services.priceCents, active: services.active, imageUrl: services.imageUrl, description: services.description, area: services.area };
+const productFields = { id: products.id, name: products.name, priceCents: products.priceCents, active: products.active, imageUrl: products.imageUrl };

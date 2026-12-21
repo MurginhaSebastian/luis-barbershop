@@ -1,18 +1,18 @@
 import type { IAppointmentRepository } from "@/application/ports/repositories/appointment-repository";
 import type { IBarberRepository } from "@/application/ports/repositories/barber-repository";
-import type { IProductRepository } from "@/application/ports/repositories/product-repository";
-import type { IServiceRepository } from "@/application/ports/repositories/service-repository";
+import type { IAdminProductRepository } from "@/application/ports/repositories/product-repository";
+import type { IAdminServiceRepository } from "@/application/ports/repositories/service-repository";
 import { assertBarberChange, assertValidBarber, assertValidProduct, assertValidService } from "@/core/catalog/rules";
 import type { Barber, Product, Service } from "@/core/entities/catalog";
 import { TimeSlot } from "@/core/entities/time-slot";
 import { bookingWindow } from "@/core/scheduling/availability";
 
-/** Sin id es un alta. No hay borrado: lo que tiene citas solo se oculta con `active: false`. */
+/** Sin id es un alta. */
 type Input<T extends { id: string }> = Omit<T, "id"> & { id?: string };
 
 export interface ManageCatalogDeps {
-  services: IServiceRepository;
-  products: IProductRepository;
+  services: IAdminServiceRepository;
+  products: IAdminProductRepository;
   barbers: IBarberRepository;
   appointments: IAppointmentRepository;
   now: () => Date;
@@ -27,13 +27,16 @@ export class ManageCatalogUseCase {
 
   async saveService(input: Input<Service>): Promise<void> {
     assertValidService(input);
-    await this.deps.services.save(withId(input));
+    await this.deps.services.save(withId(input), Boolean(input.id));
   }
 
   async saveProduct(input: Input<Product>): Promise<void> {
     assertValidProduct(input);
-    await this.deps.products.save(withId(input));
+    await this.deps.products.save(withId(input), Boolean(input.id));
   }
+
+  deleteService = (id: string) => this.deps.services.delete(id, this.deps.now());
+  deleteProduct = (id: string) => this.deps.products.delete(id, this.deps.now());
 
   /** Devuelve cuántas citas futuras conserva un barbero al ocultarlo: no se cancelan solas. */
   async saveBarber(input: Input<Barber>): Promise<{ upcoming: number }> {
