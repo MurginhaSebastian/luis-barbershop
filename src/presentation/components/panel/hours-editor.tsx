@@ -1,7 +1,6 @@
 "use client";
 
-import { X } from "lucide-react";
-import { useState, useTransition } from "react";
+import { useId, useState, useTransition } from "react";
 import type { BusinessHours } from "@/core/scheduling/availability";
 import { formatMinuteOfDay, WEEKDAYS } from "@/presentation/lib/format";
 import { cn } from "@/presentation/lib/utils";
@@ -74,7 +73,13 @@ export function Switch(props: { checked: boolean; label: string; onChange: (on: 
 }
 
 /** Horario común de la barbería, una fila por día. Un solo botón guarda los días que cambiaron. */
-export function HoursEditor({ weeklyHours, action }: { weeklyHours: BusinessHours[][]; action: AdminAction }) {
+export function HoursEditor({ weeklyHours, action, own = false, saveWeek }: {
+  weeklyHours: BusinessHours[][];
+  action: AdminAction;
+  own?: boolean;
+  saveWeek?: (form: FormData) => Promise<AdminState>;
+}) {
+  const id = useId();
   const initial = Object.fromEntries(MONDAY_FIRST.map((d) => [d, toDay(weeklyHours[d] ?? [])]));
   const [days, setDays] = useState<Record<number, Day>>(initial);
   const [saved, setSaved] = useState<Record<number, Day>>(initial);
@@ -93,6 +98,16 @@ export function HoursEditor({ weeklyHours, action }: { weeklyHours: BusinessHour
     if (dirty.length === 0) return;
     setStates({});
     startTransition(async () => {
+      if (saveWeek) {
+        const form = new FormData();
+        for (const weekday of MONDAY_FIRST) {
+          for (const name of NAMES) form.set(`${weekday}-${name}`, sent(days[weekday])[name]);
+        }
+        const result = await saveWeek(form);
+        setStates({ [dirty[0]]: result });
+        if (!result.error) setSaved(days);
+        return;
+      }
       for (const weekday of dirty) {
         const form = new FormData();
         form.set("weekday", String(weekday));
@@ -105,13 +120,13 @@ export function HoursEditor({ weeklyHours, action }: { weeklyHours: BusinessHour
   }
 
   return (
-    <section aria-labelledby="horario-semanal" className="rounded-md border border-light-outline bg-light-card text-on-light-card">
+    <section aria-labelledby={id} className="rounded-md border border-light-outline bg-light-card text-on-light-card">
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-b border-light-outline p-4 sm:px-6">
         <div>
-          <h2 id="horario-semanal" className="text-lg font-semibold">
-            Horario semanal
+          <h2 id={id} className="text-lg font-semibold">
+            {own ? "Horario semanal propio" : "Horario semanal"}
           </h2>
-          <p className="text-sm text-light-muted">Común a todos los barberos. Un día cerrado no ofrece horas.</p>
+          <p className="text-sm text-light-muted">{own ? "Franjas de atención del profesional." : "Horario general del equipo. Un día cerrado no ofrece horas."}</p>
         </div>
         <button
           type="button"
@@ -122,7 +137,7 @@ export function HoursEditor({ weeklyHours, action }: { weeklyHours: BusinessHour
             FOCUS,
           )}
         >
-          {pending ? "Guardando…" : "Guardar horario"}
+          {pending ? "Guardando…" : own ? "Guardar horario propio" : "Guardar horario"}
         </button>
       </div>
       <div className="divide-y divide-light-outline">
@@ -131,11 +146,11 @@ export function HoursEditor({ weeklyHours, action }: { weeklyHours: BusinessHour
           const second = showSecond[weekday];
           const field = (name: Name) => (
             <div key={name} className="min-w-0 flex-1 sm:w-28 sm:flex-none">
-              <label htmlFor={`${weekday}-${name}`} className="sr-only">
+              <label htmlFor={`${id}-${weekday}-${name}`} className="sr-only">
                 {LABELS[name]}
               </label>
               <input
-                id={`${weekday}-${name}`}
+                id={`${id}-${weekday}-${name}`}
                 name={name}
                 type="time"
                 value={day.values[name]}
@@ -187,18 +202,17 @@ export function HoursEditor({ weeklyHours, action }: { weeklyHours: BusinessHour
                   {day.open && (
                     <button
                       type="button"
-                      aria-label={second ? `Quitar pausa del ${WEEKDAYS[weekday]}` : undefined}
+                      aria-label={`${second ? "Quitar segundo turno" : "Agregar segundo turno"} del ${WEEKDAYS[weekday]}`}
                       onClick={() => {
                         if (second) patch(weekday, { values: { ...day.values, open2: "", close2: "" } });
                         setShowSecond({ ...showSecond, [weekday]: !second });
                       }}
                       className={cn(
                         "inline-flex min-h-10 shrink-0 items-center justify-center rounded-sm border border-light-outline bg-light-canvas px-3 text-sm font-semibold transition-colors duration-150 hover:border-gold-on-light motion-reduce:transition-none",
-                        second && "size-10 px-0",
                         FOCUS,
                       )}
                     >
-                      {second ? <X aria-hidden="true" className="size-4" /> : "+ Pausa"}
+                      {second ? "Quitar segundo turno" : "+ Agregar segundo turno"}
                     </button>
                   )}
                 </div>

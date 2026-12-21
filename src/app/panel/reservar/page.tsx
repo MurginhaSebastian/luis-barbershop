@@ -24,13 +24,14 @@ export default function PanelReservarPage({ searchParams }: PageProps<"/panel/re
 async function Reservar({ searchParams }: Pick<PageProps<"/panel/reservar">, "searchParams">) {
   await requirePanelSession();
   const params = await searchParams;
-  const { getCatalog, bookFromPanel } = getUseCases();
+  const { getCatalog, bookFromPanel, manageSchedule } = getUseCases();
   const now = new Date();
   const today = shopDateOf(now);
   const last = shopDateOf(bookingWindow(now, 0).notAfter);
 
   const { services, barbers, weeklyHours } = await getCatalog.execute();
-  const closed = (date: string) => !weeklyHours[shopWeekday(date)]?.length;
+  const professionalWeeks = await Promise.all(barbers.map(async (b) => await manageSchedule.getOwnWeeklyHours(b.id) ?? weeklyHours));
+  const closed = (date: string) => professionalWeeks.every((week) => !week[shopWeekday(date)]?.length);
   const days = daysBetween(today, last).map((date) => ({ date, closed: closed(date) }));
 
   const requestedDay = z.iso.date().safeParse([params.dia].flat()[0]).data;
