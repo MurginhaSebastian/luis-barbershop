@@ -1,9 +1,10 @@
 import { SHOP_NAME } from "@/core/entities/site";
+import { normalizePhone } from "@/core/entities/customer";
 import { formatLongDate, formatTime } from "./format";
 
 /** Enlace a un chat de WhatsApp con un primer mensaje ya escrito. */
 export const whatsappLink = (number: string, text = `Hola, quiero reservar una cita en ${SHOP_NAME}.`) =>
-  `https://wa.me/${number}?text=${encodeURIComponent(text)}`;
+  `https://wa.me/${normalizePhone(number)}?text=${encodeURIComponent(text)}`;
 
 interface AppointmentMessage {
   customerName: string;

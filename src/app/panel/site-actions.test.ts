@@ -54,6 +54,11 @@ describe("parseContactForm", () => {
     expect(parsed.success && parsed.data).toEqual({ whatsapp: "51900000000", mapsUrl: "https://maps.google.com/?q=Lima" });
   });
 
+  test.each(["950884609", "51950884609", "+51 950 884 609"])("el contacto guarda %s con un solo prefijo 51", (whatsapp) => {
+    const parsed = parseContactForm(form({ whatsapp }));
+    expect(parsed.success && parsed.data).toEqual({ whatsapp: "51950884609" });
+  });
+
   test("todo vacío deja el contacto vacío", () => {
     const parsed = parseContactForm(form({ whatsapp: "", address: "", instagramUrl: "" }));
     expect(parsed.success && parsed.data).toEqual({});

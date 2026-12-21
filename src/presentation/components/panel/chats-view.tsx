@@ -4,6 +4,7 @@ import { Search } from "lucide-react";
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import type { ChatThread } from "@/application/use-cases/chats/get-chats";
+import { normalizePhone } from "@/core/entities/customer";
 import { formatLongDate, formatTime } from "@/presentation/lib/format";
 import { cn } from "@/presentation/lib/utils";
 import { STATUS } from "./appointment-status";
@@ -181,7 +182,7 @@ function PauseBar({ thread, setPause }: { thread: ChatThread; setPause: SetPause
 
 function Thread({ thread, now, setPause, address, mapsUrl }: { thread: ChatThread; now: Date; setPause: SetPauseAction; address?: string; mapsUrl?: string }) {
   const next = thread.nextAppointment;
-  const wa = (text?: string) => `https://wa.me/${thread.phone}${text ? `?text=${encodeURIComponent(text)}` : ""}`;
+  const wa = (text?: string) => `https://wa.me/${normalizePhone(thread.phone)}${text ? `?text=${encodeURIComponent(text)}` : ""}`;
   const shortcuts: { name: string; text: string }[] = [
     ...(next ? [{ name: `Te esperamos ${formatTime(next.startsAt)}`, text: `Te esperamos a las ${formatTime(next.startsAt)}.` }] : []),
     ...(address ? [{ name: "Enviar ubicación", text: mapsUrl ? `${address}\n${mapsUrl}` : address }] : []),

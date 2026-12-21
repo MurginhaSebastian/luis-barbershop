@@ -20,7 +20,8 @@ export const SAME_CHAT_HANDOFF = "Luis te responderá por este mismo chat en cua
 /** Un solo sitio para el texto que deriva al cliente con el barbero. */
 export function humanHandoffText(whatsapp: string, botNumber?: string | null): string {
   if (sharesChat(whatsapp, botNumber)) return `Hola, ${SAME_CHAT_HANDOFF}`;
-  return `Hola, si quieres contactarte directamente con el barbero, escríbele a este número: +${whatsapp} (https://wa.me/${whatsapp.replace(/\D/g, "")}) y con gusto te atenderá.`;
+  const number = normalizePhone(whatsapp);
+  return `Hola, si quieres contactarte directamente con el barbero, escríbele a este número: +${number} (https://wa.me/${number}) y con gusto te atenderá.`;
 }
 
 const plain = (text: string) =>

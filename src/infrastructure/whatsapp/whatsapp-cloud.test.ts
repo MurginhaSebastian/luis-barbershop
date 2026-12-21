@@ -129,6 +129,7 @@ test("readWhatsAppConfig exige las cinco variables y deja el número en cifras",
     WHATSAPP_DISPLAY_NUMBER: "+51 911 111 111",
   };
   expect(readWhatsAppConfig(env)).toEqual({ token: "t", phoneNumberId: "1", appSecret: "s", verifyToken: "v", displayNumber: "51911111111" });
+  expect(readWhatsAppConfig({ ...env, WHATSAPP_DISPLAY_NUMBER: "911111111" })?.displayNumber).toBe("51911111111");
   expect(readWhatsAppConfig({ ...env, WHATSAPP_APP_SECRET: "" })).toBeNull();
   // Sin número no hay a quién escribir para confirmar.
   expect(readWhatsAppConfig({ ...env, WHATSAPP_DISPLAY_NUMBER: "" })).toBeNull();

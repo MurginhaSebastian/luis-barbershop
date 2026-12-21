@@ -15,6 +15,10 @@ test("comparte directamente el bot oficial con el mensaje prellenado", () => {
   expect(stationLinks("no-numero", barber)).toBeNull();
 });
 
+test.each(["950884609", "51950884609", "+51 950 884 609"])("el QR y el enlace usan un único prefijo 51 para %s", (number) => {
+  expect(new URL(stationLinks(number, barber)!.whatsapp).pathname).toBe("/51950884609");
+});
+
 test("el enlace de Spa usa su mensaje y el QR se genera como un PNG de 640 px", async () => {
   const links = stationLinks(phone, { ...barber, slug: "jessi", name: "Jessi", area: "SPA" })!;
   expect(new URL(links.whatsapp).searchParams.get("text")).toBe("Hola, quiero reservar en Spa con Jessi");
