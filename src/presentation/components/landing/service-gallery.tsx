@@ -48,6 +48,7 @@ export function ServiceGallery({ services, assistant }: { services: Service[]; a
               </div>
               <Icon aria-hidden className="mt-6 size-5 text-gold" />
               <h3 className="mt-3 text-lg">{s.name}</h3>
+              {s.description && <p className="mt-2 text-sm text-dark-muted">{s.description}</p>}
               <p className="mt-1 text-xs text-dark-muted tabular-nums">{s.durationMinutes} min</p>
               <p className="mt-4 font-heading text-lg font-bold tracking-[-0.01em]">{formatPrice(s.priceCents)}</p>
               <BookLink

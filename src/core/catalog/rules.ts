@@ -25,7 +25,7 @@ function assertValidPrice(priceCents: number) {
 export function assertValidService(service: { name: string; durationMinutes: number; priceCents: number; active?: boolean }) {
   assertValidName(service.name);
   assertValidPrice(service.priceCents);
-  if (service.active && service.priceCents === 0) throw new InvalidCatalogError("Pon un precio antes de mostrar el servicio.");
+  if (service.active && service.priceCents === 0) throw new InvalidCatalogError("Pon un precio antes de mostrar el servicio. Define un precio mayor a S/ 0.00 para la web y WhatsApp.");
   const { durationMinutes } = service;
   if (
     !Number.isInteger(durationMinutes) ||

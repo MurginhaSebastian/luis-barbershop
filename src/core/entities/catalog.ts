@@ -12,6 +12,7 @@ export interface Service {
   id: string;
   name: string;
   durationMinutes: number;
+  description?: string | null;
   priceCents: number;
   active: boolean;
   /** Foto propia subida desde el panel; sin ella la web usa una de ejemplo. */
