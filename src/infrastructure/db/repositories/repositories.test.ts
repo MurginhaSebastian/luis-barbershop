@@ -864,8 +864,19 @@ describe.skipIf(!baseUrl)("repositorios Drizzle (Postgres)", () => {
       const query = (barberId: string) => bot.executeTool({
         name: "consultar_huecos_dinamicos", arguments: { barberId, date: DATE, serviceIds: [CORTE], time: "10:30" },
       }, { verifiedPhone: "51900000077", now });
-      expect(JSON.stringify(await query(BARBER))).not.toContain('"time":"10:30"');
-      expect(JSON.stringify(await query(OTHER_BARBER))).toContain('"time":"10:30"');
+      const requested = await query(BARBER);
+      expect(requested).toMatchObject({ ok: true, data: {
+        requestedBarberId: BARBER, requestedTimeAvailable: false,
+        slots: [{ time: "12:00" }],
+        alternatives: { otherBarbers: [expect.objectContaining({
+          barberId: OTHER_BARBER, requiresProfessionalConfirmation: true,
+          slots: expect.arrayContaining([expect.objectContaining({ time: "10:30" })]),
+        })] },
+      } });
+      expect(await query(OTHER_BARBER)).toMatchObject({ ok: true, data: {
+        requestedBarberId: OTHER_BARBER, requestedTimeAvailable: true,
+        slots: expect.arrayContaining([expect.objectContaining({ time: "10:30" })]),
+      } });
       await expect(book(utc("15:30"))).rejects.toBeInstanceOf(SlotUnavailableError);
       const station = new DrizzleStationRepository(db);
       const turn = (staffId: string) => ({ action: "walk-in", staffId, serviceId: CORTE } as const);

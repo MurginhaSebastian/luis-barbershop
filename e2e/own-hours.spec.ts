@@ -13,9 +13,11 @@ test("Luis configura su propio horario sin cambiar el del equipo", async ({ page
   await page.getByText("Acceso de Luis con contraseña maestra", { exact: true }).click();
   await page.getByLabel("Clave").fill(PANEL_PASSWORD);
   await page.getByRole("button", { name: "Entrar", exact: true }).click();
+  await expect(page).toHaveURL(/\/panel$/);
   await page.goto("/panel/horario");
-  await page.getByLabel("Profesional", { exact: true }).selectOption({ label: "Luis" });
-  await page.getByRole("switch", { name: "Horario propio", exact: true }).check();
+  await page.getByRole("combobox", { name: "Profesional", exact: true }).selectOption({ label: "Luis" });
+  await page.getByRole("switch", { name: "Horario propio", exact: true }).click();
+  await expect(page.getByRole("switch", { name: "Horario propio", exact: true })).toBeChecked();
   const ownHours = page.getByRole("region", { name: "Horario semanal propio" });
   await expect(ownHours).toBeVisible();
   const weekday = new Intl.DateTimeFormat("es-PE", { timeZone: "America/Lima", weekday: "long" }).format(new Date());
@@ -29,9 +31,10 @@ test("Luis configura su propio horario sin cambiar el del equipo", async ({ page
   await expect(chair.getByRole("button", { name: "+ Al paso", exact: true })).toBeDisabled();
 
   await page.goto("/panel/horario");
-  await page.getByLabel("Profesional", { exact: true }).selectOption({ label: "Luis" });
+  await page.getByRole("combobox", { name: "Profesional", exact: true }).selectOption({ label: "Luis" });
   await expect(page.getByRole("switch", { name: "Horario propio", exact: true })).toBeChecked();
-  await page.getByRole("switch", { name: "Horario propio", exact: true }).uncheck();
+  await page.getByRole("switch", { name: "Horario propio", exact: true }).click();
+  await expect(page.getByRole("switch", { name: "Horario propio", exact: true })).not.toBeChecked();
   await expect(ownHours).toHaveCount(0);
   await expect(page.getByText("Hereda horario general", { exact: true })).toBeVisible();
   await page.goto("/panel");
