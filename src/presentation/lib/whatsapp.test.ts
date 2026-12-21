@@ -18,3 +18,7 @@ test("el enlace escapa el texto para que llegue entero", () => {
   expect(url.pathname).toBe("/51900000001");
   expect(url.searchParams.get("text")).toBe("Hola & adiós?");
 });
+
+test.each(["950884609", "51950884609", "+51 950 884 609"])("normaliza el móvil peruano %s en el enlace", (phone) => {
+  expect(new URL(whatsappLink(phone)).pathname).toBe("/51950884609");
+});

@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { whatsappHours } from "@/application/shop-time";
 import type { IMessagingService } from "@/application/ports/messaging";
+import { normalizePhone } from "@/core/entities/customer";
 
 export interface WhatsAppConfig {
   /** Token permanente de un usuario del sistema de Meta Business. */
@@ -96,7 +97,7 @@ export function readWhatsAppConfig(env: Record<string, string | undefined>): Wha
     WHATSAPP_API_URL: apiUrl,
   } = env;
   const configuredNumber = env.WHATSAPP_DISPLAY_NUMBER?.trim() ?? "";
-  const displayNumber = configuredNumber.replace(/\D/g, "");
+  const displayNumber = normalizePhone(configuredNumber);
   if (!token || !phoneNumberId || !appSecret || !verifyToken ||
     !/^\+?[\d\s()-]+$/.test(configuredNumber) || !/^[1-9]\d{7,14}$/.test(displayNumber)) return null;
   return { token, phoneNumberId, appSecret, verifyToken, displayNumber, ...(apiUrl && { apiUrl }) };

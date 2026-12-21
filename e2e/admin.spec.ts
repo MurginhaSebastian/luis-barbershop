@@ -174,12 +174,12 @@ test.describe("servicios", () => {
     await expect(sw).not.toBeChecked();
   });
 
-  test("el filtro por área muestra solo Barbería o solo Spa y estilista", async ({ page }) => {
+  test("el filtro por área muestra solo Barbería o solo Spa", async ({ page }) => {
     await login(page);
     await page.goto("/panel/servicios");
     await expect(page.getByRole("button", { name: "Todos", exact: true })).toHaveAttribute("aria-pressed", "true");
-    await page.getByRole("button", { name: "Spa y estilista" }).click();
-    await expect(page.getByRole("button", { name: "Spa y estilista" })).toHaveAttribute("aria-pressed", "true");
+    await page.getByRole("button", { name: "Spa" }).click();
+    await expect(page.getByRole("button", { name: "Spa" })).toHaveAttribute("aria-pressed", "true");
     await expect(tile(page, "Manicure de prueba")).toHaveCount(1);
     await expect(tile(page, "Corte clásico")).toHaveCount(0);
     await page.getByRole("button", { name: "Barbería", exact: true }).click();

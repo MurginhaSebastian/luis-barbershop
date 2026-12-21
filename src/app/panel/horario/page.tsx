@@ -4,6 +4,8 @@ import { shopDateOf } from "@/core/scheduling/availability";
 import { getUseCases } from "@/infrastructure/container";
 import { BlocksEditor } from "@/presentation/components/panel/blocks-editor";
 import { HoursEditor } from "@/presentation/components/panel/hours-editor";
+import { OwnHoursEditor } from "@/presentation/components/panel/own-hours-editor";
+import { saveOwnHoursAction } from "./actions";
 import { addBlockAction, removeBlockAction, saveDayHoursAction } from "../admin-actions";
 import { requirePanelSession } from "../session";
 
@@ -30,9 +32,13 @@ async function Schedule() {
     manageSchedule.listBlocks(),
     manageCatalog.listBarbers(),
   ]);
+  const professionals = await Promise.all(barbers.filter((b) => b.active).map(async (b) => ({
+    id: b.id, name: b.name, week: await manageSchedule.getOwnWeeklyHours(b.id),
+  })));
   return (
     <div className="mt-4 space-y-6">
       <HoursEditor weeklyHours={weeklyHours} action={saveDayHoursAction} />
+      <OwnHoursEditor professionals={professionals} action={saveOwnHoursAction} />
       <BlocksEditor
         blocks={blocks}
         barbers={barbers.filter((b) => b.active)}

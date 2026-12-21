@@ -2,6 +2,7 @@
 
 import { startTransition, useActionState, useState } from "react";
 import type { AdminAction, AdminState } from "./admin-state";
+import { PhotoField, type PhotoValue } from "./photo-field";
 import { FormStatus, panelField, panelSave } from "./form-status";
 
 export interface EditableField {
@@ -12,6 +13,7 @@ export interface EditableField {
   /** Con opciones es un selector; con `multiple`, casillas. El valor va como "a,b". */
   options?: { value: string; label: string }[];
   multiple?: boolean;
+  textarea?: boolean;
 }
 
 export interface EditableItem {
@@ -20,19 +22,22 @@ export interface EditableItem {
   subtitle?: string;
   active: boolean;
   values: Record<string, string>;
+  photo?: PhotoValue;
 }
 
 type ListProps = { fields: EditableField[]; action: AdminAction };
 
 /** Ficha de un elemento. Campos controlados: un error al guardar no borra lo escrito. */
-export function ItemForm(props: ListProps & { item?: EditableItem; heading: string; onCancel?: () => void }) {
+export function ItemForm(props: ListProps & { item?: EditableItem; heading: string; onCancel?: () => void; photo?: PhotoValue }) {
   const { item, fields } = props;
   const blank = Object.fromEntries(fields.map((f) => [f.name, f.options?.[0].value ?? ""]));
   const [values, setValues] = useState(item?.values ?? blank);
+  const [photoVersion, setPhotoVersion] = useState(0);
   const [active, setActive] = useState(item?.active ?? true);
 
   const [state, formAction, pending] = useActionState<AdminState, FormData>(async (prev, form) => {
     const result = await props.action(prev, form);
+    if (result.ok) setPhotoVersion((v) => v + 1);
     if (!item && result.ok) {
       setValues(blank);
       setActive(true);
@@ -58,7 +63,7 @@ export function ItemForm(props: ListProps & { item?: EditableItem; heading: stri
           const set = (value: string) => setValues({ ...values, [field.name]: value });
           const chosen = values[field.name].split(",");
           return (
-            <div key={field.name} className={field.name === "name" || field.multiple ? "sm:col-span-3" : undefined}>
+            <div key={field.name} className={field.name === "name" || field.multiple || field.textarea ? "sm:col-span-3" : undefined}>
               {field.multiple ? (
                 <fieldset>
                   <legend className="mb-1 text-sm">{field.label}</legend>
@@ -85,7 +90,9 @@ export function ItemForm(props: ListProps & { item?: EditableItem; heading: stri
                   <label htmlFor={`${id}-${field.name}`} className="mb-1 block text-sm">
                     {field.label}
                   </label>
-                  {field.options ? (
+                  {field.textarea ? (
+                    <textarea id={`${id}-${field.name}`} name={field.name} rows={2} maxLength={500} value={values[field.name]} onChange={(e) => set(e.target.value)} className={panelField} />
+                  ) : field.options ? (
                     <select
                       id={`${id}-${field.name}`}
                       name={field.name}
@@ -117,6 +124,7 @@ export function ItemForm(props: ListProps & { item?: EditableItem; heading: stri
           );
         })}
       </div>
+      {props.photo && <PhotoField key={photoVersion} photo={item?.photo ?? props.photo} id={`${id}-photo`} />}
       <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
         <input
           type="checkbox"

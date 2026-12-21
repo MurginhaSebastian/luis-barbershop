@@ -29,6 +29,7 @@ function store<T extends { id: string }>(items: T[]) {
     findAllActive: async () => items,
     findByIds: async (ids: readonly string[]) => items.filter((i) => ids.includes(i.id)),
     findById: async (id: string) => items.find((i) => i.id === id) ?? null,
+    delete: async (id: string): Promise<"deleted"> => { items.splice(items.findIndex((item) => item.id === id), 1); return "deleted"; },
     save: async (item: T) => {
       const index = items.findIndex((i) => i.id === item.id);
       if (index >= 0) items[index] = item;
@@ -90,6 +91,14 @@ describe("catálogo", () => {
     await catalog.saveService(service);
     expect(repos.data.services[0]).toMatchObject({ name: "Corte", priceCents: 3000 });
     expect(repos.data.services[0].id).toBeTruthy();
+  });
+
+  test("guarda descripción y delega eliminación por id", async () => {
+    await catalog.saveService({ ...service, description: "Corte de prueba" });
+    const item = repos.data.services[0];
+    expect(item.description).toBe("Corte de prueba");
+    expect(await catalog.deleteService(item.id)).toBe("deleted");
+    expect(await catalog.listServices()).toEqual([]);
   });
 
   test("editar conserva el id y no crea otro", async () => {

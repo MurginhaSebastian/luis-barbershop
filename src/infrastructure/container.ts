@@ -7,6 +7,7 @@ import { GetAgendaUseCase } from "@/application/use-cases/agenda/get-agenda";
 import { GetStaffDayUseCase } from "@/application/use-cases/agenda/get-staff-day";
 import { OperateStationUseCase } from "@/application/use-cases/agenda/operate-station";
 import { GetStationDayUseCase } from "@/application/use-cases/agenda/get-station-day";
+import { EarlyClosureUseCase } from "@/application/use-cases/agenda/early-closure";
 import { ManageCatalogUseCase } from "@/application/use-cases/admin/manage-catalog";
 import { ManageSiteUseCase } from "@/application/use-cases/admin/manage-site";
 import { ManagePushUseCase } from "@/application/use-cases/push/manage-push";
@@ -121,6 +122,7 @@ export function getUseCases() {
       }), deps.messaging, assistantPause),
     }),
     getAgenda: new GetAgendaUseCase(deps),
+    earlyClosure: new EarlyClosureUseCase(deps),
     getStaffDay: new GetStaffDayUseCase(deps.appointments),
     operateStation: new OperateStationUseCase(stations, deps.now),
     getStationDay: new GetStationDayUseCase({

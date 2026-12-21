@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { startTransition, useActionState, useState } from "react";
+import { startTransition, useActionState, useRef, useState } from "react";
 import type { AdminAction, AdminState } from "./admin-state";
 import { FormStatus, panelGold } from "./form-status";
 
@@ -23,6 +23,8 @@ function PhotoForm({ slot, upload, remove }: { slot: PhotoSlot; upload: AdminAct
   const [state, uploadAction, uploading] = useActionState<AdminState, FormData>(upload, {});
   const [removeState, removeAction, removing] = useActionState<AdminState, FormData>(remove, {});
   const [tooBig, setTooBig] = useState(false);
+  const [fileName, setFileName] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
   const src = slot.current ?? slot.fallback;
   const id = `foto-${slot.target.replace(":", "-")}`;
 
@@ -54,6 +56,7 @@ function PhotoForm({ slot, upload, remove }: { slot: PhotoSlot; upload: AdminAct
           const data = new FormData(form);
           form.reset();
           setTooBig(false);
+          setFileName("");
           startTransition(() => uploadAction(data));
         }}
         aria-label={`Subir foto: ${slot.label}`}
@@ -64,14 +67,17 @@ function PhotoForm({ slot, upload, remove }: { slot: PhotoSlot; upload: AdminAct
           Nueva foto (JPG, PNG o WebP, hasta 5 MB)
         </label>
         <input
+          ref={inputRef}
           id={id}
           name="file"
           type="file"
           accept="image/jpeg,image/png,image/webp"
           required
-          onChange={(e) => setTooBig((e.target.files?.[0]?.size ?? 0) > MAX_BYTES)}
-          className="block w-full text-sm file:mr-3 file:min-h-10 file:cursor-pointer file:rounded-sm file:border file:border-light-outline file:bg-light-canvas file:px-4 file:text-on-light-card"
+          onChange={(e) => { setTooBig((e.target.files?.[0]?.size ?? 0) > MAX_BYTES); setFileName(e.target.files?.[0]?.name ?? ""); }}
+          className="sr-only"
         />
+        <button type="button" onClick={() => inputRef.current?.click()} className="min-h-10 rounded-sm border border-light-outline bg-light-canvas px-4 text-sm font-semibold">Elegir foto</button>
+        <p className="text-sm text-light-muted wrap-anywhere">{fileName || "Sin archivo seleccionado"}</p>
         <div className="flex flex-wrap items-center gap-3">
           <button type="submit" disabled={uploading || tooBig} className={panelGold}>
             {uploading ? "Subiendo…" : "Subir foto"}

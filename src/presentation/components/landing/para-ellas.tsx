@@ -89,6 +89,7 @@ export function ParaEllas({
                         </span>
                         <span className="block p-gutter-md">
                           <span className="block font-spa text-xl font-semibold leading-tight">{s.name}</span>
+                          {s.description && <span className="mt-1 block text-sm text-spa-muted">{s.description}</span>}
                           <span className="flex items-center gap-1 font-body text-body-md text-spa-muted tabular-nums">
                             <Clock aria-hidden className="size-3.5" />
                             {s.durationMinutes} min · {formatPrice(s.priceCents)}

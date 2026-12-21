@@ -6,6 +6,7 @@ import { pinLength, STAFF_AREA_LABEL, STAFF_AREAS, type StaffArea, type StaffRol
 import { primaryButtonClass } from "@/presentation/components/booking/styles";
 import { StationShare } from "./station-share";
 import type { stationLinks } from "@/presentation/lib/station-links";
+import { cn } from "@/presentation/lib/utils";
 
 type Profile = {
   id: string; name: string; role: StaffRole; area: StaffArea; isActive: boolean;
@@ -40,7 +41,9 @@ export function TeamAccess({ profiles, ownerId }: { profiles: Profile[]; ownerId
                 <h2 className="font-headline text-title-md">{profile.name}</h2>
                 <p className="text-sm text-muted-foreground">{profile.station} · {STAFF_AREA_LABEL[profile.area]}{profile.role === "OWNER" ? " · Dueño" : ""}{profile.isActive ? "" : " · Inactivo"}</p>
               </div>
-              <span className="rounded-full bg-secondary px-3 py-1 font-label text-sm">PIN: {profile.pinStatus}</span>
+              <span className={cn("rounded-full px-3 py-1 font-label text-sm",
+                profile.pinStatus === "Activo" ? "bg-emerald-100 text-emerald-900" :
+                  profile.pinStatus === "Sin PIN" ? "bg-amber-100 text-amber-900" : "bg-red-100 text-red-900")}>PIN: {profile.pinStatus}</span>
             </div>
             <p className="text-sm text-muted-foreground">{profile.pinChanged ? `Último cambio de PIN · ${profile.pinChanged}` : "Aún no registra cambios de PIN"}</p>
             {!profile.isActive && profile.upcoming > 0 && <p role="status" className="text-sm text-muted-foreground">

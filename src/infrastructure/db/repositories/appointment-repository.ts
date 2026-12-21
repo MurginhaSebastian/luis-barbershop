@@ -4,9 +4,12 @@ import { Appointment, AppointmentStatus, inChairSlot } from "@/core/entities/app
 import { BORN_CONFIRMED_UNDER_MINUTES } from "@/core/scheduling/booking-policy";
 import { confirmationDeadline } from "@/core/entities/confirmation";
 import { TimeSlot } from "@/core/entities/time-slot";
-import { SlotUnavailableError } from "@/core/errors/domain-errors";
+import { NotFoundError, SlotUnavailableError } from "@/core/errors/domain-errors";
+import { EARLY_CLOSURE_REASON } from "@/application/use-cases/agenda/early-closure";
+import { shopDateOf, shopInstant, shopWeekday } from "@/core/scheduling/availability";
 import type { Db } from "../client";
-import { appointmentProducts, appointments, appointmentServices, bookingConfirmations } from "../schema";
+import { appointmentProducts, appointments, appointmentServices, bookingConfirmations, products, scheduleBlocks, services } from "../schema";
+import { scheduleQueries } from "./schedule-repository";
 
 const EXCLUSION_VIOLATION = "23P01";
 
@@ -33,6 +36,19 @@ async function liveConflict(tx: Pick<Db, "select">, barberId: string, slot: Time
   const [live] = await tx.select().from(appointments)
     .where(and(eq(appointments.barberId, barberId), eq(appointments.status, "IN_PROGRESS")));
   return !!live?.startedAt && inChairSlot(TimeSlot.create(live.startsAt, live.endsAt), live.startedAt, new Date()).overlaps(slot);
+}
+
+async function scheduleConflict(tx: Pick<Db, "select" | "execute">, barberId: string, slot: TimeSlot): Promise<boolean> {
+  await tx.execute(sql`LOCK TABLE business_hours, staff_weekly_hours, schedule_blocks IN SHARE MODE`);
+  const rows = await tx.select({ id: scheduleBlocks.id }).from(scheduleBlocks).where(and(
+    isNull(scheduleBlocks.barberId), eq(scheduleBlocks.reason, EARLY_CLOSURE_REASON),
+    lt(scheduleBlocks.startsAt, slot.end), gt(scheduleBlocks.endsAt, slot.start),
+  )).limit(1);
+  if (rows.length > 0) return true;
+  const week = await scheduleQueries(tx).findOwnWeeklyHours!(barberId);
+  const date = shopDateOf(slot.start);
+  return week !== null && !(week[shopWeekday(date)] ?? []).some(({ openMinute, closeMinute }) =>
+    slot.start >= shopInstant(date, openMinute) && slot.end <= shopInstant(date, closeMinute));
 }
 
 export class DrizzleAppointmentRepository implements IAppointmentRepository {
@@ -156,6 +172,7 @@ export class DrizzleAppointmentRepository implements IAppointmentRepository {
     try {
       return await this.db.transaction(async (tx) => {
         for (const id of [...new Set([original.barberId, barberId])].sort()) await lockBarber(tx, id);
+        if (await scheduleConflict(tx, barberId, target)) return false;
         if (await liveConflict(tx, barberId, target)) return false;
         const overlaps = await tx.select({ id: appointments.id }).from(appointments).where(and(
           eq(appointments.barberId, barberId), inArray(appointments.status, ["AT_RISK", "PENDING", "CONFIRMED"]),
@@ -207,8 +224,27 @@ export class DrizzleAppointmentRepository implements IAppointmentRepository {
     try {
       await this.db.transaction(async (tx) => {
         await lockBarber(tx, appointment.barberId);
+        if (appointment.blocksSchedule() && await scheduleConflict(tx, appointment.barberId, appointment.slot)) {
+          const existing = await tx.select({ id: appointments.id }).from(appointments)
+            .where(and(eq(appointments.id, appointment.id), eq(appointments.startsAt, appointment.slot.start), eq(appointments.endsAt, appointment.slot.end)));
+          if (existing.length === 0) throw new SlotUnavailableError();
+        }
         if (appointment.blocksSchedule() && await liveConflict(tx, appointment.barberId, appointment.slot)) {
           throw new SlotUnavailableError();
+        }
+        // Una reserva nueva comparte el bloqueo de las filas del catálogo con su eliminación.
+        const [existingAppointment] = await tx.select({ id: appointments.id }).from(appointments).where(eq(appointments.id, appointment.id));
+        if (!existingAppointment) {
+          const serviceIds = [...new Set(appointment.services.map((line) => line.serviceId))];
+          const liveServices = await tx.select({ id: services.id }).from(services)
+            .where(and(inArray(services.id, serviceIds), isNull(services.deletedAt))).orderBy(services.id).for("share");
+          if (liveServices.length !== serviceIds.length) throw new NotFoundError("El servicio");
+          const productIds = [...new Set(appointment.products.map((line) => line.productId))];
+          if (productIds.length) {
+            const liveProducts = await tx.select({ id: products.id }).from(products)
+              .where(and(inArray(products.id, productIds), isNull(products.deletedAt))).orderBy(products.id).for("share");
+            if (liveProducts.length !== productIds.length) throw new NotFoundError("El producto");
+          }
         }
         for (const { id } of displacing) {
           const expired = await tx

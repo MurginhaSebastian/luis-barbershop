@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { getUseCases } from "@/infrastructure/container";
-import { photoFor } from "@/presentation/components/landing/service-gallery";
+import Link from "next/link";
 import { PhotoEditor } from "@/presentation/components/panel/photo-editor";
 import { ContactForm, SectionsForm } from "@/presentation/components/panel/site-editor";
 import { requirePanelSession } from "../session";
@@ -27,8 +27,8 @@ export default function WebPage() {
 
 async function SiteSettingsEditor() {
   await requirePanelSession();
-  const { manageSite, manageCatalog } = getUseCases();
-  const [settings, services, products] = await Promise.all([manageSite.get(), manageCatalog.listServices(), manageCatalog.listProducts()]);
+  const { manageSite } = getUseCases();
+  const settings = await manageSite.get();
   const { images } = settings;
   const slots = [
     {
@@ -40,8 +40,6 @@ async function SiteSettingsEditor() {
     },
     { target: "about", label: "Nosotros", current: images.about, fallback: "/images/sillon.jpg" },
     { target: "closing", label: "Cierre de la portada", current: images.closing, fallback: "/images/tijeras.jpg" },
-    ...services.map((s) => ({ target: `service:${s.id}`, label: `Servicio: ${s.name}`, current: s.imageUrl, fallback: photoFor(s) })),
-    ...products.map((p) => ({ target: `product:${p.id}`, label: `Producto: ${p.name}`, current: p.imageUrl })),
   ];
   return (
     <div className="mt-4 space-y-6">
@@ -55,6 +53,7 @@ async function SiteSettingsEditor() {
         <h2 id="fotos" className="text-lg font-semibold">
           Fotos
         </h2>
+        <p className="mt-2 text-sm text-light-muted">Las fotos de cada servicio ahora se administran desde la sección <Link href="/panel/servicios" className="font-semibold underline">Servicios</Link>.</p>
         {manageSite.canUploadImages ? (
           <>
             <p className="mt-1 text-sm text-light-muted">Se reducen y se les quitan los datos de ubicación al subirlas.</p>
