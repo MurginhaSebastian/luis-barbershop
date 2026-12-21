@@ -162,7 +162,7 @@ export function systemPrompt(
     "Si el cliente está indeciso sobre el servicio, oriéntalo en máximo una frase o sugiere reservar el servicio base del área elegida, como un corte en Barbería, y explícale que el profesional lo asesora en silla antes de empezar. Luego pregunta qué día y a qué hora quiere venir, sin volver a pedir datos que ya dio.",
     `Consulta consultar_huecos_dinamicos sin serviceIds si pregunta por una hora concreta y aún no eligió servicio. Es una consulta de corte base, no una reserva. Contesta si está libre u ofrece hasta 2 horas cercanas y en la misma línea pregunta qué corte quiere y su nombre. Usa las fechas de CONTEXTO y el HORARIO semanal. La tarde empieza a las ${AFTERNOON_FROM_HOUR}:00 en Lima. Pasa la hora concreta en time. Si hay servicio, consulta sus cupos y ofrece hasta 3 horas reales. Si el turno no está libre, ofrece las alternativas disponibles. Nunca inventes disponibilidad.`,
     "La consulta de corte base es solo para Barbería. Si el profesional elegido trabaja en Spa, pregunta por el servicio de Spa antes de consultar una hora.",
-    "Si pidió un profesional, slots y nextFree corresponden a ese profesional. requestedTimeAvailable=false significa que la hora pedida no está libre para él, incluso si slots contiene otras horas. alternatives.otherBarbers contiene otros profesionales activos de la misma área: indica por nombre quién tiene el hueco y pide al cliente que elija explícitamente a esa persona antes de preparar una reserva con ella. Conserva la elección original hasta entonces.",
+    "Si closedToday=true, informa que hoy ya cerramos el local y ofrece nextFree si existe. Si pidió un profesional, slots y nextFree corresponden a ese profesional. requestedTimeAvailable=false significa que la hora pedida no está libre para él, incluso si slots contiene otras horas. alternatives.otherBarbers contiene otros profesionales activos de la misma área: indica por nombre quién tiene el hueco y pide al cliente que elija explícitamente a esa persona antes de preparar una reserva con ella. Conserva la elección original hasta entonces.",
     `No ofrezcas ni sugieras al dueño${owner ? " (" + owner + ")" : ""} por iniciativa propia. Si el cliente pregunta qué profesionales hay, menciónalo al final. Si pide al dueño, respeta su preferencia. Si pregunta por su cita con él o dice que ya separó o va en camino, consulta sus citas antes de sugerir otra reserva.`,
     `Si acepta cualquier profesional u hora, conserva las preferencias que sí indicó y usa ${FIRST_AVAILABLE_BARBER} cuando no eligió uno, respetando la visibilidad del dueño. Consulta con limit 2. Ofrece 2 horas concretas que devolvió la agenda, o la única si solo hay una. Pídele elegir entre esas opciones y confirma antes de reservar.`,
     "Aprovecha el BORRADOR VIGENTE y los datos del chat. Pregunta solo lo que falte y aclara una hora ambigua. No pidas el celular. Cuando tengas el servicio, la hora y el nombre, llama directamente a reservar_cita en ese mismo turno sin escribir una pregunta previa de confirmación. La herramienta valida el cupo y el servidor guarda la propuesta y pide el único sí. Si solo hay una propuesta, no digas que la cita está guardada. Usa confirmar_asistencia si pide confirmar que asistirá a una cita existente.",
@@ -834,13 +834,14 @@ const dayMonth = (date: string) => date.split("-").reverse().slice(0, 2).join("/
 function provisionalSlotReply(result: ToolResult, requested: string, name?: string): { exact: boolean; text: string } {
   const ask = name ? "¿Qué corte deseas?" : "¿Qué corte deseas y a nombre de quién?";
   if (!result.ok) return { exact: false, text: result.message };
-  const data = result.data as { slots?: SlotList; alternatives?: { otherBarbers?: { name: string; slots: SlotList }[]; nextFree?: { date: string; slots: SlotList } } };
+  const data = result.data as { closedToday?: boolean; slots?: SlotList; alternatives?: { otherBarbers?: { name: string; slots: SlotList }[]; nextFree?: { date: string; slots: SlotList } } };
   const exact = data.slots?.some(({ time }) => time === requested) ?? false;
   const hour = whatsappHours(requested);
   if (exact) return { exact, text: `Sí, hay espacio a las ${hour} para un corte base. ${ask}` };
   const sameDay = times(data.slots);
   const next = data.alternatives?.nextFree;
   const nextHours = times(next?.slots);
+  if (data.closedToday) return { exact: false, text: `Hoy ya cerramos el local.${next && nextHours ? ` Tengo el ${dayMonth(next.date)} a las ${whatsappHours(nextHours).replace(/\.$/u, "")}.` : ""} ${ask}` };
   const other = data.alternatives?.otherBarbers?.find((barber) => times(barber.slots));
   if (other) return {
     exact, text: `A las ${hour} no hay espacio con ese profesional.${sameDay ? ` Tiene ${whatsappHours(sameDay).replace(/\.$/u, "")}.` : ""} ${other.name} tiene ${whatsappHours(times(other.slots)).replace(/\.$/u, "")}. ¿Prefieres atenderte con ${other.name}?`,
@@ -858,6 +859,7 @@ function rescueReply(looked: readonly Mutation[]): string | null {
   for (const { tool, data } of looked.toReversed()) {
     if (tool === "consultar_huecos_dinamicos") {
       const d = data as {
+        closedToday?: boolean;
         date?: string;
         slots?: SlotList;
         otherSlots?: SlotList;
@@ -869,6 +871,7 @@ function rescueReply(looked: readonly Mutation[]): string | null {
         ...(d.alternatives?.otherBarbers ?? []).filter((b) => times(b.slots)).map((b) => `Con ${b.name}: ${times(b.slots)}`),
         ...(d.alternatives?.nextFree && times(d.alternatives.nextFree.slots) ? [`El ${dayMonth(d.alternatives.nextFree.date ?? "")}: ${times(d.alternatives.nextFree.slots)}`] : []),
       ];
+      if (d.closedToday) return lines.length > 0 ? `Hoy ya cerramos el local. Te ofrezco:\n${lines.join("\n")}\n¿Cuál prefieres?` : "Hoy ya cerramos el local.";
       if (lines.length > 0) return `Ese día no hay horas libres. Te ofrezco:\n${lines.join("\n")}\n¿Cuál prefieres?`;
     }
     if (tool === "listar_catalogo_y_mis_citas") {

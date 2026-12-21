@@ -3,6 +3,8 @@ import type { IAppointmentRepository } from "@/application/ports/repositories/ap
 import type { IBarberRepository } from "@/application/ports/repositories/barber-repository";
 import type { ICustomerRepository } from "@/application/ports/repositories/customer-repository";
 import type { IServiceRepository } from "@/application/ports/repositories/service-repository";
+import type { IScheduleRepository } from "@/application/ports/repositories/schedule-repository";
+import { isEarlyClosure } from "../agenda/early-closure";
 import { shopDateTime, shopIso, shopTime, whatsappHours } from "@/application/shop-time";
 import { type Appointment, AppointmentStatus, totalDuration } from "@/core/entities/appointment";
 import { CONSULTATION_CUT_ID } from "@/core/entities/catalog";
@@ -69,6 +71,7 @@ export type ToolResult =
   | { ok: false; error: ToolError; message: string; data?: unknown };
 
 export interface BotToolDeps {
+  schedule?: Pick<IScheduleRepository, "findBlocksFrom">;
   services: IServiceRepository;
   barbers: IBarberRepository;
   customers: ICustomerRepository;
@@ -384,6 +387,15 @@ export class BotToolExecutor {
     if (!serviceIds.length) return fail("DOMAIN_ERROR", "¿Qué corte quieres hacerte? Así reviso si hay cupo a esa hora.");
     const services = await loadBookableServices(this.deps.services, serviceIds, context.allowConsultation);
     const query = { barberId: args.barberId ?? null, serviceIds, date: args.date, ...(context.allowConsultation && { allowConsultation: true }) };
+    const closedToday = args.date === shopDateOf(context.now) && (await this.deps.schedule?.findBlocksFrom(context.now))
+      ?.some((block) => isEarlyClosure(block, context.now));
+    if (closedToday) {
+      const alt = await this.deps.availability.alternatives(query, context.now);
+      return { ok: true, data: {
+        date: args.date, slots: [], closedToday: true, message: "Hoy ya cerramos el local.",
+        alternatives: { otherBarbers: [], nextFree: alt.nextFree && { date: alt.nextFree.date, slots: alt.nextFree.slots.slice(0, args.limit ?? 3).map(slotView) } },
+      } };
+    }
     const all = await this.deps.availability.execute(query, context.now);
     // La franja se filtra aquí y no en el prompt: el modelo mezclaba horas de la mañana con las de la tarde.
     const slots = args.franja ? all.filter((s) => (Number(shopTime(s.start).slice(0, 2)) >= AFTERNOON_FROM_HOUR) === (args.franja === "tarde")) : all;
