@@ -15,6 +15,7 @@ export interface AvailabilityDeps {
   schedule: IScheduleRepository;
   appointments: IAppointmentRepository;
   now: () => Date;
+  projectQueue?: (barberId: string, now: Date) => Promise<TimeSlot | null>;
 }
 
 type SlotOptions = { immediate?: boolean; now?: Date; primaryAreaOnly?: boolean };
@@ -45,12 +46,13 @@ export async function findFreeSlots(
   const range = shopDayRange(date);
   const { notBefore, notAfter } = bookingWindow(now, options?.immediate ? 0 : undefined);
   if (range.end <= notBefore || range.start > notAfter) return [];
-  const [hours, blocks, appointments] = await Promise.all([
+  const [hours, blocks, appointments, projectedQueue] = await Promise.all([
     findEffectiveHours(deps.schedule, barberId, shopWeekday(date)),
     deps.schedule.findBlocks(barberId, range),
     deps.appointments.findByBarberInRange(barberId, range),
+    deps.projectQueue?.(barberId, now),
   ]);
-  const busy = [...blocks, ...appointments.flatMap((a) => a.occupiedSlot(now) ?? [])];
+  const busy = [...blocks, ...(projectedQueue ? [projectedQueue] : []), ...appointments.flatMap((a) => a.occupiedSlot(now) ?? [])];
   return availableSlots({ date, hours, busy, durationMinutes, now, immediate: options?.immediate });
 }
 
@@ -83,3 +85,4 @@ export async function findFreeSlotsByBarber(
     })),
   );
 }
+
