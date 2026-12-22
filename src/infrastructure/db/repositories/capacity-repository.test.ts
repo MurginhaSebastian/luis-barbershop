@@ -32,7 +32,7 @@ beforeAll(async () => {
   await migrate(db, { migrationsFolder: "src/infrastructure/db/migrations" });
   await db.execute(sql`TRUNCATE barbers, capacity_restrictions CASCADE`);
   await db.insert(schema.barbers).values([
-    { id: barber, name: "Barbero A" }, { id: otherBarber, name: "Barbero B" }, { id: spa, name: "Especialista SPA", area: "SPA" },
+    { id: barber, name: "Barbero A" }, { id: otherBarber, name: "Barbero B" }, { id: spa, name: "Especialista SPA", areas: ["spa"] },
   ]);
 });
 

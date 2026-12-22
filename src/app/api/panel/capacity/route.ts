@@ -2,7 +2,7 @@ import { z } from "zod";
 import { getPanelSession } from "@/app/panel/session";
 import { isPanelOrigin } from "@/app/panel/origin";
 import { DomainError } from "@/core/errors/domain-errors";
-import { capacityWindowSchema } from "@/core/scheduling/capacity";
+import { capacityWindowSchema } from "@/application/use-cases/agenda/capacity-input";
 import { getDb } from "@/infrastructure/db/client";
 import { DrizzleCapacityRepository } from "@/infrastructure/db/repositories/capacity-repository";
 
@@ -28,3 +28,4 @@ export async function POST(request: Request) {
     throw error;
   }
 }
+

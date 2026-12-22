@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { capacityWindowSchema } from "@/core/scheduling/capacity";
+import { capacityWindowSchema } from "../agenda/capacity-input";
 
 const staffArea = z.enum(["BARBERIA", "SPA"]);
 export const ownerActionSchema = z.discriminatedUnion("kind", [
@@ -34,3 +34,4 @@ export interface OwnerPendingStore {
   save(phone: string, action: OwnerPreparation, now: Date): Promise<void>;
   take(phone: string, now: Date): Promise<OwnerPreparation | "expired" | null>;
 }
+

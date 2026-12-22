@@ -1,20 +1,19 @@
-import { z } from "zod";
 import { TimeSlot } from "../entities/time-slot";
 import { InvalidCatalogError } from "../errors/domain-errors";
 import { shopDateOf, shopDayRange, shopInstant } from "./availability";
 
-const clockTime = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
-export const capacityWindowSchema = z.object({
-  staffId: z.uuid().nullable(),
-  fromTime: clockTime.optional(),
-  toTime: clockTime.optional(),
-});
-export type CapacityWindow = z.infer<typeof capacityWindowSchema>;
+export const CAPACITY_CLOCK_TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+export interface CapacityWindow {
+  staffId: string | null;
+  fromTime?: string;
+  toTime?: string;
+}
 
 export function capacitySlot(input: CapacityWindow, now: Date): TimeSlot {
   const date = shopDateOf(now);
   const { end: midnight } = shopDayRange(date);
   const instant = (time: string): Date => {
+    if (!CAPACITY_CLOCK_TIME.test(time)) throw new InvalidCatalogError("El horario de cupo lleno no es válido.");
     const [hour, minute] = time.split(":").map(Number);
     return shopInstant(date, hour * 60 + minute);
   };

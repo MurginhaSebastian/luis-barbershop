@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { capacitySlot, capacityWindowSchema } from "./capacity";
+import { capacitySlot } from "./capacity";
 
 const now = new Date("2026-12-22T20:10:00Z");
 
@@ -21,6 +21,7 @@ describe("Pausar nuevos cortes", () => {
   it("rechaza franjas pasadas, invertidas y horas inválidas", () => {
     expect(() => capacitySlot({ staffId: null, toTime: "14:00" }, now)).toThrow();
     expect(() => capacitySlot({ staffId: null, fromTime: "20:00", toTime: "19:00" }, now)).toThrow();
-    expect(capacityWindowSchema.safeParse({ staffId: null, fromTime: "28:00" }).success).toBe(false);
+    expect(() => capacitySlot({ staffId: null, fromTime: "28:00" }, now)).toThrow();
   });
 });
+
