@@ -1,7 +1,8 @@
 import { and, asc, eq, isNull, or, sql } from "drizzle-orm";
 import type { StaffSession } from "@/core/entities/staff-access";
 import type { QueueInput, WaitingEntry } from "@/core/scheduling/waiting-queue";
-import { estimatedWaitingMinutes } from "@/core/scheduling/waiting-queue";
+import { turnDurationMinutes } from "@/core/scheduling/turn-duration";
+import { activeCapacityRestriction } from "./capacity-repository";
 import { CONSULTATION_CUT_ID } from "@/core/entities/catalog";
 import { loadBusinessHoursStatus } from "@/application/use-cases/agenda/station-business-hours";
 import type { StationResult } from "@/application/ports/repositories/station-repository";
@@ -19,7 +20,7 @@ export class DrizzleQueueRepository {
   constructor(private readonly db: Db) {}
 
   async list(): Promise<WaitingEntry[]> {
-    return this.db.select().from(waitingQueue).orderBy(asc(waitingQueue.position));
+    return this.db.select().from(waitingQueue).where(eq(waitingQueue.status, "WAITING")).orderBy(asc(waitingQueue.position));
   }
 
   async preview(actor: StaffSession, input: QueueInput, now: Date): Promise<StationResult> {
@@ -47,26 +48,28 @@ export class DrizzleQueueRepository {
     });
   }
 
-  async change(actor: StaffSession, id: string, command: { action: "remove" | "up" } | { action: "move"; staffId: string | null }, now: Date): Promise<StationResult> {
+  async change(actor: StaffSession, id: string, command: { action: "remove"; reason?: string } | { action: "up" | "down" } | { action: "move"; staffId: string | null }, now: Date): Promise<StationResult> {
     return this.db.transaction(async (tx) => {
       await this.lock(tx);
-      const [account] = await tx.select().from(barbers).where(eq(barbers.id, actor.staffId));
+      const [account] = await tx.select().from(barbers).where(eq(barbers.id, actor.staffId)).for("share");
       if (!account?.active || account.tokenVersion !== actor.tokenVersion || account.role !== actor.role) return "forbidden";
       const [entry] = await tx.select().from(waitingQueue).where(eq(waitingQueue.id, id));
-      if (!entry) return "not-found";
+      if (!entry || entry.status !== "WAITING") return "not-found";
       if (actor.role !== "OWNER" && entry.staffId !== actor.staffId) return "forbidden";
       if (command.action === "remove") {
-        await tx.delete(waitingQueue).where(eq(waitingQueue.id, id));
+        if (actor.role !== "OWNER" && !account.allowStaffDeleteWaiting) return "forbidden";
+        await tx.update(waitingQueue).set({ status: "CANCELLED", voidedAt: now, voidedByStaffId: actor.staffId,
+          voidedReason: command.reason?.trim() || null, ownerAlertAt: actor.role === "STAFF" ? now : null }).where(eq(waitingQueue.id, id));
       } else if (command.action === "move") {
         if (actor.role !== "OWNER") return "forbidden";
-        const validated = await this.validate(tx, actor, { area: entry.area, staffId: command.staffId, quantity: 1 }, now);
+        const validated = await this.validate(tx, actor, { area: entry.area, staffId: command.staffId, quantity: 1 }, now, true);
         if (validated.result !== "ok") return validated.result;
         await tx.update(waitingQueue).set({ staffId: command.staffId }).where(eq(waitingQueue.id, id));
       } else {
         const sameQueue = entry.staffId ? eq(waitingQueue.staffId, entry.staffId) : isNull(waitingQueue.staffId);
-        const preceding = await tx.select().from(waitingQueue).where(and(eq(waitingQueue.area, entry.area), sameQueue))
+        const preceding = await tx.select().from(waitingQueue).where(and(eq(waitingQueue.area, entry.area), eq(waitingQueue.status, "WAITING"), sameQueue))
           .orderBy(asc(waitingQueue.position));
-        const prior = preceding[preceding.findIndex((row) => row.id === id) - 1];
+        const prior = preceding[preceding.findIndex((row) => row.id === id) + (command.action === "up" ? -1 : 1)];
         if (prior) {
           await tx.update(waitingQueue).set({ position: prior.position }).where(eq(waitingQueue.id, id));
           await tx.update(waitingQueue).set({ position: entry.position }).where(eq(waitingQueue.id, prior.id));
@@ -81,7 +84,7 @@ export class DrizzleQueueRepository {
     await lockWaitingQueue(tx);
   }
 
-  private async validate(db: QueryDb, actor: StaffSession, input: QueueInput, now: Date):
+  private async validate(db: QueryDb, actor: StaffSession, input: QueueInput, now: Date, existing = false):
     Promise<{ result: StationResult; duration?: number; nextPosition?: number }> {
     if (!Number.isInteger(input.quantity) || input.quantity < 1 || input.quantity > 5 || (input.name?.length ?? 0) > 60)
       return { result: "conflict" };
@@ -91,20 +94,23 @@ export class DrizzleQueueRepository {
     const candidates = await db.select().from(barbers).where(and(eq(barbers.area, input.area), eq(barbers.active, true),
       input.staffId ? eq(barbers.id, input.staffId) : undefined));
     if (candidates.length === 0) return { result: "not-found" };
-    const statuses = await Promise.all(candidates.map((staff) => loadBusinessHoursStatus(scheduleQueries(db), staff.id, now)));
-    if (!statuses.some((status) => status.isWithinBusinessHours)) return { result: "conflict" };
+    const statuses = await Promise.all(candidates.map(async (staff) => {
+      const hours = await loadBusinessHoursStatus(scheduleQueries(db), staff.id, now);
+      return hours.isWithinBusinessHours && (existing || !await activeCapacityRestriction(db, staff.id, now));
+    }));
+    if (!statuses.some(Boolean)) return { result: "conflict" };
     const catalog = (await db.select().from(services).where(and(eq(services.active, true),
       eq(services.area, input.area === "SPA" ? "spa" : "barberia"))).for("share")).filter((service) => service.id !== CONSULTATION_CUT_ID);
     const service = catalog.find((row) => row.id === input.serviceId);
     if (input.serviceId && !service) return { result: "not-found" };
     const rows = await db.select({ maximum: sql<number>`coalesce(max(${waitingQueue.position}), 0)` }).from(waitingQueue);
-    return { result: "ok", duration: service?.durationMinutes ?? estimatedWaitingMinutes(catalog),
+    return { result: "ok", duration: turnDurationMinutes(service?.durationMinutes),
       nextPosition: Number(rows[0].maximum) + 1 };
   }
 }
 
 export async function nextWaiting(db: QueryDb, staffId: string, area: QueueInput["area"]) {
-  const entries = await db.select().from(waitingQueue).where(and(eq(waitingQueue.area, area),
+  const entries = await db.select().from(waitingQueue).where(and(eq(waitingQueue.area, area), eq(waitingQueue.status, "WAITING"),
     or(eq(waitingQueue.staffId, staffId), isNull(waitingQueue.staffId)))).orderBy(asc(waitingQueue.position));
   return entries.find((row) => row.staffId === staffId) ?? entries[0];
 }

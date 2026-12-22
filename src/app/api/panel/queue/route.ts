@@ -7,8 +7,9 @@ import { DrizzleQueueRepository } from "@/infrastructure/db/repositories/queue-r
 const input = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("add"), staffId: z.uuid().nullable(), area: z.enum(["BARBERIA", "SPA"]),
     quantity: z.number().int().min(1).max(5), name: z.string().max(60).optional(), serviceId: z.uuid().nullable() }),
-  z.strictObject({ action: z.literal("remove"), id: z.uuid() }),
+  z.strictObject({ action: z.literal("remove"), id: z.uuid(), reason: z.string().trim().max(500).optional() }),
   z.strictObject({ action: z.literal("up"), id: z.uuid() }),
+  z.strictObject({ action: z.literal("down"), id: z.uuid() }),
   z.strictObject({ action: z.literal("move"), id: z.uuid(), staffId: z.uuid().nullable() }),
 ]);
 

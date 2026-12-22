@@ -34,7 +34,7 @@ async function alternatives(db: Reader, staffId: string | null, range: TimeSlot,
       or(and(inArray(appointments.status, pending), lt(appointments.startsAt, range.end), gt(appointments.endsAt, range.start)),
         eq(appointments.status, "IN_PROGRESS"))));
     if (busy.some((a) => a.status !== "IN_PROGRESS" || (a.startedAt && inChairSlot(TimeSlot.create(a.startsAt, a.endsAt), a.startedAt, now).overlaps(range)))) continue;
-    const queue = await db.select({ id: waitingQueue.id }).from(waitingQueue).where(or(eq(waitingQueue.staffId, peer.id), and(isNull(waitingQueue.staffId), eq(waitingQueue.area, peer.area))));
+    const queue = await db.select({ id: waitingQueue.id }).from(waitingQueue).where(and(eq(waitingQueue.status, "WAITING"), or(eq(waitingQueue.staffId, peer.id), and(isNull(waitingQueue.staffId), eq(waitingQueue.area, peer.area)))));
     if (queue.length && shopDateOf(now) === date) continue;
     result.push({ id: peer.id, name: peer.name });
   }
@@ -55,7 +55,7 @@ async function conflicts(db: Reader, input: AbsenceInput, slots: TimeSlot[], now
     start: a.startsAt.toISOString(), alternatives: await alternatives(db, input.barberId ? a.barberId : null, TimeSlot.create(a.startsAt, a.endsAt), now),
   })));
   if (slots.some((s) => s.overlaps(TimeSlot.create(now, shopInstant(shopDateOf(now), 1440))))) {
-    const waiting = await db.select().from(waitingQueue).where(input.barberId ? eq(waitingQueue.staffId, input.barberId) : undefined);
+    const waiting = await db.select().from(waitingQueue).where(and(eq(waitingQueue.status, "WAITING"), input.barberId ? eq(waitingQueue.staffId, input.barberId) : undefined));
     for (const w of waiting) {
       result.push({ id: w.id, kind: "waiting", name: w.name, phone: null, start: null,
         alternatives: await alternatives(db, input.barberId ? w.staffId : null, TimeSlot.ofMinutes(now, w.durationMinutes), now) });
