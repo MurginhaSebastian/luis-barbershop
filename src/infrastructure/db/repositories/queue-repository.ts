@@ -1,0 +1,110 @@
+import { and, asc, eq, isNull, or, sql } from "drizzle-orm";
+import type { StaffSession } from "@/core/entities/staff-access";
+import type { QueueInput, WaitingEntry } from "@/core/scheduling/waiting-queue";
+import { estimatedWaitingMinutes } from "@/core/scheduling/waiting-queue";
+import { CONSULTATION_CUT_ID } from "@/core/entities/catalog";
+import { loadBusinessHoursStatus } from "@/application/use-cases/agenda/station-business-hours";
+import type { StationResult } from "@/application/ports/repositories/station-repository";
+import type { Db } from "../client";
+import { barbers, services } from "../schema";
+import { waitingQueue } from "../queue-schema";
+import { scheduleQueries } from "./schedule-repository";
+
+type Transaction = Parameters<Parameters<Db["transaction"]>[0]>[0];
+type QueryDb = Pick<Db, "select">;
+export const lockWaitingQueue = (tx: Pick<Db, "execute">) =>
+  tx.execute(sql`LOCK TABLE waiting_queue IN SHARE ROW EXCLUSIVE MODE`);
+
+export class DrizzleQueueRepository {
+  constructor(private readonly db: Db) {}
+
+  async list(): Promise<WaitingEntry[]> {
+    return this.db.select().from(waitingQueue).orderBy(asc(waitingQueue.position));
+  }
+
+  async preview(actor: StaffSession, input: QueueInput, now: Date): Promise<StationResult> {
+    return (await this.validate(this.db, actor, input, now)).result;
+  }
+
+  async add(actor: StaffSession, input: QueueInput, now: Date): Promise<StationResult> {
+    return this.db.transaction(async (tx) => {
+      await this.lock(tx);
+      const check = await this.validate(tx, actor, input, now);
+      if (check.result !== "ok" || check.duration === undefined) return check.result;
+      const groupId = crypto.randomUUID();
+      await tx.insert(waitingQueue).values(Array.from({ length: input.quantity }, (_, i) => ({
+        staffId: input.staffId,
+        area: input.area,
+        groupId,
+        name: input.name?.trim()
+          ? input.name.trim() + (input.quantity > 1 ? ` (${i + 1}/${input.quantity})` : "")
+          : `En espera #${check.nextPosition! + i}`,
+        serviceId: input.serviceId || null,
+        durationMinutes: check.duration!,
+        isServicePendingDefinition: !input.serviceId,
+      })));
+      return "ok";
+    });
+  }
+
+  async change(actor: StaffSession, id: string, command: { action: "remove" | "up" } | { action: "move"; staffId: string | null }, now: Date): Promise<StationResult> {
+    return this.db.transaction(async (tx) => {
+      await this.lock(tx);
+      const [account] = await tx.select().from(barbers).where(eq(barbers.id, actor.staffId));
+      if (!account?.active || account.tokenVersion !== actor.tokenVersion || account.role !== actor.role) return "forbidden";
+      const [entry] = await tx.select().from(waitingQueue).where(eq(waitingQueue.id, id));
+      if (!entry) return "not-found";
+      if (actor.role !== "OWNER" && entry.staffId !== actor.staffId) return "forbidden";
+      if (command.action === "remove") {
+        await tx.delete(waitingQueue).where(eq(waitingQueue.id, id));
+      } else if (command.action === "move") {
+        if (actor.role !== "OWNER") return "forbidden";
+        const validated = await this.validate(tx, actor, { area: entry.area, staffId: command.staffId, quantity: 1 }, now);
+        if (validated.result !== "ok") return validated.result;
+        await tx.update(waitingQueue).set({ staffId: command.staffId }).where(eq(waitingQueue.id, id));
+      } else {
+        const sameQueue = entry.staffId ? eq(waitingQueue.staffId, entry.staffId) : isNull(waitingQueue.staffId);
+        const preceding = await tx.select().from(waitingQueue).where(and(eq(waitingQueue.area, entry.area), sameQueue))
+          .orderBy(asc(waitingQueue.position));
+        const prior = preceding[preceding.findIndex((row) => row.id === id) - 1];
+        if (prior) {
+          await tx.update(waitingQueue).set({ position: prior.position }).where(eq(waitingQueue.id, id));
+          await tx.update(waitingQueue).set({ position: entry.position }).where(eq(waitingQueue.id, prior.id));
+        }
+      }
+      return "ok";
+    });
+  }
+
+  private async lock(tx: Transaction) {
+    await tx.execute(sql`LOCK TABLE business_hours, staff_weekly_hours, schedule_blocks IN SHARE MODE`);
+    await lockWaitingQueue(tx);
+  }
+
+  private async validate(db: QueryDb, actor: StaffSession, input: QueueInput, now: Date):
+    Promise<{ result: StationResult; duration?: number; nextPosition?: number }> {
+    if (!Number.isInteger(input.quantity) || input.quantity < 1 || input.quantity > 5 || (input.name?.length ?? 0) > 60)
+      return { result: "conflict" };
+    const [account] = await db.select().from(barbers).where(eq(barbers.id, actor.staffId));
+    if (!account?.active || account.tokenVersion !== actor.tokenVersion || account.role !== actor.role ||
+      (actor.role !== "OWNER" && actor.staffId !== input.staffId)) return { result: "forbidden" };
+    const candidates = await db.select().from(barbers).where(and(eq(barbers.area, input.area), eq(barbers.active, true),
+      input.staffId ? eq(barbers.id, input.staffId) : undefined));
+    if (candidates.length === 0) return { result: "not-found" };
+    const statuses = await Promise.all(candidates.map((staff) => loadBusinessHoursStatus(scheduleQueries(db), staff.id, now)));
+    if (!statuses.some((status) => status.isWithinBusinessHours)) return { result: "conflict" };
+    const catalog = (await db.select().from(services).where(and(eq(services.active, true),
+      eq(services.area, input.area === "SPA" ? "spa" : "barberia")))).filter((service) => service.id !== CONSULTATION_CUT_ID);
+    const service = catalog.find((row) => row.id === input.serviceId);
+    if (input.serviceId && !service) return { result: "not-found" };
+    const rows = await db.select({ maximum: sql<number>`coalesce(max(${waitingQueue.position}), 0)` }).from(waitingQueue);
+    return { result: "ok", duration: service?.durationMinutes ?? estimatedWaitingMinutes(catalog),
+      nextPosition: Number(rows[0].maximum) + 1 };
+  }
+}
+
+export async function nextWaiting(db: QueryDb, staffId: string, area: QueueInput["area"]) {
+  const entries = await db.select().from(waitingQueue).where(and(eq(waitingQueue.area, area),
+    or(eq(waitingQueue.staffId, staffId), isNull(waitingQueue.staffId)))).orderBy(asc(waitingQueue.position));
+  return entries.find((row) => row.staffId === staffId) ?? entries[0];
+}
