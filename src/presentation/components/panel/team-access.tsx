@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { pinLength, STAFF_AREA_LABEL, STAFF_AREAS, type StaffArea, type StaffRole } from "@/core/entities/staff-access";
 import { primaryButtonClass } from "@/presentation/components/booking/styles";
+import { AbsenceControls } from "./absence-controls";
 import { StationShare } from "./station-share";
 import type { stationLinks } from "@/presentation/lib/station-links";
 import { cn } from "@/presentation/lib/utils";
@@ -11,7 +12,7 @@ import { cn } from "@/presentation/lib/utils";
 type Profile = {
   id: string; name: string; role: StaffRole; area: StaffArea; isActive: boolean;
   pinStatus: "Activo" | "Sin PIN" | "Bloqueado"; pinChanged: string | null;
-  areas: StaffArea[]; upcoming: number;
+  areas: StaffArea[]; upcoming: number; absenceId: string | null;
   station: string; links: ReturnType<typeof stationLinks>;
 };
 
@@ -57,6 +58,7 @@ export function TeamAccess({ profiles, ownerId }: { profiles: Profile[]; ownerId
               <summary className={control}>{profile.pinStatus === "Sin PIN" ? "Asignar PIN" : profile.pinStatus === "Bloqueado" ? "Desbloquear con nuevo PIN" : "Cambiar PIN"}</summary>
               <PinForm profile={profile} ownPin={profile.id === ownerId} ownerHasPin={ownerHasPin} />
             </details>
+            {profile.isActive && <AbsenceControls staffId={profile.id} name={profile.name} absenceId={profile.absenceId} />}
             <StationShare links={profile.links} name={profile.name} />
           </li>
         ))}
@@ -167,3 +169,4 @@ function PinForm({ profile, ownPin, ownerHasPin }: { profile: Profile; ownPin: b
     </>
   );
 }
+

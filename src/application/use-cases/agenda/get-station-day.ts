@@ -7,6 +7,7 @@ import type { TimeSlot } from "@/core/entities/time-slot";
 import { CONSULTATION_CUT_ID } from "@/core/entities/catalog";
 import { canOperateStation, canViewStation, canSeat, stationLabel, WAITING_FOR_CHAIR } from "@/core/entities/station";
 import type { StaffSession } from "@/core/entities/staff-access";
+import { activeQuickAbsence } from "@/core/scheduling/absence";
 import { shopDateOf, shopDayRange } from "@/core/scheduling/availability";
 import { loadBusinessHoursStatus } from "./station-business-hours";
 
@@ -25,11 +26,12 @@ export class GetStationDayUseCase {
     if (!canViewStation(actor, profile.staffId)) return null;
     const canOperate = canOperateStation(actor, profile.staffId);
     const range = shopDayRange(shopDateOf(now));
-    const [appointments, services, completedCount, hours] = await Promise.all([
+    const [appointments, services, completedCount, hours, blocks] = await Promise.all([
       this.deps.appointments.findByBarberInRange(profile.staffId, range),
       canOperate ? this.deps.services.findAllActive() : [],
       this.deps.countCompleted(profile.staffId, range),
       loadBusinessHoursStatus(this.deps.schedule, profile.staffId, now),
+      this.deps.schedule.findBlocksFrom?.(now) ?? [],
     ]);
     const today = appointments.filter((a) => a.slot.overlaps(range));
     const flags = actor.role === "OWNER" ? await this.deps.shortAppointments(today.map(({ id }) => id)) : null;
@@ -45,6 +47,7 @@ export class GetStationDayUseCase {
       (WAITING_FOR_CHAIR as readonly StationAppointment["status"][]).includes(status) && end > now);
     return {
       profile,
+      absenceId: blocks.find((b) => activeQuickAbsence(b, profile.staffId, now))?.id ?? null,
       label: stationLabel(profile.slug, profile.area),
       live: live ? view(live) : null,
       next: upcoming && canSeat(upcoming.status, upcoming.start, upcoming.end, now) ? upcoming : null,
@@ -63,3 +66,4 @@ export class GetStationDayUseCase {
 }
 
 export type StationDay = NonNullable<Awaited<ReturnType<GetStationDayUseCase["execute"]>>>;
+
