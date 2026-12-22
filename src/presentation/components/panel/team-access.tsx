@@ -13,6 +13,7 @@ type Profile = {
   id: string; name: string; role: StaffRole; area: StaffArea; isActive: boolean;
   pinStatus: "Activo" | "Sin PIN" | "Bloqueado"; pinChanged: string | null;
   areas: StaffArea[]; upcoming: number; absenceId: string | null;
+  allowStaffVoidActiveCut?: boolean; allowStaffDeleteWaiting?: boolean; capacityPaused?: boolean;
   station: string; links: ReturnType<typeof stationLinks>;
 };
 
@@ -59,7 +60,7 @@ export function TeamAccess({ profiles, ownerId }: { profiles: Profile[]; ownerId
               <PinForm profile={profile} ownPin={profile.id === ownerId} ownerHasPin={ownerHasPin} />
             </details>
             {profile.absenceId && <span className="text-sm font-semibold">Ausente hoy</span>}
-            {profile.isActive && <AbsenceControls staffId={profile.id} name={profile.name} absenceId={profile.absenceId} />}
+            {profile.isActive && <AbsenceControls staffId={profile.id} name={profile.name} absenceId={profile.absenceId} paused={profile.capacityPaused} />}
             <StationShare links={profile.links} name={profile.name} />
           </li>
         ))}
@@ -84,7 +85,7 @@ function ProfileForm({ profile }: { profile?: Profile }) {
     setPending(true);
     setStatus("");
     try {
-      await submit({ type: "profile", id: profile?.id, name: fields.get("name"), area: areas[0], areas, isActive: profile?.role === "OWNER" || fields.has("active") });
+      await submit({ type: "profile", id: profile?.id, name: fields.get("name"), area: areas[0], areas, isActive: profile?.role === "OWNER" || fields.has("active"), ...(profile?.role !== "OWNER" && { allowStaffVoidActiveCut: fields.has("allowStaffVoidActiveCut"), allowStaffDeleteWaiting: fields.has("allowStaffDeleteWaiting") }) });
       if (!profile) form.reset();
       setStatus("Perfil guardado.");
       router.refresh();
@@ -106,6 +107,7 @@ function ProfileForm({ profile }: { profile?: Profile }) {
           </label>)}
         </fieldset>
         {profile?.role !== "OWNER" && <label className="flex min-h-11 items-center gap-2"><input type="checkbox" name="active" defaultChecked={profile?.isActive ?? true} />Perfil activo</label>}
+        {profile?.role !== "OWNER" && <div className="space-y-2 sm:col-span-2"><p className="font-semibold">Permisos operativos</p><label className="flex min-h-11 items-center gap-2"><input type="checkbox" name="allowStaffVoidActiveCut" defaultChecked={profile?.allowStaffVoidActiveCut ?? false} />Permitir anular cortes activos o completados</label><label className="flex min-h-11 items-center gap-2"><input type="checkbox" name="allowStaffDeleteWaiting" defaultChecked={profile?.allowStaffDeleteWaiting ?? true} />Permitir eliminar turnos en espera</label></div>}
       </fieldset>
       <button className={primaryButtonClass} disabled={pending} type="submit">{pending ? "Guardando…" : "Guardar perfil"}</button>
       {status && <p role="status" className="text-sm">{status}</p>}

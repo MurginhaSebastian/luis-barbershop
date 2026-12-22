@@ -1,0 +1,40 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useRef, useState } from "react";
+import type { StationAppointment } from "@/application/ports/repositories/station-repository";
+
+export function CutCorrection({ appointment, canVoid }: { appointment: StationAppointment; canVoid: boolean }) {
+  const router = useRouter();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState("");
+  async function save() {
+    if (busy) return;
+    setBusy(true);
+    setStatus("");
+    try {
+      const response = await fetch("/api/panel/stations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: canVoid ? "void" : "report-error", staffId: appointment.staffId, appointmentId: appointment.id, reason: reason.trim() || undefined }) });
+      if (!response.ok) throw new Error((await response.json()).error ?? "No se pudo registrar la corrección.");
+      dialog.current?.close();
+      setStatus(canVoid ? "Atención anulada." : "Error reportado al dueño.");
+      router.refresh();
+    } catch (error) { setStatus(error instanceof Error ? error.message : "No se pudo registrar la corrección."); }
+    finally { setBusy(false); }
+  }
+  return <div className="space-y-1">
+    <button type="button" disabled={busy} className="min-h-10 rounded-lg border border-dark-outline px-3 text-sm text-red-200 hover:bg-red-950/30" onClick={() => { setStatus(""); setReason(""); dialog.current?.showModal(); }}>{canVoid ? "Eliminar" : "Reportar error"}</button>
+    {status && <p role="status" className="text-xs">{status}</p>}
+    <dialog ref={dialog} className="m-auto w-[min(94vw,28rem)] rounded-xl border border-dark-outline bg-dark-elevated p-5 text-on-dark-elevated backdrop:bg-black/70" aria-label={canVoid ? "Anular atención" : "Reportar error"}>
+      <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+        <h3 className="font-headline text-lg">{canVoid ? "¿Anular atención?" : "Reportar error al dueño"}</h3>
+        <p>{appointment.customerName}</p>
+        {canVoid && appointment.source !== "WALK_IN" && <p className="rounded border border-amber-500/50 p-2 text-amber-200">Esta atención proviene de una cita agendada. Se anulará la cita y se liberará su horario.</p>}
+        <label className="block text-sm">Motivo (opcional)<textarea maxLength={200} value={reason} onChange={(event) => setReason(event.target.value)} className="mt-1 block w-full rounded-lg border border-dark-outline bg-dark-canvas p-2" /></label>
+        {status && <p role="alert">{status}</p>}
+        <div className="flex justify-end gap-2"><button type="button" onClick={() => dialog.current?.close()} className="min-h-10 px-3">Cancelar</button><button type="submit" disabled={busy} className="min-h-10 rounded-lg bg-gold px-3 font-semibold text-black">{canVoid ? "Confirmar anulación" : "Enviar reporte"}</button></div>
+      </form>
+    </dialog>
+  </div>;
+}

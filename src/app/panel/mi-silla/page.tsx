@@ -7,6 +7,7 @@ import { getAssistantWhatsApp, getUseCases } from "@/infrastructure/container";
 import { AutoRefresh } from "@/presentation/components/panel/auto-refresh";
 import { EarlyClosure } from "@/presentation/components/panel/early-closure";
 import { getDb } from "@/infrastructure/db/client";
+import { DrizzleCapacityRepository } from "@/infrastructure/db/repositories/capacity-repository";
 import { DrizzleQueueRepository } from "@/infrastructure/db/repositories/queue-repository";
 import { QueueControls } from "@/presentation/components/panel/queue-controls";
 import { StationCard } from "@/presentation/components/panel/station-card";
@@ -32,17 +33,18 @@ async function StaffDay({ searchParams }: Pick<PageProps<"/panel/mi-silla">, "se
   if (account.role === "OWNER") redirect("/panel");
   const now = new Date();
   const { staffId, slug, name, area } = account;
-  const profile = { staffId, slug, name, area };
+  const profile = { staffId, slug, name, area, allowStaffVoidActiveCut: account.allowStaffVoidActiveCut, allowStaffDeleteWaiting: account.allowStaffDeleteWaiting };
   const params = await searchParams;
   const today = shopDateOf(now);
   const date = z.iso.date().catch(today).parse(params.dia);
   const view = z.enum(["dia", "semana"]).catch("dia").parse(params.vista);
   const useCases = getUseCases();
-  const [day, calendar, closure, waiting] = await Promise.all([
+  const [day, calendar, closure, waiting, capacity] = await Promise.all([
     useCases.getStationDay.execute(account, profile, now),
     useCases.getAgenda.executePersonal(account, date, view),
     useCases.earlyClosure.status(now),
     new DrizzleQueueRepository(getDb()).list(),
+    new DrizzleCapacityRepository(getDb()).active(staffId, now),
   ]);
   if (!day) return null;
   return (
@@ -55,16 +57,16 @@ async function StaffDay({ searchParams }: Pick<PageProps<"/panel/mi-silla">, "se
         </p>
       </header>
       <EarlyClosure status={closure} />
-      <StationCard day={day} asOf={now.getTime()} staff hasWaiting={waiting.some((entry) => entry.staffId === staffId || (!entry.staffId && entry.area === area))} />
+      <StationCard day={day} asOf={now.getTime()} staff capacityStopped={Boolean(capacity)} capacityStaffId={capacity?.staffId} hasWaiting={waiting.some((entry) => entry.staffId === staffId || (!entry.staffId && entry.area === area))} />
       <QueueControls area={area} staffId={staffId} entries={waiting.filter((entry) => entry.staffId === staffId)}
         general={waiting.filter((entry) => !entry.staffId && entry.area === area)} services={day.services}
-        enabled={day.isWithinBusinessHours} occupied={Boolean(day.live)} />
+        enabled={day.isWithinBusinessHours && !capacity} canSeat={day.isWithinBusinessHours} allowDelete={account.allowStaffDeleteWaiting ?? true} occupied={Boolean(day.live)} />
       <section aria-label="Mi calendario" className="min-w-0 rounded-lg bg-light-canvas p-2 text-on-light-card sm:p-3">
         <AgendaCalendar agenda={calendar} date={date} today={today} />
       </section>
       <section className="space-y-2" aria-label="Turnos de hoy">
         <h2 className="font-headline text-lg">Mis turnos de hoy</h2>
-        <StationTimeline appointments={day.timeline} />
+        <StationTimeline appointments={day.timeline} canVoid={account.allowStaffVoidActiveCut ?? false} />
       </section>
       <StationShare links={stationLinks(getAssistantWhatsApp(), profile)} name={name} />
       <AutoRefresh />

@@ -1,5 +1,7 @@
 "use client";
 
+import { CapacityControls } from "./capacity-controls";
+
 import { useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { shopDateOf } from "@/core/scheduling/availability";
@@ -112,7 +114,7 @@ export function AbsenceForm({ professionals, today, initialStaff, quick, keepOpe
   </div>;
 }
 
-export function AbsenceControls({ staffId, name, absenceId }: { staffId: string; name: string; absenceId: string | null }) {
+export function AbsenceControls({ staffId, name, absenceId, paused = false }: { staffId: string; name: string; absenceId: string | null; paused?: boolean }) {
   const router = useRouter();
   const [mode, setMode] = useState<"quick" | "permit" | null>(null);
   const [error, setError] = useState("");
@@ -126,11 +128,12 @@ export function AbsenceControls({ staffId, name, absenceId }: { staffId: string;
   }
   return <div className="space-y-2">
     <details>
-      <summary className="cursor-pointer text-sm font-semibold" aria-label={`Opciones de ausencia de ${name}`}>•••</summary>
+      <summary className="cursor-pointer text-sm font-semibold" aria-label={`Opciones de ausencia de ${name}`}>Opciones</summary>
       <div className="flex flex-wrap gap-2 py-2">
         {absenceId ? <button type="button" className={button} disabled={busy} onClick={() => void reactivate()}>Reactivar hoy</button>
           : <button type="button" className={button} onClick={() => setMode("quick")}>Marcar ausente hoy</button>}
         <button type="button" className={button} onClick={() => setMode("permit")}>Programar permiso</button>
+        <CapacityControls staffId={staffId} paused={paused} />
       </div>
     </details>
 

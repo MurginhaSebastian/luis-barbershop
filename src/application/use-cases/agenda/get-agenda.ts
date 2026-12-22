@@ -6,7 +6,7 @@ import type { ICustomerRepository } from "@/application/ports/repositories/custo
 import type { IScheduleRepository } from "@/application/ports/repositories/schedule-repository";
 import { type Appointment, AppointmentStatus } from "@/core/entities/appointment";
 import { TimeSlot } from "@/core/entities/time-slot";
-import { addDays, shopDayRange, shopInstant, shopWeekday } from "@/core/scheduling/availability";
+import { addDays, shopDateOf, shopDayRange, shopInstant, shopWeekday } from "@/core/scheduling/availability";
 import type { StaffSession } from "@/core/entities/staff-access";
 
 import { findEffectiveHours } from "./effective-hours";

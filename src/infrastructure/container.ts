@@ -18,6 +18,7 @@ import { findFreeSlotsByBarber } from "@/application/use-cases/booking/availabil
 import { primaryArea } from "@/core/entities/catalog";
 import { shopDateOf } from "@/core/scheduling/availability";
 import { BookGroupUseCase } from "@/application/use-cases/booking/book-group";
+import { DrizzleCapacityRepository } from "./db/repositories/capacity-repository";
 import { projectQueueSlot, projectWaitingCalendar } from "./db/repositories/queue-projection";
 import { CreateAppointmentUseCase } from "@/application/use-cases/booking/create-appointment";
 import { BookingConfirmationUseCase } from "@/application/use-cases/booking/booking-confirmation";
@@ -60,6 +61,7 @@ export function getUseCases() {
   const processedMessages = new DrizzleProcessedMessageRepository(db);
   const stations = new DrizzleStationRepository(db);
   const staff = new DrizzleStaffRepository(db);
+  const capacity = new DrizzleCapacityRepository(db);
   const deps = {
     barbers: new DrizzleBarberRepository(db),
     services: new DrizzleServiceRepository(db),
@@ -69,6 +71,7 @@ export function getUseCases() {
     appointments: new DrizzleAppointmentRepository(db),
     projectQueue: (id: string, now: Date) => projectQueueSlot(db, id, now),
     projectWaiting: (now: Date) => projectWaitingCalendar(db, now),
+    findCapacityBlocks: (id: string, range: import("@/core/entities/time-slot").TimeSlot) => capacity.findBlocks(id, range),
     siteSettings: new DrizzleSiteSettingsRepository(db),
     images: selectImageStorage(process.env),
     imageOptimizer: new SharpImageOptimizer(),
@@ -146,6 +149,7 @@ export function getUseCases() {
     getStationDay: new GetStationDayUseCase({
       ...deps,
       shortAppointments: (ids) => stations.shortAppointments(ids),
+      ownerAlerts: (ids) => stations.ownerAlerts(ids),
       countCompleted: (staffId, range) => stations.countCompleted(staffId, range),
     }),
     listActiveStations: () => staff.listActiveStations(),

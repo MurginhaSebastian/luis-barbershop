@@ -10,6 +10,8 @@ import type { StationDay } from "@/application/use-cases/agenda/get-station-day"
 import type { AppointmentSource } from "@/core/entities/appointment";
 import { cn } from "@/presentation/lib/utils";
 import { AbsenceControls } from "./absence-controls";
+import { CutCorrection } from "./cut-correction";
+import { turnDurationMinutes } from "@/core/scheduling/turn-duration";
 
 const sourceLabels: Record<AppointmentSource, string> = {
   WHATSAPP: "WhatsApp", PANEL: "Panel", WALK_IN: "Al paso", LEGACY: "Canal sin registrar",
@@ -45,10 +47,11 @@ function StationIllustration({ profile, occupied }: { profile: StationProfile; o
   );
 }
 
-export function StationCard({ day, asOf, staff, hasWaiting }: { day: StationDay; asOf: number; staff?: boolean; hasWaiting?: boolean }) {
+export function StationCard({ day, asOf, staff, hasWaiting, capacityStopped = false, capacityStaffId, capacityScheduled = false }: { day: StationDay; asOf: number; staff?: boolean; hasWaiting?: boolean; capacityStopped?: boolean; capacityStaffId?: string | null; capacityScheduled?: boolean }) {
   const { profile, live, next, freeUntil, services, canOperate, isWithinBusinessHours, businessHoursMessage } = day;
   const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null);
+  const finishDialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const [serviceId, setServiceId] = useState("");
   const [name, setName] = useState("");
@@ -82,6 +85,7 @@ export function StationCard({ day, asOf, staff, hasWaiting }: { day: StationDay;
         throw new Error(result?.error ?? "No se pudo registrar la atención.");
       }
       dialog.current?.close();
+      finishDialog.current?.close();
       setServiceId("");
       setName("");
       if (command.action === "finish" && hasWaiting) setNotice("Atención terminada. Hay clientes en espera. Puedes sentar al siguiente.");
@@ -94,11 +98,13 @@ export function StationCard({ day, asOf, staff, hasWaiting }: { day: StationDay;
     }
   }
 
-  const estimate = Math.max(1, live?.durationMinutes ?? 1);
+  const estimate = turnDurationMinutes(live?.durationMinutes);
   const elapsed = live?.startedAt ? Math.max(0, (Math.max(clock, asOf) - live.startedAt.getTime()) / 60_000) : 0;
   const remaining = Math.max(0, Math.ceil(estimate - elapsed));
   const staffId = profile.staffId;
-  const canFinish = canOperate || (!staff && live?.source === "WALK_IN" && Boolean(live.groupId));
+  const canFinish = canOperate;
+  const canVoid = !staff || Boolean(profile.allowStaffVoidActiveCut);
+  const activeName = live?.customerName.replace(/^En espera #(\d+)$/, "En atención · Turno #$1");
   return (
     <article className={cn("space-y-4 rounded-xl border bg-dark-elevated p-4 text-on-dark-elevated sm:p-5",
       day.absenceId ? "opacity-70 border-dark-outline" : live ? "border-gold/55" : next ? "border-sky-400/45" : "border-emerald-400/45")}>
@@ -109,15 +115,17 @@ export function StationCard({ day, asOf, staff, hasWaiting }: { day: StationDay;
             live ? "bg-gold/15 text-gold" : next ? "bg-sky-400/15 text-sky-200" : "bg-emerald-400/15 text-emerald-200")}>
             {day.absenceId ? "Ausente hoy" : live ? "En silla" : next ? "Próximo turno" : "Libre"}
           </span>
+          {!staff && <AbsenceControls staffId={profile.staffId} name={profile.name} absenceId={day.absenceId} paused={capacityScheduled || (capacityStopped && capacityStaffId !== null)} />}
         </div>
-        {!staff && <AbsenceControls staffId={profile.staffId} name={profile.name} absenceId={day.absenceId} />}
+        {capacityStopped && <p className="rounded-md bg-amber-400/15 px-2 py-1 text-sm font-semibold text-amber-200">Cupo lleno / Sin nuevos cortes</p>}
         <StationIllustration key={profile.slug ?? profile.staffId} profile={profile} occupied={Boolean(live)} />
       </div>
       {live ? (
         <>
           <div>
-            <p className="font-semibold">{live.customerName}</p>
+            <p className="font-semibold">{activeName}</p>
             <p className="text-sm text-dark-muted">{live.services.join(" · ")}</p>
+            {!staff && live.errorReportedAt && <p className="text-sm text-amber-200">Error reportado{live.errorReportReason ? ` · ${live.errorReportReason}` : ""}</p>}
           </div>
           <div className="space-y-1">
             <progress aria-label="Tiempo transcurrido" max={estimate} value={Math.min(estimate, elapsed)}
@@ -125,20 +133,28 @@ export function StationCard({ day, asOf, staff, hasWaiting }: { day: StationDay;
             <p className="text-xs text-dark-muted">{remaining ? `${remaining} min restantes aprox.` : "Tiempo estimado cumplido"}</p>
           </div>
           {canFinish && live.isServicePendingDefinition && (
-            <div className="space-y-2">
-              <label className="grid gap-1 text-sm">Servicio real
-                <select value={serviceId} onChange={(event) => setServiceId(event.target.value)}
-                  className="min-h-11 rounded-lg border border-dark-outline bg-dark-canvas px-3">
+            <div className="space-y-1">
+              <p className="text-xs font-medium text-amber-200">Servicio pendiente</p>
+              <div className="flex items-center gap-2">
+                <select aria-label="Servicio real" value={serviceId} onChange={(event) => setServiceId(event.target.value)} className="min-w-0 flex-1 min-h-11 rounded-lg border border-dark-outline bg-dark-canvas px-2 text-sm">
                   <option value="">Elige el servicio</option>
                   {services.map((service) => <option key={service.id} value={service.id}>{service.name}</option>)}
                 </select>
-              </label>
-              <button type="button" disabled={busy || !serviceId} className="min-h-10 rounded-lg border border-dark-outline px-3 disabled:opacity-50"
-                onClick={() => void operate({ action: "define-service", staffId, appointmentId: live.id, serviceId })}>Definir servicio</button>
+                <button type="button" disabled={busy || !serviceId} className="min-h-11 rounded-lg border border-dark-outline px-3 text-sm disabled:opacity-50" onClick={() => void operate({ action: "define-service", staffId, appointmentId: live.id, serviceId })}>Guardar</button>
+              </div>
             </div>
           )}
-          {canFinish && <button type="button" className={actionClass} disabled={busy || (live.isServicePendingDefinition && !serviceId)}
-            onClick={() => void operate({ action: "finish", staffId, appointmentId: live.id, ...(live.isServicePendingDefinition ? { serviceId } : {}) })}>✓ Terminar corte</button>}
+          {canFinish && <button type="button" className={actionClass} disabled={busy}
+            onClick={() => live.isServicePendingDefinition ? finishDialog.current?.showModal() : void operate({ action: "finish", staffId, appointmentId: live.id })}>✓ Terminar corte</button>}
+          {canFinish && <CutCorrection appointment={live} canVoid={canVoid} />}
+          {canFinish && live.isServicePendingDefinition && <dialog ref={finishDialog} aria-label="Definir servicio y terminar" className="m-auto w-[min(94vw,28rem)] rounded-xl border border-dark-outline bg-dark-elevated p-5 text-on-dark-elevated backdrop:bg-black/70">
+            <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); if (serviceId) void operate({ action: "finish", staffId, appointmentId: live.id, serviceId }); }}>
+              <h3 className="font-headline text-lg">Definir servicio y terminar</h3>
+              <label className="block text-sm">Servicio real<select required value={serviceId} onChange={(event) => setServiceId(event.target.value)} className="mt-1 block w-full min-h-11 rounded-lg border border-dark-outline bg-dark-canvas px-3"><option value="">Elige el servicio</option>{services.map((service) => <option key={service.id} value={service.id}>{service.name}</option>)}</select></label>
+              {error && <p role="alert" className="text-red-200">{error}</p>}
+              <div className="flex gap-2"><button type="button" className="min-h-11 px-2" onClick={() => finishDialog.current?.close()}>Volver</button><button type="submit" className={actionClass} disabled={busy || !serviceId}>Confirmar y terminar</button></div>
+            </form>
+          </dialog>}
         </>
       ) : next ? (
         <>
@@ -149,7 +165,7 @@ export function StationCard({ day, asOf, staff, hasWaiting }: { day: StationDay;
       ) : (
         <>
           <p className="text-dark-muted">{freeUntil ? `Libre hasta ${shopTime(freeUntil)}` : "Disponible"}</p>
-          {canOperate && <button type="button" className={actionClass} disabled={busy || !isWithinBusinessHours || services.length === 0}
+          {canOperate && <button type="button" className={actionClass} disabled={busy || !isWithinBusinessHours || capacityStopped}
             onClick={() => { setError(""); dialog.current?.showModal(); setModalOpen(true); }}>
             {staff ? "⚡ Cliente al paso (Ahora)" : "+ Al paso"}
           </button>}
@@ -164,7 +180,7 @@ export function StationCard({ day, asOf, staff, hasWaiting }: { day: StationDay;
         className="m-auto max-h-[85dvh] w-[min(94vw,34rem)] overflow-y-auto rounded-xl border border-dark-outline bg-dark-elevated p-5 text-on-dark-elevated backdrop:bg-black/70">
         <form className="space-y-4" onSubmit={(event) => {
           event.preventDefault();
-          if (isWithinBusinessHours) void operate({ action: "walk-in", staffId, serviceId, customerName: name });
+          if (isWithinBusinessHours && !capacityStopped) void operate({ action: "walk-in", staffId, serviceId: serviceId || undefined, customerName: name });
         }}>
           <div className="flex items-center justify-between gap-3">
             <h3 id={titleId} className="font-headline text-xl">Cliente al paso</h3>
@@ -173,13 +189,14 @@ export function StationCard({ day, asOf, staff, hasWaiting }: { day: StationDay;
           <fieldset className="space-y-2">
             <legend className="text-sm text-dark-muted">Servicio</legend>
             <div className="grid grid-cols-2 gap-2">
+              <label className="cursor-pointer"><input type="radio" name="service" value="" checked={!serviceId} onChange={() => setServiceId("")} className="peer sr-only" /><span className="flex min-h-16 flex-col justify-center rounded-lg border border-dark-outline px-3 py-2 peer-checked:border-gold peer-checked:bg-gold/10">Por definir (~{turnDurationMinutes()} min)</span></label>
               {services.map((service) => (
-                <label key={service.id} aria-label={`${service.name}, ${service.durationMinutes} minutos`} className="cursor-pointer">
+                <label key={service.id} aria-label={`${service.name}, ${turnDurationMinutes(service.durationMinutes)} minutos`} className="cursor-pointer">
                   <input type="radio" name="service" value={service.id} checked={serviceId === service.id}
                     onChange={() => setServiceId(service.id)} className="peer sr-only" />
                   <span className="flex min-h-16 flex-col justify-center rounded-lg border border-dark-outline px-3 py-2 peer-checked:border-gold peer-checked:bg-gold/10 peer-focus-visible:outline-2 peer-focus-visible:outline-gold">
                     <span>{service.name}</span>
-                    <span className="text-xs text-dark-muted">{service.durationMinutes} min</span>
+                    <span className="text-xs text-dark-muted">{turnDurationMinutes(service.durationMinutes)} min</span>
                   </span>
                 </label>
               ))}
@@ -192,7 +209,7 @@ export function StationCard({ day, asOf, staff, hasWaiting }: { day: StationDay;
           </label>
           {error && <p role="alert" className="text-sm text-red-200">{error}</p>}
           {!isWithinBusinessHours && businessHoursMessage && <p className="text-xs text-dark-muted" role="status">{businessHoursMessage}</p>}
-          <button type="submit" className={actionClass} disabled={busy || !serviceId || !isWithinBusinessHours}>⚡ Sentar en silla ahora</button>
+          <button type="submit" className={actionClass} disabled={busy || !isWithinBusinessHours || capacityStopped}>⚡ Sentar en silla ahora</button>
         </form>
       </dialog>}
     </article>

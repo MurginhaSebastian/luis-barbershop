@@ -11,6 +11,9 @@ import { EarlyClosure } from "@/presentation/components/panel/early-closure";
 import { PushToggle } from "@/presentation/components/panel/push-toggle";
 import { STATUS } from "@/presentation/components/panel/appointment-status";
 import { getDb } from "@/infrastructure/db/client";
+import { DrizzleCapacityRepository } from "@/infrastructure/db/repositories/capacity-repository";
+import { CapacityControls } from "@/presentation/components/panel/capacity-controls";
+import { shopDayRange } from "@/core/scheduling/availability";
 import { DrizzleQueueRepository } from "@/infrastructure/db/repositories/queue-repository";
 import { QueueControls } from "@/presentation/components/panel/queue-controls";
 import { StationCard } from "@/presentation/components/panel/station-card";
@@ -89,7 +92,10 @@ async function OwnerStations({ owner, now, params }: {
   owner: StaffSession; now: Date; params: Awaited<PageProps<"/panel">["searchParams"]>;
 }) {
   const { listActiveStations, getStationDay } = getUseCases();
-  const [profiles, waiting] = await Promise.all([listActiveStations(), new DrizzleQueueRepository(getDb()).list()]);
+  const queue = new DrizzleQueueRepository(getDb());
+  const capacity = new DrizzleCapacityRepository(getDb());
+  const [profiles, waiting, globalCapacity, queueAlerts] = await Promise.all([listActiveStations(), queue.list(), capacity.upcoming(null, now), queue.ownerAlerts(owner, shopDayRange(shopDateOf(now)).start)]);
+  const restrictions = new Map(await Promise.all(profiles.map(async (profile) => [profile.staffId, await capacity.upcoming(profile.staffId, now)] as const)));
   const days = (await Promise.all(profiles.map((profile) => getStationDay.execute(owner, profile, now))))
     .filter((day) => day !== null);
   const columns = Object.entries(STATION_LABELS);
@@ -104,16 +110,21 @@ async function OwnerStations({ owner, now, params }: {
   return (
     <div className="space-y-6 rounded-2xl bg-dark-canvas p-4 text-on-dark-canvas sm:p-6">
       <h2 className="font-heading text-4xl">Estaciones de hoy</h2>
+      <div className="flex flex-wrap items-center gap-3"><span className="text-sm">{globalCapacity.some((r) => r.startsAt <= now) ? "Cupo lleno en el local" : "Nuevos cortes del local"}</span><CapacityControls staffId={null} paused={globalCapacity.length > 0} /></div>
+      {queueAlerts.length > 0 && <section aria-label="Alertas de espera" className="space-y-1 rounded-lg border border-amber-500/50 p-3 text-amber-200"><h3 className="font-semibold">Esperas anuladas por el equipo</h3>{queueAlerts.map((entry) => <p key={entry.id} className="text-sm">{entry.name} · {entry.voidedReason || "Sin motivo"}</p>)}</section>}
       <section aria-label="Estaciones" className="grid gap-4 md:grid-cols-2">
         {columns.map(([slug, label]) => {
           const day = days.find(({ profile }) => profile.slug === slug);
+          const windows = day ? restrictions.get(day.profile.staffId) ?? [] : [];
+          const activeCapacity = windows.find((window) => window.startsAt <= now);
+          const ownCapacity = windows.find((window) => window.staffId === day?.profile.staffId);
           return day ? (
             <div key={slug} className="space-y-2">
-              <StationCard day={day} asOf={now.getTime()} hasWaiting={waiting.some((entry) => entry.staffId === day.profile.staffId || (!entry.staffId && entry.area === day.profile.area))} />
+              <StationCard day={day} asOf={now.getTime()} capacityStopped={Boolean(activeCapacity)} capacityStaffId={ownCapacity ? ownCapacity.staffId : null} capacityScheduled={Boolean(ownCapacity)} hasWaiting={waiting.some((entry) => entry.staffId === day.profile.staffId || (!entry.staffId && entry.area === day.profile.area))} />
               <QueueControls area={day.profile.area} staffId={day.profile.staffId}
                 entries={waiting.filter((entry) => entry.staffId === day.profile.staffId)}
                 general={waiting.filter((entry) => !entry.staffId && entry.area === day.profile.area)}
-                services={day.services} profiles={profiles} enabled={day.isWithinBusinessHours} occupied={Boolean(day.live)} owner />
+                services={day.services} profiles={profiles} enabled={day.isWithinBusinessHours && !activeCapacity} canSeat={day.isWithinBusinessHours} occupied={Boolean(day.live)} owner />
               <details className="rounded-lg border border-dark-outline p-2">
                 <summary className="cursor-pointer p-1 text-sm text-gold">Enlace y QR · {day.profile.name}</summary>
                 <StationShare links={stationLinks(number, day.profile)} name={day.profile.name} />
@@ -133,7 +144,7 @@ async function OwnerStations({ owner, now, params }: {
             <h3 className="font-headline text-lg">Cola general · {area === "BARBERIA" ? "Barbería" : "Spa"}</h3>
             <QueueControls area={area} staffId={null} entries={waiting.filter((entry) => !entry.staffId && entry.area === area)}
               services={days.find((day) => day.profile.area === area)?.services ?? []} profiles={profiles}
-              enabled={days.some((day) => day.profile.area === area && day.isWithinBusinessHours)} owner />
+              enabled={days.some((day) => day.profile.area === area && day.isWithinBusinessHours && !(restrictions.get(day.profile.staffId) ?? []).some((r) => r.startsAt <= now))} owner />
           </div>
         ))}
       </section>

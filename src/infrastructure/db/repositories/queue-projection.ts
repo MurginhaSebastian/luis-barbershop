@@ -1,4 +1,4 @@
-import { eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { allocateProjectedQueue } from "@/core/scheduling/waiting-queue";
 import { MINUTE_MS, TimeSlot } from "@/core/entities/time-slot";
 import { inChairSlot } from "@/core/entities/appointment";
@@ -11,7 +11,7 @@ import { scheduleQueries } from "./schedule-repository";
 
 async function projectedQueue(db: Pick<Db, "select">, now: Date) {
   const [entries, staff, live] = await Promise.all([
-    db.select().from(waitingQueue).where(isNull(waitingQueue.voidedAt)).orderBy(waitingQueue.position),
+    db.select().from(waitingQueue).where(and(eq(waitingQueue.status, "WAITING"), isNull(waitingQueue.voidedAt))).orderBy(waitingQueue.position),
     db.select().from(barbers).where(eq(barbers.active, true)),
     db.select().from(appointments).where(eq(appointments.status, "IN_PROGRESS")),
   ]);
