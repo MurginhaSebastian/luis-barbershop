@@ -22,11 +22,6 @@ export interface QueueInput {
   serviceId?: string | null;
 }
 
-/** The unknown service reserves the standard operational turn. */
-export function estimatedWaitingMinutes(_services: readonly { name?: string; durationMinutes: number }[]): number {
-  return turnDurationMinutes();
-}
-
 type ProjectionChair = { id: string; area: StaffArea; remainingMinutes: number; acceptsGeneral: boolean };
 type ProjectionEntry = Pick<WaitingEntry, "staffId" | "area" | "durationMinutes">;
 

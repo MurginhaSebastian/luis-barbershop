@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { estimatedWaitingMinutes, projectQueue } from "./waiting-queue";
+import { allocateProjectedQueue, projectQueue } from "./waiting-queue";
 
 test("la cola se suma al tiempo restante y la presión general va a la siguiente silla disponible del área", () => {
   const chairs = [
@@ -16,14 +16,15 @@ test("la cola se suma al tiempo restante y la presión general va a la siguiente
   ])).toEqual(new Map([["a", 150], ["b", 90], ["c", 0], ["spa", 80]]));
 });
 
-test("el servicio pendiente usa la duración base disponible en el área", () => {
-  expect(estimatedWaitingMinutes([{ durationMinutes: 50 }, { durationMinutes: 45 }, { durationMinutes: 80 }])).toBe(45);
-  expect(estimatedWaitingMinutes([{ durationMinutes: 70 }])).toBe(45);
-  expect(estimatedWaitingMinutes([])).toBe(45);
-  expect(estimatedWaitingMinutes([{ name: "Clásico", durationMinutes: 45 }, { name: "Cejas", durationMinutes: 15 }, { name: "Fade", durationMinutes: 50 }])).toBe(45);
+test("proyecta turnos individuales consecutivos con piso operativo", () => {
+  const { projected } = allocateProjectedQueue([{ id: "a", area: "BARBERIA", remainingMinutes: 25, acceptsGeneral: true }], [
+    { staffId: "a", area: "BARBERIA", durationMinutes: 15 },
+    { staffId: "a", area: "BARBERIA", durationMinutes: 80 },
+  ]);
+  expect(projected.map(({ offsetMinutes, durationMinutes }) => [offsetMinutes, durationMinutes])).toEqual([[25, 45], [70, 80]]);
 });
 
- test("la cola tambi�n aplica el m�nimo a entradas anteriores", () => {
+test("la cola también aplica el mínimo a entradas anteriores", () => {
   expect(projectQueue([{ id: "a", area: "BARBERIA", remainingMinutes: 0, acceptsGeneral: true }],
     [{ staffId: "a", area: "BARBERIA", durationMinutes: 15 }])).toEqual(new Map([["a", 45]]));
 });

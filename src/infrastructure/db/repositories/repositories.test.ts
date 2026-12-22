@@ -156,6 +156,7 @@ describe.skipIf(!baseUrl)("repositorios Drizzle (Postgres)", () => {
 
   test("reservas grupales seguidas y paralelas se guardan completas ante reservas simultáneas", async () => {
     await db.insert(schema.barbers).values({ id: OTHER_BARBER, name: "Barbero B" });
+    await deps.schedule.saveBusinessHours(1, [{ openMinute: 600, closeMinute: 780 }]);
     const groups = new BookGroupUseCase({ ...deps, saveMany: (entries, customer) => deps.appointments.saveMany(entries, customer) });
     const input = { customer: { name: "Familia", phone: null }, area: "barberia" as const, mode: "sequential" as const,
       people: [{ serviceId: CORTE }, { serviceId: null }], barberId: BARBER, start: utc("15:00") };
@@ -171,7 +172,7 @@ describe.skipIf(!baseUrl)("repositorios Drizzle (Postgres)", () => {
     const [customer] = await deps.customers.findByIds([stored[0].customerId]);
     expect(customer.phone).toBeNull();
     expect(await db.select().from(schema.customers)).toHaveLength(1);
-    const parallel = await groups.preview({ ...input, mode: "parallel", start: utc("16:00"), barberId: null });
+    const parallel = await groups.preview({ ...input, mode: "parallel", start: utc("16:30"), barberId: null });
     expect(new Set(parallel.map((member) => member.barberId)).size).toBe(2);
     const group = await deps.appointments.findInRange(TimeSlot.ofMinutes(utc("15:00"), 90));
     expect(await deps.appointments.changeGroup(group, utc("15:15"), NOW)).toBe(true);
@@ -412,6 +413,7 @@ describe.skipIf(!baseUrl)("repositorios Drizzle (Postgres)", () => {
       await repo.updateStatus(Appointment.restore({ ...appointment, status: AppointmentStatus.COMPLETED }), appointment.status);
       return appointment;
     };
+    await deps.schedule.saveBusinessHours(1, [{ openMinute: 600, closeMinute: 780 }]);
     const first = await complete(utc("15:00"));
     const second = await complete(utc("15:30"));
     const third = await complete(utc("16:00"));
@@ -443,7 +445,7 @@ describe.skipIf(!baseUrl)("repositorios Drizzle (Postgres)", () => {
     const booked = await book(utc("15:30"));
 
     const slots = await new GetAvailableSlotsUseCase(deps).execute({ barberId: BARBER, serviceIds: [CORTE], date: DATE });
-    expect(slots.map((s) => s.start.toISOString().slice(11, 16))).toEqual(["15:00", "16:00"]);
+    expect(slots.map((s) => s.start.toISOString().slice(11, 16))).toEqual([]);
 
     const [stored] = await deps.appointments.findByBarberInRange(BARBER, TimeSlot.create(utc("00:00"), utc("23:00")));
     expect(stored).toEqual(booked);
@@ -552,9 +554,10 @@ describe.skipIf(!baseUrl)("repositorios Drizzle (Postgres)", () => {
   });
 
   test("cuenta las citas futuras del cliente en la base", async () => {
+    await deps.schedule.saveBusinessHours(1, [{ openMinute: 600, closeMinute: 780 }]);
     await book(utc("15:00"));
-    await book(utc("15:30"));
-    await expect(book(utc("16:00"))).rejects.toThrow(TooManyActiveAppointmentsError);
+    await book(utc("15:45"));
+    await expect(book(utc("16:30"))).rejects.toThrow(TooManyActiveAppointmentsError);
   });
 
   test("la agenda lee citas, clientes y barberos, y confirmar las saca de pendientes", async () => {
@@ -617,7 +620,7 @@ describe.skipIf(!baseUrl)("repositorios Drizzle (Postgres)", () => {
     });
 
     test("cambiar el horario de un día cambia las horas ofrecidas", async () => {
-      await new ManageScheduleUseCase(deps).saveDayHours(1, [{ openMinute: 660, closeMinute: 690 }]);
+      await new ManageScheduleUseCase(deps).saveDayHours(1, [{ openMinute: 660, closeMinute: 705 }]);
       const slots = await new GetAvailableSlotsUseCase(deps).execute({ barberId: BARBER, serviceIds: [CORTE], date: DATE });
       expect(slots.map((s) => s.start.toISOString().slice(11, 16))).toEqual(["16:00"]);
     });
@@ -872,7 +875,7 @@ describe.skipIf(!baseUrl)("repositorios Drizzle (Postgres)", () => {
       const other = { staffId: OTHER_BARBER, role: "STAFF", tokenVersion: 1 } as const;
       await db.insert(schema.barbers).values({ id: OTHER_BARBER, name: "Barbero B" });
       await deps.schedule.saveBusinessHours(2, [{ openMinute: 600, closeMinute: 720 }]);
-      const future = await book(utc("16:30"));
+      const future = await book(utc("16:00"));
       const now = utc("15:10");
       const closure = new EarlyClosureUseCase({ ...deps, schedule: new DrizzleScheduleRepository(db), now: () => now });
       expect(await closure.countPending()).toBe(1);
@@ -1042,18 +1045,19 @@ describe.skipIf(!baseUrl)("repositorios Drizzle (Postgres)", () => {
 
     test("el cron completa las pendientes y confirmadas al terminar, sin tocar canceladas ni ausentes", async () => {
       const { at } = world();
+      await deps.schedule.saveBusinessHours(1, [{ openMinute: 600, closeMinute: 780 }]);
       const pending = await book(utc("15:00"));
       await new DrizzleConfirmationRepository(db).save({ appointmentId: pending.id, code: "KRT482", confirmBy: utc("14:45") });
       const confirmed = await book(utc("16:00"), "900000002");
       await deps.appointments.updateStatus(confirmed.changeStatus(AppointmentStatus.CONFIRMED), AppointmentStatus.PENDING);
 
       for (const status of [AppointmentStatus.CANCELLED, AppointmentStatus.NO_SHOW]) {
-        const closed = await book(utc("16:30"), status === AppointmentStatus.CANCELLED ? "900000003" : "900000004");
+        const closed = await book(utc("16:45"), status === AppointmentStatus.CANCELLED ? "900000003" : "900000004");
         await deps.appointments.updateStatus(closed.changeStatus(status), AppointmentStatus.PENDING);
       }
       expect(await at("16:29")).toMatchObject({ completed: 1 });
       expect((await statuses()).sort()).toEqual(["CANCELLED", "COMPLETED", "CONFIRMED", "NO_SHOW"]);
-      expect(await at("16:30")).toMatchObject({ completed: 1 });
+      expect(await at("16:45")).toMatchObject({ completed: 1 });
       expect((await statuses()).sort()).toEqual(["CANCELLED", "COMPLETED", "COMPLETED", "NO_SHOW"]);
       expect(await at("17:30")).toMatchObject({ completed: 0 });
     });
