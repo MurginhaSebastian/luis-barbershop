@@ -107,9 +107,10 @@ export function BlocksEditor(props: {
         )}
       </div>
       <FormDialog open={adding} onClose={() => setAdding(false)}>
-        <AbsenceForm professionals={props.barbers} today={props.today} onClose={() => setAdding(false)} />
+        <AbsenceForm professionals={props.barbers} today={props.today} keepOpen onClose={() => setAdding(false)} />
       </FormDialog>
     </section>
   );
 }
+
 

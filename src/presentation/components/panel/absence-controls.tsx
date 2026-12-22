@@ -17,8 +17,8 @@ async function request(command: object): Promise<{ conflicts?: AbsenceConflict[]
   return data;
 }
 
-export function AbsenceForm({ professionals, today, initialStaff, quick, onClose }: {
-  professionals: { id: string; name: string }[]; today: string; initialStaff?: string; quick?: boolean; onClose: () => void;
+export function AbsenceForm({ professionals, today, initialStaff, quick, keepOpen, onClose }: {
+  professionals: { id: string; name: string }[]; today: string; initialStaff?: string; quick?: boolean; keepOpen?: boolean; onClose: () => void;
 }) {
   const router = useRouter();
   const [input, setInput] = useState<AbsenceInput | null>(null);
@@ -26,6 +26,7 @@ export function AbsenceForm({ professionals, today, initialStaff, quick, onClose
   const [partial, setPartial] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [saved, setSaved] = useState(false);
   const lock = useRef(false);
 
   async function run(action: () => Promise<void>) {
@@ -42,14 +43,14 @@ export function AbsenceForm({ professionals, today, initialStaff, quick, onClose
     const result = await request({ action: "confirm", input: value, acknowledgedIds });
     if (result.conflicts?.length) { setInput(value); setAffected(result.conflicts); return; }
     router.refresh();
-    onClose();
+    if (keepOpen) setSaved(true); else onClose();
   }
 
   async function inspect(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
     const value: AbsenceInput = {
-      barberId: (fields.get("barberId") as string) || initialStaff || null,
+      barberId: quick ? initialStaff ?? null : (fields.get("barberId") as string) || null,
       from: (fields.get("from") as string) || today,
       to: (fields.get("to") as string) || today,
       reason: (fields.get("reason") as string) || "Permiso",
@@ -71,9 +72,9 @@ export function AbsenceForm({ professionals, today, initialStaff, quick, onClose
     });
   }
 
-  return <div className="space-y-4 rounded-xl border border-border bg-card p-5 text-foreground">
+  return <div role="form" aria-label="Añadir bloqueo" className="space-y-4 rounded-xl border border-border bg-card p-5 text-foreground">
     <h3 className="font-headline text-lg">{quick ? "Marcar ausente hoy" : "Nuevo bloqueo"}</h3>
-    {input ? <div className="space-y-3">
+    {saved ? <p role="status">Bloqueo añadido.</p> : input ? <div className="space-y-3">
       <p role="status">{affected.length ? `${affected.length} citas o personas en espera afectadas. Reasigna o avisa antes de confirmar.` : "Todos los conflictos se han gestionado."}</p>
       <ul className="space-y-3">
         {affected.map((c) => <li key={c.id} className="space-y-2 rounded border border-border p-3">
@@ -132,10 +133,12 @@ export function AbsenceControls({ staffId, name, absenceId }: { staffId: string;
         <button type="button" className={button} onClick={() => setMode("permit")}>Programar permiso</button>
       </div>
     </details>
-    {absenceId && <span className="text-sm font-semibold">Ausente hoy</span>}
+
     {error && <p role="alert">{error}</p>}
     <FormDialog open={mode !== null} onClose={() => setMode(null)}>
       {mode && <AbsenceForm professionals={[{ id: staffId, name }]} initialStaff={staffId} today={shopDateOf(new Date())} quick={mode === "quick"} onClose={() => setMode(null)} />}
     </FormDialog>
   </div>;
 }
+
+

@@ -36,9 +36,10 @@ export class GetStationDayUseCase {
     const today = appointments.filter((a) => a.slot.overlaps(range));
     const flags = actor.role === "OWNER" ? await this.deps.shortAppointments(today.map(({ id }) => id)) : null;
     const view = (a: (typeof appointments)[number]): StationAppointment => ({
-      id: a.id, staffId: a.barberId, customerName: a.customerName, services: a.services.map(({ name }) => name),
+      id: a.id, staffId: a.barberId, customerName: a.customerName, services: a.isServicePendingDefinition ? ["Por definir"] : a.services.map(({ name }) => name),
       start: a.slot.start, end: a.slot.end, status: a.status, source: a.source, startedAt: a.startedAt,
-      durationMinutes: totalDuration(a.services),
+      durationMinutes: a.isServicePendingDefinition ? a.slot.durationMinutes : totalDuration(a.services),
+      isServicePendingDefinition: a.isServicePendingDefinition,
       ...(flags && { shortDurationFlag: flags.has(a.id) }),
     });
     const timeline = today.map(view).sort((a, b) => a.start.getTime() - b.start.getTime());
@@ -66,4 +67,5 @@ export class GetStationDayUseCase {
 }
 
 export type StationDay = NonNullable<Awaited<ReturnType<GetStationDayUseCase["execute"]>>>;
+
 

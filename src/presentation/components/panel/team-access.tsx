@@ -58,6 +58,7 @@ export function TeamAccess({ profiles, ownerId }: { profiles: Profile[]; ownerId
               <summary className={control}>{profile.pinStatus === "Sin PIN" ? "Asignar PIN" : profile.pinStatus === "Bloqueado" ? "Desbloquear con nuevo PIN" : "Cambiar PIN"}</summary>
               <PinForm profile={profile} ownPin={profile.id === ownerId} ownerHasPin={ownerHasPin} />
             </details>
+            {profile.absenceId && <span className="text-sm font-semibold">Ausente hoy</span>}
             {profile.isActive && <AbsenceControls staffId={profile.id} name={profile.name} absenceId={profile.absenceId} />}
             <StationShare links={profile.links} name={profile.name} />
           </li>
@@ -169,4 +170,5 @@ function PinForm({ profile, ownPin, ownerHasPin }: { profile: Profile; ownPin: b
     </>
   );
 }
+
 

@@ -25,7 +25,8 @@ export function absenceSlots(input: AbsenceInput, now: Date): TimeSlot[] {
     if (!input.barberId) throw new InvalidCatalogError("Elige un profesional.");
     return [TimeSlot.create(now, shopDayRange(shopDateOf(now)).end)];
   }
-  if (input.from > input.to || input.from < shopDateOf(now) || input.to > addDays(input.from, 365)) {
+  if (input.from > input.to) throw new InvalidCatalogError("El fin debe ser posterior al inicio.");
+  if (input.from < shopDateOf(now) || input.to > addDays(input.from, 365)) {
     throw new InvalidCatalogError("Elige un rango válido de hasta un año.");
   }
   if (!input.fromTime && !input.toTime) return [TimeSlot.create(shopDayRange(input.from).start, shopDayRange(input.to).end)];
@@ -46,3 +47,4 @@ export function activeQuickAbsence(block: { barberId: string | null; reason: str
   return block.barberId === staffId && block.reason === ABSENT_TODAY_REASON &&
     block.slot.start <= now && block.slot.end.getTime() === shopDayRange(shopDateOf(now)).end.getTime();
 }
+
