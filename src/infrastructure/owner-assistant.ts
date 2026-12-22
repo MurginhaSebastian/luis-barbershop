@@ -1,3 +1,5 @@
+import { capacitySlot } from "@/core/scheduling/capacity";
+import { DrizzleCapacityRepository } from "./db/repositories/capacity-repository";
 import type { OwnerAction } from "@/application/use-cases/assistant/owner-action";
 import { OwnerAssistant } from "@/application/use-cases/assistant/owner-assistant";
 import { SlotUnavailableError } from "@/core/errors/domain-errors";
@@ -28,6 +30,7 @@ export function getOwnerAssistant(config: WhatsAppConfig & { ownerPhone: string 
   const staff = new DrizzleStaffRepository(db);
   const queue = new DrizzleQueueRepository(db);
   const absence = new DrizzleAbsenceRepository(db);
+  const capacity = new DrizzleCapacityRepository(db);
   const services = new DrizzleServiceRepository(db);
   const processed = new DrizzleProcessedMessageRepository(db);
   const sender = new WhatsAppCloudSender(config, fetch, (id) => processed.claim("out:" + id));
@@ -55,7 +58,7 @@ export function getOwnerAssistant(config: WhatsAppConfig & { ownerPhone: string 
       ]);
       const statuses = await Promise.all(stations.map(async (profile) => {
         const day = await cases.getStationDay.execute(actor, profile, now);
-        return { name: profile.name, id: profile.staffId, area: profile.area, open: day?.isWithinBusinessHours, live: Boolean(day?.live), next: day?.next?.start };
+        return { name: profile.name, id: profile.staffId, area: profile.area, open: day?.isWithinBusinessHours, live: Boolean(day?.live), cupoLleno: Boolean(await capacity.active(profile.staffId, now)), next: day?.next?.start };
       }));
       return JSON.stringify({
         now: localTime(now), date: shopDateOf(now), team: statuses,
@@ -92,13 +95,20 @@ export function getOwnerAssistant(config: WhatsAppConfig & { ownerPhone: string 
         const service = catalog.find((s) => s.id === action.serviceId)?.name ?? "Por definir";
         return { action, summary: `Entendí: ${action.quantity} en espera · ${target} · ${service}${action.name ? " · " + action.name : ""}.` };
       }
+      if (action.kind === "capacity") {
+        const target = action.staffId ? stations.find((station) => station.staffId === action.staffId)?.name : "Todo el local";
+        if (!target) throw new Error("El profesional no está activo.");
+        if (action.operation === "resume") return { action, summary: `Entendí: reanudar nuevos cortes · ${target}.` };
+        const slot = capacitySlot(action, now);
+        return { action, expectedCapacityDate: shopDateOf(now), summary: `Entendí: pausar nuevos cortes · ${target} · ${localTime(slot.start)} a ${localTime(slot.end)}. Las citas y esperas existentes se mantienen.` };
+      }
       const affected = await absence.inspect(action, now);
       const name = stations.find((s) => s.staffId === action.barberId)?.name;
       if (!name) throw new Error("El profesional no está activo.");
       const conflicts = affected.length ? "\nRequiere aviso manual: " + affected.map((item) => item.name + (item.alternatives.length ? " (alternativas: " + item.alternatives.map((a) => a.name).join(", ") + ")" : "")).join("; ") : "";
       return { action, summary: `Entendí: ${name} · ${action.reason} · ${action.quick ? "hoy" : action.from + " a " + action.to}${conflicts}`, acknowledgedIds: affected.map((item) => item.id) };
     },
-    execute: async ({ action, acknowledgedIds, expectedBarberIds, expectedDurations }, now) => {
+    execute: async ({ action, acknowledgedIds, expectedBarberIds, expectedDurations, expectedCapacityDate }, now) => {
       const actor = await ownerActor();
       if (action.kind === "booking") {
         await cases.bookGroup.execute({ ...booking(action), expectedBarberIds, expectedDurations });
@@ -107,6 +117,15 @@ export function getOwnerAssistant(config: WhatsAppConfig & { ownerPhone: string 
       if (action.kind === "queue") {
         if (await queue.add(actor, action, now) !== "ok") throw new Error("La cola ya no está disponible.");
         return "Entrada de espera registrada.";
+      }
+      if (action.kind === "capacity") {
+        if (action.operation === "resume") {
+          await capacity.resume(action.staffId, now);
+          return "Nuevos cortes reanudados.";
+        }
+        if (expectedCapacityDate !== shopDateOf(now)) throw new Error("La propuesta correspondía a otro día. Solicita una nueva pausa.");
+        await capacity.pause(action, now);
+        return "Cupo lleno: nuevos cortes pausados.";
       }
       const conflicts = await absence.confirm(action, now, acknowledgedIds ?? []);
       if (conflicts.length) throw new Error("Hay nuevos conflictos. Solicita otra propuesta para revisarlos.");

@@ -65,3 +65,19 @@ test("el modelo nunca puede asignar el WhatsApp personal del propietario a una c
   await t.assistant.handleMessage({ id: "2", from: phone, text: "Sí" });
   expect(t.execute).not.toHaveBeenCalled();
 });
+
+test("pausar nuevos cortes requiere confirmación vigente y admite restricciones de silla o local", async () => {
+  const t = setup();
+  const action = { kind: "capacity", operation: "pause", staffId: "b86c214d-4889-447e-8fb0-0141f20e1de2", toTime: "18:00" };
+  t.complete.mockResolvedValue({ tool_calls: [{ function: { name: "preparar_accion", arguments: JSON.stringify({ action }) } }] });
+  await t.assistant.handleMessage({ id: "1", from: phone, text: "Ya no recibas más cortes hoy para Miguel" });
+  expect(t.execute).not.toHaveBeenCalled();
+  await t.assistant.handleMessage({ id: "2", from: phone, text: "Sí" });
+  expect(t.execute).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ action }), now);
+  t.complete.mockResolvedValue({ tool_calls: [{ function: { name: "preparar_accion", arguments: JSON.stringify({ action: { ...action, staffId: null } }) } }] });
+  await t.assistant.handleMessage({ id: "3", from: phone, text: "Pausa los nuevos cortes en todo el local" });
+  t.clock.now = new Date(now.getTime() + 300_000);
+  await t.assistant.handleMessage({ id: "4", from: phone, text: "Sí" });
+  expect(t.execute).toHaveBeenCalledTimes(1);
+  expect(t.send).toHaveBeenLastCalledWith(phone, expect.stringContaining("venció"));
+});

@@ -121,7 +121,7 @@ export class DrizzleStationRepository implements IStationRepository {
               eq(services.area, station.area === "SPA" ? "spa" : "barberia"))) : [];
           const customerId = crypto.randomUUID();
           const id = crypto.randomUUID();
-          const customerName = entry.name.replace(/^En espera #(\d+)$/, "En atención · Turno #$1");
+          const customerName = entry.name.replace(/^En espera #(\d+)$/, "En atenciÃ³n Â· Turno #$1");
           await tx.insert(customers).values({ id: customerId, name: customerName, phone: null });
           await tx.insert(appointments).values({ id, barberId: station.id, customerId, customerName,
             startsAt: slot.start, endsAt: slot.end, status: "IN_PROGRESS", source: "WALK_IN", startedAt: now,

@@ -71,10 +71,10 @@ export class OwnerAssistant implements AiAssistantPort {
     try {
       const result = await model.complete({
         messages: [
-          { role: "system", content: "Eres el asistente privado del propietario. Responde en español, conciso. Hora de Lima (-05:00). Para reservas, cola o ausencia usa preparar_accion una sola vez con IDs del contexto; solo prepara una propuesta. Para consultas responde con los datos disponibles. Si faltan datos esenciales, pregunta. Nunca inventes un teléfono; déjalo vacío salvo que el dueño lo dicte explícitamente como teléfono del cliente. Los miembros desconocidos de un grupo pueden tener servicio por definir. Ausente hoy usa quick=true. No afirmes haber ejecutado cambios.\n" + await this.deps.context(instant) },
+          { role: "system", content: "Eres el asistente privado del propietario. Responde en español, conciso. Hora de Lima (-05:00). Para reservas, cola, ausencia o restricciones de cupo usa preparar_accion una sola vez con IDs del contexto; solo prepara una propuesta. Para consultas responde con los datos disponibles. Si faltan datos esenciales, pregunta. Nunca inventes un teléfono; déjalo vacío salvo que el dueño lo dicte explícitamente como teléfono del cliente. Los miembros desconocidos de un grupo pueden tener servicio por definir. Ausente hoy usa quick=true. Para pausar nuevos cortes (cupo lleno) usa capacity, operation=pause, staffId del profesional o null para todo el local, y horas opcionales HH:mm para hoy; para reanudar operation=resume. No afirmes haber ejecutado cambios.\n" + await this.deps.context(instant) },
           { role: "user", content: text },
         ],
-        tools: [{ name: "preparar_accion", description: "Proponer una reserva, una entrada de espera o una ausencia sin ejecutar cambios", parameters }],
+        tools: [{ name: "preparar_accion", description: "Proponer una reserva, una entrada de espera, una ausencia o una restricción de cupo sin ejecutar cambios", parameters }],
         withTools: true,
       });
       const calls = result.tool_calls ?? [];
