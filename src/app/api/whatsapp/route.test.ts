@@ -5,7 +5,7 @@ import { GET, POST } from "./route";
 const CONFIG = { token: "t", phoneNumberId: "PHONE1", appSecret: "secreto", verifyToken: "verificame", displayNumber: "51911111111" };
 
 const mocks = vi.hoisted(() => ({
-  config: null as null | typeof CONFIG,
+  config: null as null | (typeof CONFIG & { ownerPhone?: string }),
   afterResponse: [] as (() => unknown)[],
   enqueue: vi.fn(),
   schedule: vi.fn(),
@@ -160,6 +160,12 @@ describe("ecos de Luis (smb_message_echoes)", () => {
     expect((await post(echo())).status).toBe(200);
     expect(mocks.luisAttends).toHaveBeenCalledWith("51900000001", expect.any(String));
     expect(mocks.enqueue).not.toHaveBeenCalled();
+  });
+
+  test("el eco hacia el número privado nunca pausa", async () => {
+    mocks.config = { ...CONFIG, ownerPhone: "51900000002" };
+    await post(echo({ to: "51900000002" }));
+    expect(mocks.luisAttends).not.toHaveBeenCalled();
   });
 
   test("se ignoran el eco de nuestra API, el que no trae destinatario y el de otro phone_number_id", async () => {
