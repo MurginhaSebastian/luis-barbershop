@@ -135,3 +135,56 @@ test("otro cliente puede tomar una hora en riesgo y al primero se le avisa", asy
     .poll(sentToMeta)
     .toContainEqual(expect.objectContaining({ to: `+${phone}`, type: "template", template: expect.objectContaining({ name: "cita_vencida" }) }));
 });
+
+test("los ecos manuales pausan al cliente pero excluyen al propietario y los envíos de API", async ({ request }) => {
+  const client = "51933333333";
+  const apiClient = "51944444444";
+  const owner = E2E_WHATSAPP.ownerPhone;
+  const apiId = "wamid.api." + crypto.randomUUID();
+  await withE2eDatabase(async (db) => {
+    await db.query("DELETE FROM assistant_pauses WHERE phone = ANY($1)", [[client, apiClient, owner]]);
+    await db.query("INSERT INTO processed_messages (message_id) VALUES ($1)", ["out:" + apiId]);
+  });
+  const echo = async (to: string, id: string = crypto.randomUUID()) => {
+    const body = JSON.stringify({ object: "whatsapp_business_account", entry: [{ changes: [{
+      field: "smb_message_echoes",
+      value: { metadata: { phone_number_id: E2E_WHATSAPP.phoneNumberId }, message_echoes: [{ from: E2E_WHATSAPP.displayNumber, to, type: "text", id }] },
+    }] }] });
+    const signature = "sha256=" + createHmac("sha256", E2E_WHATSAPP.appSecret).update(body).digest("hex");
+    expect((await request.post("/api/whatsapp", { data: body, headers: { "content-type": "application/json", "x-hub-signature-256": signature } })).status()).toBe(200);
+  };
+  await echo(client);
+  await echo(owner);
+  await echo(apiClient, apiId);
+  const pauses = await withE2eDatabase(async (db) => (await db.query("SELECT phone, reason FROM assistant_pauses WHERE phone = ANY($1)", [[client, apiClient, owner]])).rows);
+  expect(pauses).toEqual([{ phone: client, reason: "luis" }]);
+});
+
+test("el audio privado sin configuración STT ofrece la instrucción por texto", async ({ request }) => {
+  const owner = E2E_WHATSAPP.ownerPhone;
+  const audio = signedMessage({ id: crypto.randomUUID(), from: owner, type: "audio", audio: { id: "123", mime_type: "audio/ogg" } });
+  expect((await request.post("/api/whatsapp", { data: audio.body, headers: { "content-type": "application/json", "x-hub-signature-256": audio.signature } })).status()).toBe(200);
+  await expect.poll(sentToMeta).toContainEqual(expect.objectContaining({
+    to: "+" + owner, type: "text", text: { body: expect.stringContaining("El soporte de audio aún no está activado") },
+  }));
+});
+
+test("la confirmación privada registra una cita sin copiar el teléfono del dueño", async ({ request }) => {
+  const owner = E2E_WHATSAPP.ownerPhone;
+  const staffId = "10000000-0000-4000-8000-000000000001";
+  await withE2eDatabase(async (db) => {
+    const { rows } = await db.query("SELECT to_char(d, 'YYYY-MM-DD') AS day FROM generate_series((now() AT TIME ZONE 'America/Lima')::date + 3, (now() AT TIME ZONE 'America/Lima')::date + 4, '1 day') AS d WHERE extract(isodow FROM d) < 7 LIMIT 1");
+    const preparation = {
+      action: { kind: "booking", area: "barberia", mode: "sequential", customerName: "Cliente sin número",
+        people: [{ serviceId: "20000000-0000-4000-8000-000000000001" }], barberId: staffId,
+        start: rows[0].day + "T11:00:00-05:00" },
+      summary: "Cliente sin número · Corte clásico", expectedBarberIds: [staffId],
+    };
+    await db.query("INSERT INTO owner_actions (phone, preparation, expires_at) VALUES ($1, $2, now() + interval '5 minutes') ON CONFLICT (phone) DO UPDATE SET preparation = excluded.preparation, expires_at = excluded.expires_at", [owner, JSON.stringify(preparation)]);
+  });
+  const confirmation = signedMessage({ id: crypto.randomUUID(), from: owner, type: "text", text: { body: "Sí" } });
+  expect((await request.post("/api/whatsapp", { data: confirmation.body, headers: { "content-type": "application/json", "x-hub-signature-256": confirmation.signature } })).status()).toBe(200);
+  const booked = () => withE2eDatabase(async (db) => (await db.query("SELECT a.status, c.phone FROM appointments a JOIN customers c ON c.id = a.customer_id WHERE a.customer_name = 'Cliente sin número'")).rows);
+  await expect.poll(booked).toEqual([{ status: "CONFIRMED", phone: null }]);
+  await expect.poll(sentToMeta).toEqual([expect.objectContaining({ to: "+" + owner, type: "text", text: { body: "Reserva registrada." } })]);
+});

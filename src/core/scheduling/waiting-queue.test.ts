@@ -20,4 +20,5 @@ test("el servicio pendiente usa la duración base disponible en el área", () =>
   expect(estimatedWaitingMinutes([{ durationMinutes: 50 }, { durationMinutes: 45 }, { durationMinutes: 80 }])).toBe(45);
   expect(estimatedWaitingMinutes([{ durationMinutes: 70 }])).toBe(70);
   expect(estimatedWaitingMinutes([])).toBe(45);
+  expect(estimatedWaitingMinutes([{ name: "Clásico", durationMinutes: 45 }, { name: "Cejas", durationMinutes: 15 }, { name: "Fade", durationMinutes: 50 }])).toBe(45);
 });

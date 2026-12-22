@@ -47,4 +47,3 @@ export function activeQuickAbsence(block: { barberId: string | null; reason: str
   return block.barberId === staffId && block.reason === ABSENT_TODAY_REASON &&
     block.slot.start <= now && block.slot.end.getTime() === shopDayRange(shopDateOf(now)).end.getTime();
 }
-

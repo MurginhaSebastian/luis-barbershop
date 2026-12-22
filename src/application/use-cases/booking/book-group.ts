@@ -1,8 +1,9 @@
 import { Appointment, type AppointmentSource, AppointmentStatus } from "@/core/entities/appointment";
 import { CONSULTATION_CUT_ID, type Service, type ServiceArea } from "@/core/entities/catalog";
-import { normalizePhone } from "@/core/entities/customer";
+import { normalizePhone, type Customer } from "@/core/entities/customer";
 import { TimeSlot } from "@/core/entities/time-slot";
 import { InvalidAppointmentError, SlotUnavailableError } from "@/core/errors/domain-errors";
+import { estimatedWaitingMinutes } from "@/core/scheduling/waiting-queue";
 import { shopDateOf } from "@/core/scheduling/availability";
 import type { ICustomerRepository } from "@/application/ports/repositories/customer-repository";
 import { type AvailabilityDeps, findFreeSlotsByBarber } from "./availability";
@@ -14,12 +15,14 @@ export interface GroupBookingInput {
   people: { name?: string; serviceId?: string | null }[];
   barberId?: string | null;
   start: Date;
+  expectedBarberIds?: string[];
+  expectedDurations?: number[];
   source?: Extract<AppointmentSource, "PANEL" | "WHATSAPP">;
 }
 
 interface GroupDeps extends AvailabilityDeps {
   customers: ICustomerRepository;
-  saveMany(entries: readonly { appointment: Appointment; displacing: Appointment[] }[]): Promise<void>;
+  saveMany(entries: readonly { appointment: Appointment; displacing: Appointment[] }[], customer: Customer): Promise<Appointment[]>;
 }
 
 interface GroupPerson {
@@ -53,16 +56,21 @@ export function assignParallel<T extends { barberId: string }>(options: readonly
 
 export function pendingDuration(services: readonly Service[], area: ServiceArea): number {
   const active = services.filter((service) => service.active && (service.area ?? "barberia") === area && service.id !== CONSULTATION_CUT_ID);
-  const duration = Math.min(...active.map((service) => service.durationMinutes));
-  if (!Number.isFinite(duration)) throw new InvalidAppointmentError("No hay un servicio base activo en esta área.");
-  return duration;
+  return estimatedWaitingMinutes(active);
 }
 
 export class BookGroupUseCase {
   constructor(private readonly deps: GroupDeps) {}
 
   async preview(input: GroupBookingInput): Promise<GroupMember[]> {
-    const { people, area, customer, start, mode } = input;
+    const plans = await this.available(input, shopDateOf(input.start));
+    const exact = plans.find((plan) => plan[0].start.getTime() === input.start.getTime());
+    if (!exact) throw new SlotUnavailableError();
+    return exact;
+  }
+
+  async available(input: GroupBookingInput, date: string): Promise<GroupMember[][]> {
+    const { people, area, customer, mode } = input;
     if (people.length < 1 || people.length > 5 || !customer.name.trim()) throw new InvalidAppointmentError("Indica entre 1 y 5 personas y un nombre.");
     const services = await this.deps.services.findAllActive();
     const members: GroupPerson[] = people.map((person, index) => {
@@ -76,29 +84,39 @@ export class BookGroupUseCase {
       };
     });
     const candidates = async (minutes: number, barberId: string | null) => {
-      const slots = await findFreeSlotsByBarber(this.deps, barberId, shopDateOf(start), minutes, area, { immediate: input.source !== "WHATSAPP", primaryAreaOnly: true });
-      return slots.filter((b) => b.slots.some((slot) => slot.start.getTime() === start.getTime())).sort((a, b) => Number(a.isOwner) - Number(b.isOwner));
+      const slots = await findFreeSlotsByBarber(this.deps, barberId, date, minutes, area, { immediate: input.source !== "WHATSAPP", primaryAreaOnly: true });
+      return slots.sort((a, b) => Number(a.isOwner) - Number(b.isOwner));
     };
     const member = (person: GroupPerson, barber: { barberId: string; name: string }, at: Date): GroupMember => ({
       ...person, barberId: barber.barberId, barberName: barber.name, start: at, end: TimeSlot.ofMinutes(at, person.durationMinutes).end,
     });
     if (mode === "sequential") {
-      const [barber] = await candidates(members.reduce((total, person) => total + person.durationMinutes, 0), input.barberId ?? null);
-      if (!barber) throw new SlotUnavailableError();
-      let at = start;
-      return members.map((person) => { const next = member(person, barber, at); at = next.end; return next; });
+      const expected = input.expectedBarberIds?.[0] ?? input.barberId ?? null;
+      const barbers = await candidates(members.reduce((total, person) => total + person.durationMinutes, 0), expected);
+      const plans = new Map<number, GroupMember[]>();
+      for (const barber of barbers) for (const slot of barber.slots) {
+        if (plans.has(slot.start.getTime())) continue;
+        let at = slot.start;
+        const plan = members.map((person) => { const next = member(person, barber, at); at = next.end; return next; });
+        plans.set(slot.start.getTime(), plan);
+      }
+      return [...plans.values()].sort((a, b) => a[0].start.getTime() - b[0].start.getTime());
     }
-    const choices = await Promise.all(members.map((person, index) => candidates(person.durationMinutes, index === 0 ? input.barberId ?? null : null)));
-    const selected = assignParallel(choices);
-    if (!selected) throw new SlotUnavailableError();
-    return members.map((person, index) => member(person, selected[index], start));
+    const choices = await Promise.all(members.map((person, index) => candidates(person.durationMinutes, input.expectedBarberIds?.[index] ?? (index === 0 ? input.barberId ?? null : null))));
+    const starts = [...new Set(choices[0].flatMap((barber) => barber.slots.map((slot) => slot.start.getTime())))].sort((a, b) => a - b);
+    return starts.flatMap((at) => {
+      const selected = assignParallel(choices.map((options) => options.filter((barber) => barber.slots.some((slot) => slot.start.getTime() === at))));
+      return selected ? [members.map((person, index) => member(person, selected[index], new Date(at)))] : [];
+    });
   }
 
   async execute(input: GroupBookingInput): Promise<{ appointments: Appointment[]; displaced: Appointment[] }> {
     const members = await this.preview(input);
+    if (input.expectedBarberIds && (input.expectedBarberIds.length !== members.length || members.some((member, index) => member.barberId !== input.expectedBarberIds?.[index]))) throw new SlotUnavailableError();
+    if (input.expectedDurations && (input.expectedDurations.length !== members.length || members.some((member, index) => member.durationMinutes !== input.expectedDurations?.[index]))) throw new SlotUnavailableError();
     const phone = input.customer.phone ? normalizePhone(input.customer.phone) : null;
     const existing = phone ? await this.deps.customers.findByPhone(phone) : null;
-    const customer = existing ?? await this.deps.customers.save({ id: crypto.randomUUID(), name: input.customer.name.trim(), phone });
+    const customer = existing ?? { id: crypto.randomUUID(), name: input.customer.name.trim(), phone };
     const groupId = members.length > 1 ? crypto.randomUUID() : null;
     const appointments = members.map((member) => Appointment.restore({
       id: crypto.randomUUID(), groupId, barberId: member.barberId, customerId: customer.id, customerName: member.customerName,
@@ -114,7 +132,7 @@ export class BookGroupUseCase {
       for (const other of displaced) taken.add(other.id);
       entries.push({ appointment, displacing: displaced });
     }
-    await this.deps.saveMany(entries);
-    return { appointments, displaced: entries.flatMap((entry) => entry.displacing.map((other) => other.changeStatus(AppointmentStatus.EXPIRED))) };
+    const saved = await this.deps.saveMany(entries, customer);
+    return { appointments: saved, displaced: entries.flatMap((entry) => entry.displacing.map((other) => other.changeStatus(AppointmentStatus.EXPIRED))) };
   }
 }

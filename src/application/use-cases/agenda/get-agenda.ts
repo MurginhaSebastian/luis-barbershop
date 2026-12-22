@@ -24,6 +24,7 @@ export interface AgendaItem {
   products: string[];
   totalCents: number;
   priceOnSite?: true;
+  groupLabel?: string;
   /** Si está pendiente de confirmar por WhatsApp: hasta cuándo (ISO). Después queda en riesgo. */
   confirmBy?: string;
 }
@@ -51,7 +52,7 @@ export interface Agenda {
 }
 
 export type AgendaView = "dia" | "semana" | "mes";
-export type PersonalCalendarItem = Pick<AgendaItem, "id" | "start" | "end" | "status" | "customerName" | "barberName" | "services">;
+export type PersonalCalendarItem = Pick<AgendaItem, "id" | "start" | "end" | "status" | "customerName" | "barberName" | "services" | "groupLabel">;
 export type CalendarAgenda = Pick<Agenda, "view" | "days" | "open" | "blocks" | "activeBarbers"> & { items: PersonalCalendarItem[] };
 
 /** Lunes (inclusive) de la semana de esa fecha. */
@@ -103,7 +104,8 @@ export class GetAgendaUseCase {
         .toSorted((a, b) => a.slot.start.getTime() - b.slot.start.getTime())
         .map((a) => ({
           id: a.id, start: a.slot.start.toISOString(), end: a.slot.end.toISOString(), status: a.status,
-          customerName: a.customerName, barberName: actor.name, services: a.services.map((line) => line.name),
+          customerName: a.customerName, barberName: actor.name, services: a.isServicePendingDefinition ? ["Por definir"] : a.services.map((line) => line.name),
+          ...(a.groupId && { groupLabel: "Grupo" }),
         })),
       blocks: blocks.map((b) => ({ barberName: actor.name, start: b.start.toISOString(), end: b.end.toISOString() })),
       open: days.flatMap((day) => hours[weekdays.indexOf(shopWeekday(day))].map((hour) => ({
@@ -129,6 +131,13 @@ export class GetAgendaUseCase {
       ),
     ]);
 
+    const groups = new Map<string, Appointment[]>();
+    for (const item of inRange) if (item.groupId) groups.set(item.groupId, [...(groups.get(item.groupId) ?? []), item]);
+    const groupLabel = (item: Appointment) => {
+      if (!item.groupId) return undefined;
+      const group = groups.get(item.groupId)?.sort((a, b) => a.slot.start.getTime() - b.slot.start.getTime() || a.id.localeCompare(b.id));
+      return group && group.length > 1 ? `Grupo ${group.findIndex((member) => member.id === item.id) + 1}/${group.length}` : undefined;
+    };
     const toItems = (appointments: Appointment[]): AgendaItem[] =>
       appointments
         .toSorted((a, b) => a.slot.start.getTime() - b.slot.start.getTime())
@@ -140,7 +149,9 @@ export class GetAgendaUseCase {
           customerName: a.customerName,
           phone: numericPhone(customers.find((c) => c.id === a.customerId)?.phone),
           barberName: barbers.find((b) => b.id === a.barberId)?.name ?? "",
-          services: a.services.map((s) => s.name),
+          services: a.isServicePendingDefinition ? ["Por definir"] : a.services.map((s) => s.name),
+          ...(a.groupId && { groupLabel: groupLabel(a) }),
+          ...(a.isServicePendingDefinition && { priceOnSite: true }),
           products: a.products.map((p) => `${p.quantity} × ${p.name}`),
           totalCents: a.totalCents,
           ...(a.services.some((service) => service.serviceId === CONSULTATION_CUT_ID) && { priceOnSite: true }),

@@ -1,13 +1,14 @@
 import { and, asc, desc, eq, gt, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
 import type { IAppointmentRepository } from "@/application/ports/repositories/appointment-repository";
+import type { Customer } from "@/core/entities/customer";
 import { Appointment, AppointmentStatus, inChairSlot } from "@/core/entities/appointment";
 import { BORN_CONFIRMED_UNDER_MINUTES } from "@/core/scheduling/booking-policy";
 import { confirmationDeadline } from "@/core/entities/confirmation";
 import { TimeSlot } from "@/core/entities/time-slot";
 import { NotFoundError, SlotUnavailableError } from "@/core/errors/domain-errors";
-import { shopDateOf, shopInstant, shopWeekday } from "@/core/scheduling/availability";
+import { bookingWindow, shopDateOf, shopInstant, shopWeekday } from "@/core/scheduling/availability";
 import type { Db } from "../client";
-import { appointmentProducts, appointments, appointmentServices, bookingConfirmations, products, services } from "../schema";
+import { appointmentProducts, appointments, appointmentServices, barbers, bookingConfirmations, customers, products, services } from "../schema";
 import { scheduleQueries } from "./schedule-repository";
 import { queueConflict } from "./queue-projection";
 
@@ -104,7 +105,7 @@ export class DrizzleAppointmentRepository implements IAppointmentRepository {
   async completeFinished(at: Date): Promise<number> {
     const result = await this.db.update(appointments)
       .set({ status: AppointmentStatus.COMPLETED })
-      .where(and(lte(appointments.endsAt, at), inArray(appointments.status, [AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED])));
+      .where(and(lte(appointments.endsAt, at), eq(appointments.isServicePendingDefinition, false), inArray(appointments.status, [AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED])));
     return result.rowCount ?? 0;
   }
 
@@ -152,7 +153,8 @@ export class DrizzleAppointmentRepository implements IAppointmentRepository {
       return await this.db.transaction(async (tx) => {
         // De AT_RISK a CONFIRMED vuelve a ocupar agenda: otro cliente pudo tomar el hueco mientras tanto.
         await lockBarber(tx, next.barberId);
-        if (next.status === AppointmentStatus.CONFIRMED && (await scheduleConflict(tx, next.barberId, next.slot) || await liveConflict(tx, next.barberId, next.slot) || await queueConflict(tx, next.barberId, next.slot, new Date()))) {
+        if (next.status === AppointmentStatus.CONFIRMED && (await liveConflict(tx, next.barberId, next.slot) ||
+            (expected === AppointmentStatus.AT_RISK && (await scheduleConflict(tx, next.barberId, next.slot) || await queueConflict(tx, next.barberId, next.slot, new Date()))))) {
           throw new SlotUnavailableError();
         }
         const changed = await tx
@@ -209,17 +211,83 @@ export class DrizzleAppointmentRepository implements IAppointmentRepository {
     await this.db.update(appointments).set({ reminderSentAt: null }).where(eq(appointments.id, id));
   }
 
+  async changeGroup(members: readonly Appointment[], start: Date | null, now: Date, preview = false): Promise<boolean> {
+    if (!members.length || !members[0].groupId) return false;
+    const ids = members.map((member) => member.id);
+    const earliest = Math.min(...members.map((member) => member.slot.start.getTime()));
+    const delta = start ? start.getTime() - earliest : 0;
+    try {
+      await this.db.transaction(async (tx) => {
+        for (const id of [...new Set(members.map((member) => member.barberId))].sort()) await lockBarber(tx, id);
+        const rows = await tx.select().from(appointments).where(inArray(appointments.id, ids)).for("update");
+        if (rows.length !== members.length || members.some((member) => !rows.some((row) => row.id === member.id && row.groupId === member.groupId && row.status === member.status && row.barberId === member.barberId && row.startsAt.getTime() === member.slot.start.getTime()))) throw new SlotUnavailableError();
+        if (!start && members.some((member) => !member.customerCanCancel(now))) throw new SlotUnavailableError();
+        if (start) {
+          await tx.execute(sql`LOCK TABLE business_hours, staff_weekly_hours, schedule_blocks IN SHARE MODE`);
+          const { notBefore, notAfter } = bookingWindow(now);
+          if (start < notBefore || start > notAfter || members.some((member) => member.slot.start <= now)) throw new SlotUnavailableError();
+          for (const member of members) {
+            const target = TimeSlot.ofMinutes(new Date(member.slot.start.getTime() + delta), member.slot.durationMinutes);
+            const schedule = scheduleQueries(tx);
+            const day = shopDateOf(target.start);
+            const hours = (await schedule.findOwnWeeklyHours!(member.barberId))?.[shopWeekday(day)] ?? await schedule.findBusinessHours(shopWeekday(day));
+            if (!hours.some((hour) => target.start >= shopInstant(day, hour.openMinute) && target.end <= shopInstant(day, hour.closeMinute)) || await scheduleConflict(tx, member.barberId, target) || await liveConflict(tx, member.barberId, target) || await queueConflict(tx, member.barberId, target, now)) throw new SlotUnavailableError();
+            const overlaps = await tx.select({ id: appointments.id }).from(appointments).where(and(eq(appointments.barberId, member.barberId), inArray(appointments.status, ["PENDING", "CONFIRMED", "AT_RISK"]), lt(appointments.startsAt, target.end), gt(appointments.endsAt, target.start)));
+            if (overlaps.some((row) => !ids.includes(row.id))) throw new SlotUnavailableError();
+          }
+          if (preview) return;
+          // La restricción EXCLUDE es inmediata. Liberar temporalmente dentro de la transacción permite mover un bloque continuo completo.
+          await tx.update(appointments).set({ status: "CANCELLED" }).where(inArray(appointments.id, ids));
+          for (const member of members) {
+            const target = TimeSlot.ofMinutes(new Date(member.slot.start.getTime() + delta), member.slot.durationMinutes);
+            await tx.update(appointments).set({ startsAt: target.start, endsAt: target.end, status: member.status, reminderSentAt: null }).where(eq(appointments.id, member.id));
+            await tx.update(bookingConfirmations).set({ confirmBy: confirmationDeadline(target.start) }).where(eq(bookingConfirmations.appointmentId, member.id));
+          }
+        } else if (!preview) {
+          await tx.update(appointments).set({ status: "CANCELLED" }).where(inArray(appointments.id, ids));
+        }
+      });
+      return true;
+    } catch (error) {
+      if (error instanceof SlotUnavailableError || isOverlapViolation(error)) return false;
+      throw error;
+    }
+  }
+
   /** Inserta o actualiza la cita y reemplaza sus líneas, todo en una transacción. */
   async save(appointment: Appointment, displacing: readonly Appointment[] = []): Promise<void> {
     await this.saveMany([{ appointment, displacing }]);
   }
 
-  async saveMany(entries: readonly { appointment: Appointment; displacing?: readonly Appointment[] }[]): Promise<void> {
+  async saveMany(entries: readonly { appointment: Appointment; displacing?: readonly Appointment[] }[], customer?: Customer): Promise<Appointment[]> {
     try {
-      await this.db.transaction(async (tx) => {
-        const barbers = [...new Set(entries.map(({ appointment }) => appointment.barberId))].sort();
-        for (const barberId of barbers) await lockBarber(tx, barberId);
-        for (const { appointment, displacing = [] } of entries) await this.saveInTransaction(tx, appointment, displacing);
+      return await this.db.transaction(async (tx) => {
+        const barberIds = [...new Set(entries.map(({ appointment }) => appointment.barberId))].sort();
+        for (const barberId of barberIds) await lockBarber(tx, barberId);
+        let customerId = customer?.id;
+        if (customer) {
+          const [byId] = await tx.select({ id: customers.id }).from(customers).where(eq(customers.id, customer.id));
+          if (!byId) {
+            const [saved] = await tx.insert(customers).values(customer).onConflictDoUpdate({ target: customers.phone, set: { phone: sql`excluded.phone` } }).returning({ id: customers.id });
+            customerId = saved.id;
+          }
+        }
+        const saved: Appointment[] = [];
+        for (const { appointment: original, displacing = [] } of entries) {
+          const appointment = customerId ? Appointment.restore({ ...original, customerId }) : original;
+          if (appointment.groupId) {
+            const [profile] = await tx.select().from(barbers).where(eq(barbers.id, appointment.barberId)).for("share");
+            if (!profile?.active) throw new SlotUnavailableError();
+            const date = shopDateOf(appointment.slot.start);
+            const schedule = scheduleQueries(tx);
+            await tx.execute(sql`LOCK TABLE business_hours, staff_weekly_hours, schedule_blocks IN SHARE MODE`);
+            const hours = (await schedule.findOwnWeeklyHours!(appointment.barberId))?.[shopWeekday(date)] ?? await schedule.findBusinessHours(shopWeekday(date));
+            if (!hours.some((hour) => appointment.slot.start >= shopInstant(date, hour.openMinute) && appointment.slot.end <= shopInstant(date, hour.closeMinute))) throw new SlotUnavailableError();
+          }
+          await this.saveInTransaction(tx, appointment, displacing);
+          saved.push(appointment);
+        }
+        return saved;
       });
     } catch (error) {
       if (isOverlapViolation(error)) throw new SlotUnavailableError();

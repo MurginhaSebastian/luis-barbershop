@@ -86,7 +86,7 @@ function EventButton(props: { item: PersonalCalendarItem; onOpen?: Open; label?:
       </span>}
       <span className="min-w-0 flex-1 font-bold">
         <span className="block truncate">
-          <span className="tabular-nums">{time}</span> {item.customerName}
+          <span className="tabular-nums">{time}</span> {item.customerName} {item.groupLabel && <span className="font-normal">· {item.groupLabel}</span>}
         </span>
         {props.detail && (
           <span aria-hidden className="block truncate font-normal">

@@ -109,7 +109,7 @@ async function OwnerStations({ owner, now, params }: {
           const day = days.find(({ profile }) => profile.slug === slug);
           return day ? (
             <div key={slug} className="space-y-2">
-              <StationCard day={day} asOf={now.getTime()} />
+              <StationCard day={day} asOf={now.getTime()} hasWaiting={waiting.some((entry) => entry.staffId === day.profile.staffId || (!entry.staffId && entry.area === day.profile.area))} />
               <QueueControls area={day.profile.area} staffId={day.profile.staffId}
                 entries={waiting.filter((entry) => entry.staffId === day.profile.staffId)}
                 general={waiting.filter((entry) => !entry.staffId && entry.area === day.profile.area)}
@@ -167,4 +167,3 @@ async function OwnerStations({ owner, now, params }: {
     </div>
   );
 }
-

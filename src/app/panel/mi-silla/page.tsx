@@ -55,7 +55,7 @@ async function StaffDay({ searchParams }: Pick<PageProps<"/panel/mi-silla">, "se
         </p>
       </header>
       <EarlyClosure status={closure} />
-      <StationCard day={day} asOf={now.getTime()} staff />
+      <StationCard day={day} asOf={now.getTime()} staff hasWaiting={waiting.some((entry) => entry.staffId === staffId || (!entry.staffId && entry.area === area))} />
       <QueueControls area={area} staffId={staffId} entries={waiting.filter((entry) => entry.staffId === staffId)}
         general={waiting.filter((entry) => !entry.staffId && entry.area === area)} services={day.services}
         enabled={day.isWithinBusinessHours} occupied={Boolean(day.live)} />
@@ -71,4 +71,3 @@ async function StaffDay({ searchParams }: Pick<PageProps<"/panel/mi-silla">, "se
     </div>
   );
 }
-

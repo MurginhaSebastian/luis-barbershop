@@ -39,4 +39,3 @@ async function AccessProfiles() {
     pinChanged: profile.pinUpdatedAt ? date.format(profile.pinUpdatedAt) : null,
   })))} />;
 }
-

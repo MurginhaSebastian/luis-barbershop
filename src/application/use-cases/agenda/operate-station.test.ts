@@ -31,4 +31,3 @@ test("la alerta requiere una atención estrictamente menor al 35 % de lo reserva
   expect(isShortService(start, new Date("2026-12-17T15:13:59Z"), 40)).toBe(true);
   expect(isShortService(start, new Date("2026-12-17T15:14:00Z"), 40)).toBe(false);
 });
-

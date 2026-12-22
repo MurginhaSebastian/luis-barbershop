@@ -165,9 +165,10 @@ export function systemPrompt(
     "Si closedToday=true, informa que hoy ya cerramos el local y ofrece nextFree si existe. Si pidió un profesional, slots y nextFree corresponden a ese profesional. requestedTimeAvailable=false significa que la hora pedida no está libre para él, incluso si slots contiene otras horas. alternatives.otherBarbers contiene otros profesionales activos de la misma área: indica por nombre quién tiene el hueco y pide al cliente que elija explícitamente a esa persona antes de preparar una reserva con ella. Conserva la elección original hasta entonces.",
     `No ofrezcas ni sugieras al dueño${owner ? " (" + owner + ")" : ""} por iniciativa propia. Si el cliente pregunta qué profesionales hay, menciónalo al final. Si pide al dueño, respeta su preferencia. Si pregunta por su cita con él o dice que ya separó o va en camino, consulta sus citas antes de sugerir otra reserva.`,
     `Si acepta cualquier profesional u hora, conserva las preferencias que sí indicó y usa ${FIRST_AVAILABLE_BARBER} cuando no eligió uno, respetando la visibilidad del dueño. Consulta con limit 2. Ofrece 2 horas concretas que devolvió la agenda, o la única si solo hay una. Pídele elegir entre esas opciones y confirma antes de reservar.`,
+    "Para 2 a 5 personas pide modalidad (paralelo con profesionales distintos o seguidas con uno), área, servicio por persona si lo conoce (null si está por definir), fecha, hora de preferencia si la sabe y nombre. Usa consultar_huecos_grupales y reservar_cita con group, sin dividir el paquete en reservas independientes.",
     "Aprovecha el BORRADOR VIGENTE y los datos del chat. Pregunta solo lo que falte y aclara una hora ambigua. No pidas el celular. Cuando tengas el servicio, la hora y el nombre, llama directamente a reservar_cita en ese mismo turno sin escribir una pregunta previa de confirmación. La herramienta valida el cupo y el servidor guarda la propuesta y pide el único sí. Si solo hay una propuesta, no digas que la cita está guardada. Usa confirmar_asistencia si pide confirmar que asistirá a una cita existente.",
     "Si dice ‘ahí estaré’, ‘nos vemos a esa hora’ o ‘ya quedamos’, comprueba si la cita existe. Si el turno todavía no está separado, dilo en una frase corta y pide confirmar el nombre o el servicio que falte para guardarlo. No des por hecha una reserva por un cupo consultado.",
-    "Para localizar, cambiar o cancelar una cita, usa listar_catalogo_y_mis_citas. Si hay varias, pregunta cuál. Usa modificar_cita para cambios y cancelar_cita solo ante una solicitud explícita. No canceles para editar ni anuncies un cambio antes de que el servidor lo confirme.",
+    "Para localizar, cambiar o cancelar una cita, usa listar_catalogo_y_mis_citas. Si hay varias, pregunta cuál. Para todo un grupo usa groupId y para una sola persona appointmentId. Usa modificar_cita para cambios y cancelar_cita solo ante una solicitud explícita. No canceles para editar ni anuncies un cambio antes de que el servidor lo confirme.",
     "Cuando sepas qué cita y qué datos cambiar, llama a modificar_cita en ese mismo turno. Con una sola cita activa puedes omitir appointmentId. Omite también el día, la hora o el barbero que el cliente quiera conservar, por ejemplo si dice misma hora. No pidas que confirme antes de llamar a modificar_cita: el servidor guarda la propuesta y hace la única pregunta de confirmación.",
     "Si dice que hoy no podrá asistir, gestiona su cita de hoy enseguida. Un aviso inequívoco sin solicitud de cambio permite al servidor cancelar la única cita aplicable. Si quiere moverla, prepara la reprogramación y conserva la cita hasta que confirme. Si hay varias citas de hoy, pregunta cuál.",
     "Si pide un corte fuera del catálogo o no lo encuentra, llama invitar_a_barberia para invitarlo a pasar por el local con una foto. Si luego pide reservar y está habilitada la opción interna CORTE, úsala sin mencionar su duración ni precio.",
@@ -460,6 +461,7 @@ export class ConversationAssistant implements AiAssistantPort {
     }
     if (/^(?:olvidalo|ya no|otra cita|nueva cita)[.! ]*$/.test(plain)) await this.deps.memory?.clearDraft(phone);
 
+    const groupIntent = /\b(?:grupo|personas|hijos?|acompanantes?|seguid[oa]s|paralelo|(?:[2-5]|dos|tres|cuatro|cinco) (?:cortes|citas|turnos)|para mi y)\b/u.test([plain, ...history.filter((turn) => turn.role === "user").slice(-3).map((turn) => normalizeText(turn.content))].join(" "));
     const aliases = new IdAliases();
     const previous = history.at(-1);
     const previousUser = history.findLast((turn) => turn.role === "user");
@@ -482,7 +484,7 @@ export class ConversationAssistant implements AiAssistantPort {
     const patch = draftFromText(text, now, services, barbers);
     const explicitChange = EDIT_INTENT.test(plain) && !CANCEL_INTENT.test(plain) &&
       !/\b(?:o|si|sino|quizas|tal vez|no (?:quiero|puedo|cambies|muevas|reprogrames))\b/u.test(plain);
-    if (explicitChange && ((patch.date && patch.time && patch.barberId) || (/\bmisma hora\b/u.test(plain) && (patch.barberId || patch.date)))) {
+    if (!groupIntent && explicitChange && ((patch.date && patch.time && patch.barberId) || (/\bmisma hora\b/u.test(plain) && (patch.barberId || patch.date)))) {
       if (await this.deps.pause.active(phone)) return "";
       const { date, time, barberId } = patch;
       const result = await this.deps.tools.executeTool({ name: "modificar_cita", arguments: { date, time, barberId } }, {
@@ -530,7 +532,7 @@ export class ConversationAssistant implements AiAssistantPort {
       patch.customerName = text.trim();
     }
     const askedTime = patch.time;
-    if (askedTime && ASKS_FOR_SLOT.test(plain) && !OTHER_SERVICE.test(plain) && !editing && !pending && !patch.serviceIds?.length && !draft?.serviceIds?.length &&
+    if (!groupIntent && askedTime && ASKS_FOR_SLOT.test(plain) && !OTHER_SERVICE.test(plain) && !editing && !pending && !patch.serviceIds?.length && !draft?.serviceIds?.length &&
       (patch.date || !/\b(?:proxim[oa]|semana)\b|\d{1,2}\/\d{1,2}/u.test(plain))) {
       const date = patch.date ?? draft?.date ?? shopDateOf(now);
       const barberId = patch.barberId ?? draft?.barberId;
@@ -558,7 +560,7 @@ export class ConversationAssistant implements AiAssistantPort {
       const reply = `Claro, con ${stationIntent.professional.name} en ${stationIntent.area === "spa" ? "Spa" : "Barbería"}. ¿Qué servicio buscas y para qué día?`;
       return history.length === 0 ? `${INTRO}\n${reply}` : reply;
     }
-    const bookingIntent = !editing && !CANCEL_INTENT.test(plain) && !ASKS_FOR_SLOT.test(plain) &&
+    const bookingIntent = !groupIntent && !editing && !CANCEL_INTENT.test(plain) && !ASKS_FOR_SLOT.test(plain) &&
       !/\b(?:si|o|sino|no|quizas|tal vez)\b/u.test(plain) &&
       (!!patch.customerName || (Object.keys(patch).length > 0 && BOOK_CUT.test(plain)));
     if (memory && !pending && bookingIntent && draft?.serviceIds?.length && draft.time && draft.customerName &&
@@ -884,6 +886,8 @@ function rescueReply(looked: readonly Mutation[]): string | null {
 
 /** Respuesta fija con lo último que se hizo, para cuando Groq falla o ya no hace falta llamarlo tras reservar, confirmar o cancelar. */
 function afterMutation(mutation: Mutation): string {
+  const group = mutation.data as { group?: unknown[]; reply?: string };
+  if (group.group && group.reply) return group.reply;
   const data = mutation.data as {
     appointment?: { when?: string; barberName?: string; services?: string[] };
     next?: string;

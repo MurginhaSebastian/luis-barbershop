@@ -69,6 +69,3 @@ export class GetStationDayUseCase {
 }
 
 export type StationDay = NonNullable<Awaited<ReturnType<GetStationDayUseCase["execute"]>>>;
-
-
-

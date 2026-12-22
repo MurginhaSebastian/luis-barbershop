@@ -7,6 +7,11 @@ import { z } from "zod";
 
 const serviceIds = z.array(z.uuid()).min(1).max(5);
 const barberId = z.uuid().nullable().optional().describe("Sin él, sin preferencia.");
+const group = z.object({
+  area: z.enum(["barberia", "spa"]),
+  mode: z.enum(["parallel", "sequential"]),
+  people: z.array(z.object({ name: z.string().trim().min(1).max(60).optional(), serviceId: z.uuid().nullable().optional() })).min(2).max(5),
+});
 const appointmentId = z.uuid().optional().describe("Sin él, la única cita.");
 
 export const BOT_TOOLS = {
@@ -25,11 +30,18 @@ export const BOT_TOOLS = {
       franja: z.enum(["manana", "tarde"]).optional().describe("Solo si el cliente pide la franja ('en la mañana', 'en la tarde', 'temprano'). 'Mañana' sola es el día siguiente: entonces no la pongas."),
     }),
   },
+  consultar_huecos_grupales: {
+    description: "Comprueba la hora exacta para 2 a 5 personas en paralelo o seguidas; devuelve profesionales y duración por persona.",
+    schema: z.object({ group, barberId, date: z.iso.date().optional(), startTime: z.iso.datetime({ offset: true }).optional() }),
+  },
   reservar_cita: {
-    description: "Reserva para quien escribe.",
+    description: "Prepara o reserva para quien escribe; usa group para 2 a 5 personas, con serviceIds vacío si no hay ningún servicio definido.",
     schema: z.object({
       customerName: z.string().trim().min(2).max(60),
-      serviceIds,
+      serviceIds: z.array(z.uuid()).max(5),
+      group: group.optional(),
+      expectedBarberIds: z.array(z.uuid()).max(5).optional(),
+      expectedDurations: z.array(z.number().int().positive()).max(5).optional(),
       barberId,
       startTime: z.iso.datetime({ offset: true }).describe("Tal como lo devolvió consultar_huecos_dinamicos."),
     }),
@@ -46,14 +58,15 @@ export const BOT_TOOLS = {
     description: "Prepara editar una cita existente. Omite el día, hora o barbero que el cliente quiera conservar.",
     schema: z.object({
       appointmentId,
+      groupId: z.uuid().optional().describe("Solo al cambiar todo el grupo."),
       barberId: z.uuid().optional(),
       date: z.iso.date().optional(),
       time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
     }),
   },
   cancelar_cita: {
-    description: "Cancela una cita del cliente.",
-    schema: z.object({ appointmentId }),
+    description: "Cancela una cita del cliente o un grupo completo si indica groupId.",
+    schema: z.object({ appointmentId, groupId: z.uuid().optional() }),
   },
   derivar_a_luis: {
     description: "Pasa a Luis las consultas fuera de alcance y pausa este chat.",

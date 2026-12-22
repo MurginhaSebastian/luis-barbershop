@@ -45,7 +45,7 @@ function StationIllustration({ profile, occupied }: { profile: StationProfile; o
   );
 }
 
-export function StationCard({ day, asOf, staff }: { day: StationDay; asOf: number; staff?: boolean }) {
+export function StationCard({ day, asOf, staff, hasWaiting }: { day: StationDay; asOf: number; staff?: boolean; hasWaiting?: boolean }) {
   const { profile, live, next, freeUntil, services, canOperate, isWithinBusinessHours, businessHoursMessage } = day;
   const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -53,6 +53,7 @@ export function StationCard({ day, asOf, staff }: { day: StationDay; asOf: numbe
   const [serviceId, setServiceId] = useState("");
   const [name, setName] = useState("");
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [clock, setClock] = useState(asOf);
@@ -70,6 +71,7 @@ export function StationCard({ day, asOf, staff }: { day: StationDay; asOf: numbe
     locked.current = true;
     setBusy(true);
     setError("");
+    setNotice("");
     try {
       const response = await fetch("/api/panel/stations", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(command),
@@ -82,6 +84,7 @@ export function StationCard({ day, asOf, staff }: { day: StationDay; asOf: numbe
       dialog.current?.close();
       setServiceId("");
       setName("");
+      if (command.action === "finish" && hasWaiting) setNotice("Atención terminada. Hay clientes en espera. Puedes sentar al siguiente.");
       router.refresh();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "No se pudo registrar la atención.");
@@ -155,6 +158,7 @@ export function StationCard({ day, asOf, staff }: { day: StationDay; asOf: numbe
       {canOperate && !isWithinBusinessHours && businessHoursMessage && (
         <p className="text-xs text-dark-muted" role="status">{businessHoursMessage}</p>
       )}
+      {notice && !live && <p role="status" className="text-sm text-gold">{notice}</p>}
       {error && !modalOpen && <p role="alert" className="text-sm text-red-200">{error}</p>}
       {canOperate && <dialog ref={dialog} aria-labelledby={titleId} onClose={() => { setModalOpen(false); setError(""); }}
         className="m-auto max-h-[85dvh] w-[min(94vw,34rem)] overflow-y-auto rounded-xl border border-dark-outline bg-dark-elevated p-5 text-on-dark-elevated backdrop:bg-black/70">
@@ -194,6 +198,3 @@ export function StationCard({ day, asOf, staff }: { day: StationDay; asOf: numbe
     </article>
   );
 }
-
-
-

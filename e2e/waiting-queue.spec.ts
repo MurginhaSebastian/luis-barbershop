@@ -22,7 +22,7 @@ test("agrega tres clientes por definir, sienta uno y exige el servicio real", as
   await modal.getByRole("button", { name: "3", exact: true }).click();
   await modal.getByLabel("Nombre (opcional)").fill("Familia");
   await modal.getByRole("button", { name: "Agregar a espera" }).click();
-  await expect(station.getByText(/3 en espera/)).toBeVisible();
+  await expect(station.getByText("3 en espera · ~1h 30m")).toBeVisible();
   await station.getByRole("button", { name: /Sentar siguiente/ }).click();
   await expect(station.getByText(/2 en espera/)).toBeVisible();
   const finish = station.getByRole("button", { name: /Terminar corte/ });
@@ -30,6 +30,8 @@ test("agrega tres clientes por definir, sienta uno y exige el servicio real", as
   await station.getByLabel("Servicio real").selectOption({ label: "Fade" });
   await finish.click();
   await expect(finish).toHaveCount(0);
+  await expect(station.getByText("Atención terminada. Hay clientes en espera. Puedes sentar al siguiente.")).toBeVisible();
+  await expect(station.getByRole("button", { name: /Sentar siguiente/ })).toBeVisible();
   const [appointment] = await withE2eDatabase(async (db) => (await db.query(
     "SELECT status, is_service_pending_definition FROM appointments WHERE customer_name LIKE 'Familia%'",
   )).rows);

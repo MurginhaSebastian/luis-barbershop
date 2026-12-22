@@ -1,3 +1,4 @@
+import type { GroupBookingInput } from "@/application/use-cases/booking/book-group";
 import type { AppointmentProposal } from "@/application/use-cases/assistant/bot-tool-executor";
 
 export interface BookingDraft {
@@ -13,6 +14,9 @@ export interface BookingOffer {
   barberId?: string | null;
   customerName: string;
   startTime: string;
+  expectedBarberIds?: string[];
+  expectedDurations?: number[];
+  group?: Pick<GroupBookingInput, "area" | "mode" | "people">;
 }
 
 export type PendingAction =

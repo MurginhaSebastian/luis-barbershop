@@ -35,5 +35,3 @@ export interface StationAppointment {
 export interface IStationRepository {
   operate(actor: StaffSession, command: StationCommand, now: () => Date): Promise<StationResult>;
 }
-
-

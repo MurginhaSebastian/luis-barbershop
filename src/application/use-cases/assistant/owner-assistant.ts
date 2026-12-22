@@ -1,7 +1,6 @@
 import { z } from "zod";
 import type { AiAssistantPort, IncomingMessage, MessageOutcome } from "@/application/ports/assistant";
 import type { SpeechToTextProvider } from "@/application/ports/speech-to-text";
-import type { ModelProvider } from "@/infrastructure/assistant/model-provider";
 import { normalizePhone } from "@/core/entities/customer";
 import { ownerActionSchema, type OwnerAction, type OwnerPendingStore, type OwnerPreparation } from "./owner-action";
 
@@ -9,9 +8,17 @@ const actionTool = z.object({ action: ownerActionSchema });
 const parameters = z.toJSONSchema(actionTool);
 delete parameters.$schema;
 
+interface OwnerModel {
+  complete(request: {
+    messages: { role: "system" | "user"; content: string }[];
+    tools: { name: string; description: string; parameters: object }[];
+    withTools: boolean;
+  }): Promise<{ content?: string | null; tool_calls?: { function: { name: string; arguments?: string | null } }[] | null }>;
+}
+
 interface OwnerDeps {
   phone: string;
-  model: ModelProvider | null;
+  model: OwnerModel | null;
   stt: SpeechToTextProvider | null;
   download: (mediaId: string) => Promise<{ audio: Buffer; mimeType: string }>;
   send: (phone: string, text: string) => Promise<void>;
@@ -77,6 +84,8 @@ export class OwnerAssistant implements AiAssistantPort {
       if (action.kind === "booking" && action.customerPhone) {
         const customerPhone = normalizePhone(action.customerPhone);
         if (customerPhone === phone || !/^\d{8,15}$/.test(customerPhone)) return reply("Necesito un teléfono válido del cliente o deja el teléfono vacío.");
+        const provided = text.match(/\+?\d(?:[\d ()-]*\d)?/g)?.some((candidate) => normalizePhone(candidate) === customerPhone);
+        if (!provided) return reply("Confirma el número del cliente escribiéndolo en cifras, o indica que la reserva es sin teléfono.");
         action.customerPhone = customerPhone;
       }
       const preparation = await this.deps.prepare(action, instant);

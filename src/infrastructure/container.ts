@@ -14,6 +14,11 @@ import { ManagePushUseCase } from "@/application/use-cases/push/manage-push";
 import { ManageScheduleUseCase } from "@/application/use-cases/admin/manage-schedule";
 import { GetAvailableSlotsUseCase } from "@/application/use-cases/booking/get-available-slots";
 import { BookFromPanelUseCase } from "@/application/use-cases/booking/book-from-panel";
+import { findFreeSlotsByBarber } from "@/application/use-cases/booking/availability";
+import { primaryArea } from "@/core/entities/catalog";
+import { shopDateOf } from "@/core/scheduling/availability";
+import { BookGroupUseCase } from "@/application/use-cases/booking/book-group";
+import { projectQueueSlot } from "./db/repositories/queue-projection";
 import { CreateAppointmentUseCase } from "@/application/use-cases/booking/create-appointment";
 import { BookingConfirmationUseCase } from "@/application/use-cases/booking/booking-confirmation";
 import { AssistantPauseUseCase, autoResumeMinutes } from "@/application/use-cases/assistant/assistant-pause";
@@ -62,6 +67,7 @@ export function getUseCases() {
     customers: new DrizzleCustomerRepository(db),
     schedule: new DrizzleScheduleRepository(db),
     appointments: new DrizzleAppointmentRepository(db),
+    projectQueue: (id: string, now: Date) => projectQueueSlot(db, id, now),
     siteSettings: new DrizzleSiteSettingsRepository(db),
     images: selectImageStorage(process.env),
     imageOptimizer: new SharpImageOptimizer(),
@@ -80,6 +86,7 @@ export function getUseCases() {
   const managePush = new ManagePushUseCase(deps);
   const getAvailableSlots = new GetAvailableSlotsUseCase(deps);
   const createAppointment = new CreateAppointmentUseCase(deps);
+  const bookGroup = new BookGroupUseCase({ ...deps, saveMany: (entries, customer) => deps.appointments.saveMany(entries, customer) });
   const bookingConfirmation = new BookingConfirmationUseCase(deps);
   const assistantPause = new AssistantPauseUseCase({ ...deps, autoResumeMinutes: autoResumeMinutes(process.env), ownerPhone: whatsapp?.ownerPhone });
   const botTools = new BotToolExecutor({
@@ -87,6 +94,14 @@ export function getUseCases() {
     availability: getAvailableSlots,
     moveIfCurrent: (original, target, barberId) => deps.appointments.moveIfCurrent(original, target, barberId),
     booking: createAppointment,
+    groupBooking: bookGroup,
+    changeGroup: (members, start, now, preview) => deps.appointments.changeGroup(members, start, now, preview),
+    pendingSlot: async (appointment, barberId, start, now) => {
+      const professional = await deps.barbers.findById(appointment.barberId);
+      if (!professional) return undefined;
+      const slots = await findFreeSlotsByBarber(deps, barberId, shopDateOf(start), appointment.slot.durationMinutes, primaryArea(professional), { now, primaryAreaOnly: true });
+      return slots.flatMap((entry) => entry.slots).find((slot) => slot.start.getTime() === start.getTime());
+    },
     confirmation: bookingConfirmation,
     push: managePush,
   });
@@ -95,6 +110,7 @@ export function getUseCases() {
     getCatalog: new GetCatalogUseCase(deps),
     getAvailableSlots,
     createAppointment,
+    bookGroup,
     bookFromPanel: new BookFromPanelUseCase(deps),
     bookingConfirmation,
     /** Lo que escriben al número automático: se reclama cada mensaje y lo atiende el asistente elegido. */

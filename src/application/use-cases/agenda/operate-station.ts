@@ -10,4 +10,3 @@ export class OperateStationUseCase {
     return this.stations.operate(actor, command, this.now);
   }
 }
-

@@ -4,7 +4,7 @@ import { useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { shopDateOf } from "@/core/scheduling/availability";
 import type { AbsenceInput } from "@/core/scheduling/absence";
-import type { AbsenceConflict } from "@/infrastructure/db/repositories/absence-repository";
+import type { AbsenceConflict } from "@/application/ports/repositories/absence-repository";
 import { FormDialog } from "./catalog-grid";
 
 const field = "min-h-10 w-full rounded border border-border bg-card px-3 text-foreground";
@@ -140,5 +140,3 @@ export function AbsenceControls({ staffId, name, absenceId }: { staffId: string;
     </FormDialog>
   </div>;
 }
-
-

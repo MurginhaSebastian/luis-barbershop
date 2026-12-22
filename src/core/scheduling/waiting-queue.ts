@@ -21,8 +21,17 @@ export interface QueueInput {
   serviceId?: string | null;
 }
 
-export const estimatedWaitingMinutes = (services: readonly { durationMinutes: number }[]) =>
-  services.length ? Math.min(...services.map(({ durationMinutes }) => durationMinutes)) : 45;
+const DEFAULT_WAITING_MINUTES = 45;
+
+/** Prioriza un corte base del catálogo, por encima de complementos de pocos minutos. */
+export function estimatedWaitingMinutes(services: readonly { name?: string; durationMinutes: number }[]): number {
+  const preferences = [/^(?:corte )?cl[aá]sico$/i, /^corte(?: de cabello| est[aá]ndar)?$/i, /^fade$/i];
+  for (const preference of preferences) {
+    const base = services.find((service) => preference.test(service.name?.trim() ?? ""));
+    if (base) return base.durationMinutes;
+  }
+  return services.length ? Math.min(...services.map(({ durationMinutes }) => durationMinutes)) : DEFAULT_WAITING_MINUTES;
+}
 
 /** Assign the general queue to the next available chair in its own area. */
 export function projectQueue(

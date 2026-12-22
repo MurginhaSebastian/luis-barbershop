@@ -15,6 +15,7 @@ import type { TimeSlot } from "@/core/entities/time-slot";
 import { DomainError } from "@/core/errors/domain-errors";
 import { loadBookableServices } from "../booking/availability";
 import type { BookingConfirmationUseCase } from "../booking/booking-confirmation";
+import type { BookGroupUseCase, GroupBookingInput } from "../booking/book-group";
 import type { CreateAppointmentUseCase } from "../booking/create-appointment";
 import type { GetAvailableSlotsUseCase } from "../booking/get-available-slots";
 import type { ManagePushUseCase } from "../push/manage-push";
@@ -79,6 +80,9 @@ export interface BotToolDeps {
   availability: Pick<GetAvailableSlotsUseCase, "execute" | "alternatives">;
   moveIfCurrent?: (original: Appointment, target: TimeSlot, barberId?: string) => Promise<boolean>;
   booking: Pick<CreateAppointmentUseCase, "execute">;
+  groupBooking?: Pick<BookGroupUseCase, "preview" | "available" | "execute">;
+  changeGroup?: (members: readonly Appointment[], start: Date | null, now: Date, preview?: boolean) => Promise<boolean>;
+  pendingSlot?: (appointment: Appointment, barberId: string, start: Date, now: Date) => Promise<TimeSlot | undefined>;
   confirmation: Pick<BookingConfirmationUseCase, "issue" | "confirm" | "cancel" | "notifyReleased">;
   push: Pick<ManagePushUseCase, "notifyNewBooking" | "notifyConfirmed" | "notifyCancelled">;
 }
@@ -89,6 +93,7 @@ export type AppointmentProposal = AppointmentAction & {
   originalStart: string;
   originalBarber: string;
   originalStatus: AppointmentStatus;
+  group?: { id: string; snapshots: { id: string; start: string; barberId: string; status: AppointmentStatus }[] };
   expiresAt: number;
 };
 
@@ -126,6 +131,7 @@ export class BotToolExecutor {
 
   async confirmEdit(context: ToolContext, proposal: AppointmentProposal): Promise<ToolResult> {
     if (proposal.expiresAt <= context.now.getTime()) return fail("DOMAIN_ERROR", "La propuesta venció. Indícame el cambio que deseas.");
+    if (proposal.group) return this.confirmGroup(context, proposal);
     const found = await this.target(context, proposal.appointmentId, [ACTIVE], fail("APPOINTMENT_NOT_FOUND", "No encontré esa cita."));
     if ("result" in found) return found.result;
     const original = found.appointment;
@@ -145,6 +151,7 @@ export class BotToolExecutor {
 
   private async editSlot(original: Appointment, barberId: string, start: Date, now: Date) {
     if (start <= now) return undefined;
+    if (original.isServicePendingDefinition) return this.deps.pendingSlot?.(original, barberId, start, now);
     try {
       const slots = await this.deps.availability.execute({
         barberId, serviceIds: original.services.map((service) => service.serviceId), date: shopDateOf(start),
@@ -158,6 +165,7 @@ export class BotToolExecutor {
   }
 
   private async prepareEdit(args: Args<"modificar_cita">, context: ToolContext): Promise<ToolResult> {
+    if (args.groupId) return this.prepareGroup(args.groupId, context, args);
     const found = context.todayOnly ? await this.todayTarget(args.appointmentId, context, "edit")
       : await this.target(context, args.appointmentId, [ACTIVE], fail("APPOINTMENT_NOT_FOUND", "No encontré una cita activa para este número."));
     if ("result" in found) return found.result;
@@ -195,6 +203,8 @@ export class BotToolExecutor {
         return this.freeSlots(args as Args<typeof name>, context);
       case "invitar_a_barberia":
         return Promise.resolve(fail("CONSULTATION_INVITE", CONSULTATION_INVITE));
+      case "consultar_huecos_grupales":
+        return this.groupSlots(args as Args<typeof name>, context);
       case "reservar_cita":
         return this.book(args as Args<typeof name>, context);
       case "confirmar_asistencia":
@@ -211,6 +221,7 @@ export class BotToolExecutor {
   /** Código si la cita nace pendiente y avisos por WhatsApp. */
   private async book(args: Args<"reservar_cita">, context: ToolContext): Promise<ToolResult> {
     if (isGenericName(args.customerName)) return fail("CUSTOMER_NAME_REQUIRED", "Pregúntale su nombre antes de reservar.");
+    if (args.group) return this.bookGroup(args, context);
     const allowConsultation = context.allowConsultation ?? false;
     if (context.prepareBooking) {
       const start = new Date(args.startTime);
@@ -262,6 +273,33 @@ export class BotToolExecutor {
     );
   }
 
+  private groupInput(group: NonNullable<Args<"reservar_cita">["group"]>, args: { barberId?: string | null; startTime: string }, context: ToolContext, name: string): GroupBookingInput {
+    return { ...group, customer: { name, phone: context.verifiedPhone }, barberId: args.barberId, start: new Date(args.startTime), source: "WHATSAPP" };
+  }
+
+  private async groupSlots(args: Args<"consultar_huecos_grupales">, context: ToolContext): Promise<ToolResult> {
+    if (!this.deps.groupBooking) return fail("DOMAIN_ERROR", "La reserva grupal no está disponible.");
+    const date = args.startTime ? shopDateOf(new Date(args.startTime)) : args.date ?? shopDateOf(context.now);
+    const startTime = args.startTime ?? `${date}T00:00:00-05:00`;
+    const plans = await this.deps.groupBooking.available(this.groupInput(args.group, { ...args, startTime }, context, "Grupo"), date);
+    const ranked = args.startTime ? plans.toSorted((a, b) => Math.abs(a[0].start.getTime() - new Date(startTime).getTime()) - Math.abs(b[0].start.getTime() - new Date(startTime).getTime())) : plans;
+    return done({ options: ranked.slice(0, 3).map((members) => members.map((member) => ({ ...member, start: shopIso(member.start), end: shopIso(member.end) }))) }, 0);
+  }
+
+  private async bookGroup(args: Args<"reservar_cita">, context: ToolContext): Promise<ToolResult> {
+    if (!this.deps.groupBooking || !args.group) return fail("DOMAIN_ERROR", "La reserva grupal no está disponible.");
+    const input = { ...this.groupInput(args.group, args, context, args.customerName), expectedBarberIds: args.expectedBarberIds, expectedDurations: args.expectedDurations };
+    if (context.prepareBooking) {
+      const members = await this.deps.groupBooking.preview(input);
+      const summary = members.map((member) => `${member.customerName}: ${member.serviceName} (${member.durationMinutes} min), ${shopDateTime(member.start)} con ${member.barberName}`).join("; ");
+      return fail("BOOKING_OFFER", `Puedo reservar ${members.length} turnos: ${summary}. ¿Confirmas?`, { booking: { ...args, expectedBarberIds: members.map((member) => member.barberId), expectedDurations: members.map((member) => member.durationMinutes) } });
+    }
+    const { appointments, displaced } = await this.deps.groupBooking.execute(input);
+    const failed = await notices([...appointments.map((appointment) => () => this.deps.push.notifyNewBooking(appointment)), () => this.deps.confirmation.notifyReleased(displaced)]);
+    const views = await this.views(appointments);
+    return done({ group: views, customerName: args.customerName, reply: `¡Listo! Quedaron reservados los ${appointments.length} turnos: ${views.map((view) => `${view.when} con ${view.barberName}`).join("; ")}.` }, failed);
+  }
+
   private async confirm(args: Args<"confirmar_asistencia">, context: ToolContext): Promise<ToolResult> {
     const target = await this.target(
       context,
@@ -290,6 +328,7 @@ export class BotToolExecutor {
   }
 
   private async cancel(args: Args<"cancelar_cita">, context: ToolContext, snapshot?: Appointment): Promise<ToolResult> {
+    if (args.groupId) return this.prepareGroup(args.groupId, context);
     const target = snapshot ? { appointment: snapshot } : context.todayOnly
       ? await this.todayTarget(args.appointmentId, context, "cancel")
       : await this.target(context, args.appointmentId, [ACTIVE], fail("NO_ACTIVE_APPOINTMENTS", "Este número no tiene citas activas."));
@@ -313,6 +352,33 @@ export class BotToolExecutor {
       );
     }
     return fail("APPOINTMENT_NOT_ACTIVE", "Esa cita ya no está activa.");
+  }
+
+  private async prepareGroup(groupId: string, context: ToolContext, edit?: Args<"modificar_cita">): Promise<ToolResult> {
+    const members = (await this.activeAppointments(context)).filter((appointment) => appointment.groupId === groupId);
+    if (!members.length || members.some((member) => member.slot.start <= context.now)) return fail("APPOINTMENT_NOT_FOUND", "No encontré un grupo activo para este número.");
+    if (edit?.barberId) return fail("INVALID_ARGUMENTS", "Para cambiar un profesional, elige el turno individual.");
+    if (!edit && members.some((member) => !member.customerCanCancel(context.now))) return fail("CANCELLATION_TOO_LATE", "Algún turno ya está demasiado cerca. Contacta al local.");
+    const first = members[0];
+    const start = edit && new Date(`${edit.date ?? shopDateOf(first.slot.start)}T${edit.time ?? shopTime(first.slot.start)}:00-05:00`);
+    if (start && start <= context.now) return fail("INVALID_ARGUMENTS", "Elige una hora futura.");
+    if (this.deps.changeGroup && !await this.deps.changeGroup(members, start ?? null, context.now, true)) return fail("DOMAIN_ERROR", "No hay disponibilidad para todos esos turnos. El grupo conserva sus horas originales.");
+    const action: AppointmentAction = start ? { kind: "edit", start: start.toISOString(), barberId: first.barberId } : { kind: "cancel" };
+    const proposal: AppointmentProposal = { ...action, appointmentId: first.id, originalStart: first.slot.start.toISOString(), originalBarber: first.barberId, originalStatus: first.status, expiresAt: context.now.getTime() + 30 * 60_000, group: {
+      id: groupId, snapshots: members.map((member) => ({ id: member.id, start: member.slot.start.toISOString(), barberId: member.barberId, status: member.status })),
+    } };
+    return fail("APPOINTMENT_PROPOSAL", start ? `¿Confirmas mover los ${members.length} turnos del grupo al ${shopDateTime(start)} conservando su distribución?` : `¿Confirmas cancelar los ${members.length} turnos del grupo?`, proposal);
+  }
+
+  private async confirmGroup(context: ToolContext, proposal: AppointmentProposal): Promise<ToolResult> {
+    const group = proposal.group!;
+    const members = (await this.activeAppointments(context)).filter((member) => member.groupId === group.id);
+    if (members.length !== group.snapshots.length || members.some((member) => !group.snapshots.some((snapshot) => snapshot.id === member.id && snapshot.start === member.slot.start.toISOString() && snapshot.barberId === member.barberId && snapshot.status === member.status))) return fail("DOMAIN_ERROR", "El grupo cambió. Revisa los turnos vigentes.");
+    const start = proposal.kind === "edit" ? new Date(proposal.start) : null;
+    if (!await this.deps.changeGroup?.(members, start, context.now)) return fail("DOMAIN_ERROR", "No fue posible cambiar el grupo. Los turnos originales siguen vigentes.");
+    const updated = (await Promise.all(members.map((member) => this.deps.appointments.findById(member.id)))).filter((member): member is Appointment => member !== null);
+    const failed = start ? 0 : await notices(updated.map((member) => () => this.deps.push.notifyCancelled(member)));
+    return done({ group: await this.views(updated), reply: start ? `Listo, reprogramé todo el grupo para el ${shopDateTime(start)}.` : "Listo, cancelé todos los turnos del grupo." }, failed);
   }
 
   private async todayTarget(appointmentId: string | undefined, context: ToolContext, action: "cancel" | "edit"): Promise<{ appointment: Appointment } | { result: ToolResult }> {
@@ -461,8 +527,9 @@ export class BotToolExecutor {
       endTime: shopIso(a.slot.end),
       when: shopDateTime(a.slot.start),
       status: a.status,
+      ...(a.groupId && { groupId: a.groupId }),
       barberName: barbers.find((b) => b.id === a.barberId)?.name ?? "",
-      services: a.services.map((s) => s.name),
+      services: a.isServicePendingDefinition ? ["Por definir"] : a.services.map((s) => s.name),
     }));
   }
 }

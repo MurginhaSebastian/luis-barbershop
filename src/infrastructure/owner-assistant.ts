@@ -1,5 +1,6 @@
 import type { OwnerAction } from "@/application/use-cases/assistant/owner-action";
 import { OwnerAssistant } from "@/application/use-cases/assistant/owner-assistant";
+import { SlotUnavailableError } from "@/core/errors/domain-errors";
 import { shopDateOf } from "@/core/scheduling/availability";
 import type { StaffSession } from "@/core/entities/staff-access";
 import type { WhatsAppConfig } from "./whatsapp/whatsapp-cloud";
@@ -66,9 +67,23 @@ export function getOwnerAssistant(config: WhatsAppConfig & { ownerPhone: string 
     prepare: async (action, now) => {
       const [actor, stations, catalog] = await Promise.all([ownerActor(), staff.listActiveStations(), services.findAllActive()]);
       if (action.kind === "booking") {
-        const preview = await cases.bookGroup.preview(booking(action));
+        const input = booking(action);
+        const preview = await cases.bookGroup.preview(input).catch(async (error: unknown) => {
+          if (!(error instanceof SlotUnavailableError)) throw error;
+          const serviceIds = action.people.flatMap((person) => person.serviceId ? [person.serviceId] : []);
+          if (action.people.length === 1 && serviceIds.length) {
+            const alternatives = await cases.getAvailableSlots.alternatives({
+              barberId: action.barberId ?? null, serviceIds, date: shopDateOf(input.start),
+            });
+            const slots = alternatives.otherBarbers.flatMap((barber) => barber.slots.slice(0, 2).map((slot) => `${barber.name} · ${localTime(slot.start)}`));
+            if (alternatives.nextFree) slots.push(...alternatives.nextFree.slots.slice(0, 2).map((slot) => localTime(slot.start)));
+            if (slots.length) throw new Error(error.message + " Alternativas: " + slots.join(", ") + ". Indica la opción que prefieras.");
+          }
+          const suggestions = stations.filter((station) => station.area === action.area.toUpperCase() && station.staffId !== action.barberId).map((station) => station.name);
+          throw new Error(error.message + (suggestions.length ? " Podemos consultar otra hora o a " + suggestions.join(", ") + "." : " Indica otra fecha u hora."));
+        });
         const summary = preview.map((p) => `${p.customerName} · ${p.serviceName} (${p.durationMinutes} min) · ${localTime(p.start)} con ${p.barberName}`).join("\n");
-        return { action, summary: "Entendí:\n" + summary + (action.customerPhone ? `\nTeléfono: ${action.customerPhone}` : "\nSin teléfono registrado.") };
+        return { action, expectedBarberIds: preview.map((p) => p.barberId), expectedDurations: preview.map((p) => p.durationMinutes), summary: "Entendí:\n" + summary + (action.customerPhone ? `\nTeléfono: ${action.customerPhone}` : "\nSin teléfono registrado.") };
       }
       if (action.kind === "queue") {
         const result = await queue.preview(actor, action, now);
@@ -83,10 +98,10 @@ export function getOwnerAssistant(config: WhatsAppConfig & { ownerPhone: string 
       const conflicts = affected.length ? "\nRequiere aviso manual: " + affected.map((item) => item.name + (item.alternatives.length ? " (alternativas: " + item.alternatives.map((a) => a.name).join(", ") + ")" : "")).join("; ") : "";
       return { action, summary: `Entendí: ${name} · ${action.reason} · ${action.quick ? "hoy" : action.from + " a " + action.to}${conflicts}`, acknowledgedIds: affected.map((item) => item.id) };
     },
-    execute: async ({ action, acknowledgedIds }, now) => {
+    execute: async ({ action, acknowledgedIds, expectedBarberIds, expectedDurations }, now) => {
       const actor = await ownerActor();
       if (action.kind === "booking") {
-        await cases.bookGroup.execute(booking(action));
+        await cases.bookGroup.execute({ ...booking(action), expectedBarberIds, expectedDurations });
         return "Reserva registrada.";
       }
       if (action.kind === "queue") {

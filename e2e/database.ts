@@ -15,6 +15,7 @@ export const E2E_WHATSAPP = {
   phoneNumberId: "E2E-PHONE",
   cronSecret: "secreto-cron-de-pruebas",
   displayNumber: "51911111111",
+  ownerPhone: "51922222222",
 };
 
 export function e2eWhatsAppEnv() {
@@ -24,6 +25,9 @@ export function e2eWhatsAppEnv() {
     WHATSAPP_APP_SECRET: E2E_WHATSAPP.appSecret,
     WHATSAPP_VERIFY_TOKEN: "verificacion-de-pruebas",
     WHATSAPP_DISPLAY_NUMBER: E2E_WHATSAPP.displayNumber,
+    OWNER_WHATSAPP_PHONE: E2E_WHATSAPP.ownerPhone,
+    STT_API_KEY: "",
+    STT_MODEL: "",
     WHATSAPP_API_URL: "http://localhost:3199",
     CRON_SECRET: E2E_WHATSAPP.cronSecret,
     SITE_URL: "http://localhost:3100",
@@ -50,6 +54,7 @@ function baseUrl(): string {
   } catch {}
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error("Falta DATABASE_URL (ver .env.example) y Postgres encendido (npm run db:up).");
+  if (!["localhost", "127.0.0.1", "[::1]"].includes(new URL(url).hostname)) throw new Error("Playwright requiere un PostgreSQL local.");
   return url;
 }
 
@@ -81,14 +86,14 @@ export async function withE2eDatabase<T>(work: (client: Client) => Promise<T>): 
 /** Deja la agenda vacía; el catálogo se conserva. */
 export function resetBookings(): Promise<void> {
   return withE2eDatabase(async (client) => {
-    await client.query("TRUNCATE appointments, customers, schedule_blocks CASCADE");
+    await client.query("TRUNCATE waiting_queue, appointments, customers, schedule_blocks CASCADE");
   });
 }
 
 /** Vuelve al catálogo de ejemplo, para las pruebas que lo editan. */
 export function resetCatalog(): Promise<void> {
   return withE2eDatabase(async (client) => {
-    await client.query("TRUNCATE appointments, customers, schedule_blocks, services, products, barbers, business_hours, site_settings, push_subscriptions, booking_confirmations, panel_pin_attempts CASCADE");
+    await client.query("TRUNCATE waiting_queue, appointments, customers, schedule_blocks, services, products, barbers, business_hours, site_settings, push_subscriptions, booking_confirmations, panel_pin_attempts CASCADE");
     await client.query(readFileSync("src/infrastructure/db/seed.sql", "utf8"));
     await client.query(readFileSync("src/infrastructure/db/migrations/0019_seed_staff_profiles.sql", "utf8"));
   });

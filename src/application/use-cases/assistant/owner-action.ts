@@ -24,6 +24,8 @@ export interface OwnerPreparation {
   action: OwnerAction;
   summary: string;
   acknowledgedIds?: string[];
+  expectedBarberIds?: string[];
+  expectedDurations?: number[];
 }
 export interface OwnerPendingStore {
   save(phone: string, action: OwnerPreparation, now: Date): Promise<void>;

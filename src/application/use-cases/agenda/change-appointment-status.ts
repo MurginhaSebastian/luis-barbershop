@@ -8,7 +8,7 @@ export class ChangeAppointmentStatusUseCase {
   async execute({ id, status }: { id: string; status: AppointmentStatus }): Promise<void> {
     const appointment = await this.deps.appointments.findById(id);
     if (!appointment) throw new NotFoundError("La cita");
-    if (appointment.status === AppointmentStatus.IN_PROGRESS || status === AppointmentStatus.IN_PROGRESS) {
+    if (appointment.status === AppointmentStatus.IN_PROGRESS || status === AppointmentStatus.IN_PROGRESS || (appointment.isServicePendingDefinition && status === AppointmentStatus.COMPLETED)) {
       throw new InvalidStatusChangeError();
     }
     // Si cambió mientras tanto (el cliente confirmó o venció), no se pisa: el barbero recarga y decide.

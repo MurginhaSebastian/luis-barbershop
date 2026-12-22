@@ -170,5 +170,3 @@ function PinForm({ profile, ownPin, ownerHasPin }: { profile: Profile; ownPin: b
     </>
   );
 }
-
-

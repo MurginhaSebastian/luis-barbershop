@@ -9,6 +9,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vit
 import { BotToolExecutor } from "@/application/use-cases/assistant/bot-tool-executor";
 import { BookingConfirmationUseCase } from "@/application/use-cases/booking/booking-confirmation";
 import { ConfirmationCycleUseCase } from "@/application/use-cases/booking/confirmation-cycle";
+import { BookGroupUseCase } from "@/application/use-cases/booking/book-group";
 import { CreateAppointmentUseCase } from "@/application/use-cases/booking/create-appointment";
 import { ManageCatalogUseCase } from "@/application/use-cases/admin/manage-catalog";
 import { ManageScheduleUseCase } from "@/application/use-cases/admin/manage-schedule";
@@ -30,6 +31,9 @@ import { TimeSlot } from "@/core/entities/time-slot";
 import { SlotUnavailableError, TooManyActiveAppointmentsError } from "@/core/errors/domain-errors";
 import type { Db } from "../client";
 import * as schema from "../schema";
+import { waitingQueue } from "../queue-schema";
+import { projectQueueSlot } from "./queue-projection";
+import { DrizzleAbsenceRepository } from "./absence-repository";
 import { DrizzleAppointmentRepository } from "./appointment-repository";
 import { DrizzleBarberRepository, DrizzleProductRepository, DrizzleServiceRepository } from "./catalog-repositories";
 import { DrizzleCustomerRepository } from "./customer-repository";
@@ -48,6 +52,7 @@ try {
 } catch {}
 const TEST_DB = "barbershop_test";
 const baseUrl = process.env.DATABASE_URL;
+if (baseUrl && !["localhost", "127.0.0.1", "[::1]"].includes(new URL(baseUrl).hostname)) throw new Error("Las pruebas de integración requieren PostgreSQL local.");
 
 // Datos ficticios. Lunes 2026-11-02, Lima 10:00–12:00 = 15:00–17:00 UTC.
 const NOW = new Date("2026-11-01T12:00:00Z");
@@ -107,6 +112,64 @@ describe.skipIf(!baseUrl)("repositorios Drizzle (Postgres)", () => {
         start,
       })
     ).appointment;
+
+  test("reservas grupales seguidas y paralelas se guardan completas ante reservas simultáneas", async () => {
+    await db.insert(schema.barbers).values({ id: OTHER_BARBER, name: "Barbero B" });
+    const groups = new BookGroupUseCase({ ...deps, saveMany: (entries, customer) => deps.appointments.saveMany(entries, customer) });
+    const input = { customer: { name: "Familia", phone: null }, area: "barberia" as const, mode: "sequential" as const,
+      people: [{ serviceId: CORTE }, { serviceId: null }], barberId: BARBER, start: utc("15:00") };
+    const plan = await groups.preview(input);
+    expect(plan.map((member) => member.durationMinutes)).toEqual([30, 30]);
+    expect(plan[0].end).toEqual(plan[1].start);
+    const results = await Promise.allSettled([groups.execute(input), groups.execute(input)]);
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    const stored = await db.select().from(schema.appointments);
+    expect(stored).toHaveLength(2);
+    expect(new Set(stored.map((row) => row.groupId)).size).toBe(1);
+    expect(stored.filter((row) => row.isServicePendingDefinition)).toHaveLength(1);
+    const [customer] = await deps.customers.findByIds([stored[0].customerId]);
+    expect(customer.phone).toBeNull();
+    expect(await db.select().from(schema.customers)).toHaveLength(1);
+    const parallel = await groups.preview({ ...input, mode: "parallel", start: utc("16:00"), barberId: null });
+    expect(new Set(parallel.map((member) => member.barberId)).size).toBe(2);
+    const group = await deps.appointments.findInRange(TimeSlot.ofMinutes(utc("15:00"), 60));
+    expect(await deps.appointments.changeGroup(group, utc("16:00"), NOW)).toBe(true);
+    const moved = await deps.appointments.findInRange(TimeSlot.ofMinutes(utc("16:00"), 60));
+    expect(moved.map((appointment) => appointment.slot.start.toISOString()).sort()).toEqual([utc("16:00").toISOString(), utc("16:30").toISOString()]);
+    expect(await deps.appointments.changeGroup(moved, null, NOW)).toBe(true);
+  });
+
+  test("agenda proyecta la atención actual más la cola y excluye una ausencia", async () => {
+    const now = utc("15:05");
+    const customer = { id: crypto.randomUUID(), name: "Atendido", phone: null };
+    await db.insert(schema.customers).values(customer);
+    await db.insert(schema.appointments).values({ id: crypto.randomUUID(), barberId: BARBER, customerId: customer.id, customerName: customer.name, startsAt: utc("15:00"), endsAt: utc("15:30"), startedAt: utc("15:00"), status: "IN_PROGRESS", source: "WALK_IN" });
+    await db.insert(waitingQueue).values(Array.from({ length: 2 }, () => ({ staffId: BARBER, area: "BARBERIA" as const, groupId: crypto.randomUUID(), name: "En espera", serviceId: CORTE, durationMinutes: 30, isServicePendingDefinition: false })));
+    const availability = new GetAvailableSlotsUseCase({ ...deps, now: () => now, projectQueue: (id, instant) => projectQueueSlot(db, id, instant) });
+    const query = { barberId: BARBER, serviceIds: [CORTE], date: DATE };
+    expect((await availability.execute(query)).map((slot) => slot.start)).toEqual([utc("16:30")]);
+    await db.insert(schema.scheduleBlocks).values({ barberId: BARBER, startsAt: utc("16:30"), endsAt: utc("17:00"), reason: "Permiso" });
+    expect(await availability.execute(query)).toEqual([]);
+  });
+
+  test("avisa los conflictos sin teléfono, limita reasignaciones al área y vence la ausencia diaria", async () => {
+    const spa = crypto.randomUUID();
+    await db.insert(schema.barbers).values([{ id: OTHER_BARBER, name: "Barbero B" }, { id: spa, name: "Estilista", areas: ["spa"] }]);
+    const groups = new BookGroupUseCase({ ...deps, saveMany: (entries, customer) => deps.appointments.saveMany(entries, customer) });
+    const { appointments: [appointment] } = await groups.execute({ customer: { name: "Sin teléfono", phone: null }, area: "barberia", mode: "sequential", people: [{ serviceId: CORTE }], barberId: BARBER, start: utc("15:30") });
+    const absence = new DrizzleAbsenceRepository(db);
+    const now = utc("15:00");
+    const input = { barberId: BARBER, from: DATE, to: DATE, reason: "Ausente hoy", quick: true };
+    const [conflict] = await absence.inspect(input, now);
+    expect(conflict).toMatchObject({ id: appointment.id, phone: null, alternatives: [{ id: OTHER_BARBER, name: "Barbero B" }] });
+    expect(await absence.confirm(input, now, [])).toHaveLength(1);
+    await expect(absence.reassign(input, appointment.id, "appointment", spa, now)).rejects.toThrow("alternativa");
+    await absence.reassign(input, appointment.id, "appointment", OTHER_BARBER, now);
+    expect(await absence.confirm(input, now, [])).toEqual([]);
+    expect(await absence.absenceId(BARBER, now)).not.toBeNull();
+    expect(await absence.absenceId(BARBER, new Date("2026-11-03T05:00:00Z"))).toBeNull();
+    expect((await deps.appointments.findById(appointment.id))?.barberId).toBe(OTHER_BARBER);
+  });
 
   test("el catálogo elimina servicios sin referencias y conserva historial al archivar", async () => {
     const catalog = new ManageCatalogUseCase(deps);

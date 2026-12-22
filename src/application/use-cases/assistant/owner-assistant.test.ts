@@ -15,7 +15,7 @@ function setup() {
   const send = vi.fn().mockResolvedValue(undefined);
   const transcribe = vi.fn().mockResolvedValue("Agendar a Carlos");
   const assistant = new OwnerAssistant({
-    phone, model: { name: "mock", complete }, stt: { transcribe },
+    phone, model: { complete }, stt: { transcribe },
     download: async () => ({ audio: Buffer.from("voice"), mimeType: "audio/ogg" }),
     send, context: async () => "contexto",
     prepare: async (action) => ({ action, summary: "Carlos sin teléfono" }),
@@ -54,4 +54,14 @@ test("un remitente externo, No, vencimiento y audio vacío nunca ejecutan", asyn
   expect(t.complete).toHaveBeenCalledTimes(2);
   expect(t.execute).not.toHaveBeenCalled();
   expect(t.send).toHaveBeenLastCalledWith(phone, expect.stringContaining("No pude transcribir"));
+});
+
+test("el modelo nunca puede asignar el WhatsApp personal del propietario a una cita", async () => {
+  const t = setup();
+  t.complete.mockResolvedValue({ tool_calls: [{ id: "1", function: { name: "preparar_accion", arguments: JSON.stringify({
+    action: { kind: "booking", area: "barberia", mode: "sequential", customerName: "Carlos", customerPhone: phone, people: [{}], start: "2026-12-22T18:00:00-05:00" },
+  }) } }] });
+  await t.assistant.handleMessage({ id: "1", from: phone, text: "Agendar a Carlos" });
+  await t.assistant.handleMessage({ id: "2", from: phone, text: "Sí" });
+  expect(t.execute).not.toHaveBeenCalled();
 });

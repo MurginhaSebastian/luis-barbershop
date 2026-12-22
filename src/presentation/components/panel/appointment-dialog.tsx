@@ -71,13 +71,14 @@ export function AppointmentDialog(props: { item?: AgendaItem; anchor?: HTMLEleme
           <p className="mt-3 first-letter:uppercase">
             {formatLongDate(item.start)} · <span className="tabular-nums">{formatTime(item.start)} – {formatTime(item.end)}</span> ({minutes} min)
           </p>
-          {item.phone && (
+          {item.groupLabel && <p className="text-sm text-light-muted">{item.groupLabel}</p>}
+          {item.phone ? (
             <p className="text-body-md tabular-nums">
               <a href={`tel:+${item.phone}`} className="underline underline-offset-2 hover:text-gold-on-light">
                 +{item.phone}
               </a>
             </p>
-          )}
+          ) : <p className="text-sm text-light-muted">Sin WhatsApp</p>}
           <p className="mt-1 text-body-md text-light-muted">
             {item.services.join(", ")} con {item.barberName} · <span className="font-semibold tabular-nums text-on-light-card">{item.priceOnSite ? "Por cotizar" : formatPrice(item.totalCents)}</span>
           </p>

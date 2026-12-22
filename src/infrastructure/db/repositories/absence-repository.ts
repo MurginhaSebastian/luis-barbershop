@@ -1,3 +1,4 @@
+import type { AbsenceConflict } from "@/application/ports/repositories/absence-repository";
 import { and, eq, gt, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { absenceSlots, activeQuickAbsence, ABSENT_TODAY_REASON, type AbsenceInput } from "@/core/scheduling/absence";
 import { TimeSlot } from "@/core/entities/time-slot";
@@ -9,19 +10,13 @@ import type { Db } from "../client";
 import { appointments, barbers, customers, scheduleBlocks } from "../schema";
 import { waitingQueue } from "../queue-schema";
 import { lockBarber } from "./appointment-repository";
+import { lockWaitingQueue } from "./queue-repository";
 import { scheduleQueries } from "./schedule-repository";
 
 const pending = ["PENDING", "CONFIRMED", "AT_RISK"] as const;
 type Reader = Pick<Db, "select">;
 
-export interface AbsenceConflict {
-  id: string;
-  kind: "appointment" | "waiting";
-  name: string;
-  phone: string | null;
-  start: string | null;
-  alternatives: { id: string; name: string }[];
-}
+
 
 async function alternatives(db: Reader, staffId: string | null, range: TimeSlot, now: Date) {
   if (!staffId) return [];
@@ -82,6 +77,7 @@ export class DrizzleAbsenceRepository {
       const staff = await tx.select({ id: barbers.id }).from(barbers).where(input.barberId ? eq(barbers.id, input.barberId) : undefined);
       for (const { id } of staff.sort((a, b) => a.id.localeCompare(b.id))) await lockBarber(tx, id);
       await tx.execute(sql`LOCK TABLE schedule_blocks IN SHARE ROW EXCLUSIVE MODE`);
+      await lockWaitingQueue(tx);
       if (input.quick) {
         const [existing] = await tx.select().from(scheduleBlocks).where(and(eq(scheduleBlocks.barberId, input.barberId!), eq(scheduleBlocks.reason, ABSENT_TODAY_REASON), eq(scheduleBlocks.endsAt, slots[0].end)));
         if (existing) return [];
@@ -109,6 +105,7 @@ export class DrizzleAbsenceRepository {
     await this.db.transaction(async (tx) => {
       for (const staffId of [input.barberId!, target].sort()) await lockBarber(tx, staffId);
       await tx.execute(sql`LOCK TABLE business_hours, staff_weekly_hours, schedule_blocks IN SHARE MODE`);
+      await lockWaitingQueue(tx);
       const current = (await conflicts(tx, input, slots, now)).find((c) => c.id === id && c.kind === kind);
       if (!current?.alternatives.some((a) => a.id === target)) throw new InvalidCatalogError("La alternativa ya no está disponible.");
       if (kind === "appointment") {

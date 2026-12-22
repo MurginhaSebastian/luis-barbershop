@@ -21,6 +21,7 @@ export function QueueControls({ area, staffId, entries, general, services, profi
   const [serviceId, setServiceId] = useState("");
   const [target, setTarget] = useState(staffId ?? "");
   const [busy, setBusy] = useState(false);
+  const locked = useRef(false);
   const [error, setError] = useState("");
   const next = entries[0] ?? general?.[0];
   const sameArea = profiles.filter((p) => p.area === area);
@@ -28,6 +29,8 @@ export function QueueControls({ area, staffId, entries, general, services, profi
   const control = "min-h-10 rounded-lg border border-dark-outline px-3 py-1 text-sm disabled:opacity-50";
 
   async function send(command: object, endpoint = "/api/panel/queue") {
+    if (locked.current) return;
+    locked.current = true;
     setBusy(true);
     setError("");
     try {
@@ -38,6 +41,7 @@ export function QueueControls({ area, staffId, entries, general, services, profi
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "No se pudo registrar el cambio.");
     } finally {
+      locked.current = false;
       setBusy(false);
     }
   }

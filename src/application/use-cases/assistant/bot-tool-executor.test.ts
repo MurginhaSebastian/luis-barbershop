@@ -9,6 +9,7 @@ import { SlotUnavailableError } from "@/core/errors/domain-errors";
 import type { TimeSlot } from "@/core/entities/time-slot";
 import { DEFAULT_SITE_SETTINGS } from "@/core/entities/site";
 import { BookingConfirmationUseCase } from "../booking/booking-confirmation";
+import { BookGroupUseCase } from "../booking/book-group";
 import { CreateAppointmentUseCase } from "../booking/create-appointment";
 import { GetAvailableSlotsUseCase } from "../booking/get-available-slots";
 import { BotToolExecutor, type AppointmentProposal, type ToolContext } from "./bot-tool-executor";
@@ -146,6 +147,10 @@ function makeWorld() {
       availability,
       moveIfCurrent,
       booking: new CreateAppointmentUseCase(deps),
+      groupBooking: new BookGroupUseCase({ ...deps, saveMany: async (entries) => {
+        for (const { appointment, displacing } of entries) await appointmentRepo.save(appointment, displacing);
+        return entries.map(({ appointment }) => appointment);
+      } }),
       confirmation: new BookingConfirmationUseCase(deps),
       push,
     });
@@ -198,6 +203,26 @@ describe("listar_catalogo_y_mis_citas", () => {
     const result = await call("listar_catalogo_y_mis_citas", {}, { verifiedPhone: "51911111111", now: NOW });
     expect(result).toMatchObject({ ok: true, data: { myActiveAppointments: [] } });
   });
+});
+
+test("el bot ofrece un grupo completo y lo reserva después de la confirmación", async () => {
+  const group = { area: "barberia", mode: "sequential", people: [{ serviceId: CORTE }, { serviceId: null }] };
+  const availability = await call("consultar_huecos_grupales", { group, barberId: LUIS, date: "2026-11-12" });
+  expect(availability).toMatchObject({ ok: true, data: { options: expect.any(Array) } });
+  const args = { customerName: "Pedro", serviceIds: [CORTE], group, barberId: LUIS, startTime: shopIso(lima("10:00")) };
+  const proposal = await call("reservar_cita", args, { ...me(), prepareBooking: true });
+  expect(proposal).toMatchObject({ ok: false, error: "BOOKING_OFFER" });
+  expect(w.appointments.size).toBe(0);
+  if (proposal.ok) throw new Error("Propuesta inesperada");
+  const confirmed = await call("reservar_cita", (proposal.data as { booking: unknown }).booking);
+  expect(confirmed).toMatchObject({ ok: true, data: { group: expect.any(Array) } });
+  const saved = [...w.appointments.values()];
+  expect(saved).toHaveLength(2);
+  expect(saved[0].groupId).toBe(saved[1].groupId);
+  expect(saved[0].slot.end).toEqual(saved[1].slot.start);
+  expect(saved[1].isServicePendingDefinition).toBe(true);
+  const other = await call("listar_catalogo_y_mis_citas", {}, { verifiedPhone: OTHER, now: NOW });
+  expect(other).toMatchObject({ ok: true, data: { myActiveAppointments: [] } });
 });
 
 describe("consultar_huecos_dinamicos", () => {

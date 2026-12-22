@@ -94,7 +94,7 @@ export class DrizzleQueueRepository {
     const statuses = await Promise.all(candidates.map((staff) => loadBusinessHoursStatus(scheduleQueries(db), staff.id, now)));
     if (!statuses.some((status) => status.isWithinBusinessHours)) return { result: "conflict" };
     const catalog = (await db.select().from(services).where(and(eq(services.active, true),
-      eq(services.area, input.area === "SPA" ? "spa" : "barberia")))).filter((service) => service.id !== CONSULTATION_CUT_ID);
+      eq(services.area, input.area === "SPA" ? "spa" : "barberia"))).for("share")).filter((service) => service.id !== CONSULTATION_CUT_ID);
     const service = catalog.find((row) => row.id === input.serviceId);
     if (input.serviceId && !service) return { result: "not-found" };
     const rows = await db.select({ maximum: sql<number>`coalesce(max(${waitingQueue.position}), 0)` }).from(waitingQueue);

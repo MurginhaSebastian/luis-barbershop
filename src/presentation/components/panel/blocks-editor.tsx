@@ -112,5 +112,3 @@ export function BlocksEditor(props: {
     </section>
   );
 }
-
-

@@ -32,6 +32,19 @@ async function whatsappMessage(context: BrowserContext, click: () => Promise<voi
   return text;
 }
 
+test("agenda muestra citas de grupo y cliente sin WhatsApp", async ({ page }) => {
+  const day = await seedDay();
+  await withE2eDatabase(async (db) => {
+    await db.query("UPDATE appointments SET group_id = '50000000-0000-4000-8000-000000000001' WHERE customer_name IN ('Cliente largo', 'Cliente de Keyler')");
+    await db.query("UPDATE customers SET phone = NULL WHERE name = 'Cliente largo'");
+  });
+  await login(page);
+  await page.goto(`/panel?vista=dia&dia=${day}`);
+  await expect(page.getByText(/Grupo 1\/2|Grupo 2\/2/).first()).toBeVisible();
+  await page.getByRole("button", { name: /Cliente largo/ }).first().click();
+  await expect(page.getByText("Sin WhatsApp", { exact: true })).toBeVisible();
+});
+
 test.describe("acceso", () => {
   test("sin sesión no se ve la agenda", async ({ page }) => {
     await page.goto("/panel");
@@ -560,18 +573,18 @@ test.describe("chats", () => {
     await accessible(page, "chats escritorio");
   });
 
-  test("Atender yo pausa el asistente y Reactivar asistente lo quita", async ({ page }) => {
+  test("Atender yo pausa el asistente y Reactivar bot lo quita", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await login(page);
     await page.goto(`/panel/chats?c=${ANA}`);
     const thread = page.getByRole("region", { name: "Conversación" });
     await thread.getByRole("button", { name: "Atender yo" }).click();
-    await expect(thread.getByRole("status")).toContainText(/Luis atendiendo · asistente en pausa hasta \d{2}:\d{2}/);
+    await expect(thread.getByRole("status")).toContainText(/Bot pausado · pausa manual hasta \d{2}:\d{2}/);
     await expect(thread.getByRole("button", { name: "Atender yo" })).toHaveCount(0);
     await accessible(page, "chat en pausa");
-    await thread.getByRole("button", { name: "Reactivar asistente" }).click();
+    await thread.getByRole("button", { name: "Reactivar bot" }).click();
     await expect(thread.getByRole("button", { name: "Atender yo" })).toBeVisible();
-    await expect(thread.getByRole("status")).not.toContainText("en pausa");
+    await expect(thread.getByRole("status")).not.toContainText("Bot pausado");
   });
 
   test("buscador y filtro Por responder", async ({ page }) => {
