@@ -12,6 +12,10 @@ export const waitingQueue = pgTable("waiting_queue", {
   serviceId: uuid("service_id").references(() => services.id),
   durationMinutes: integer("duration_minutes").notNull(),
   isServicePendingDefinition: boolean("is_service_pending_definition").notNull(),
+  voidedAt: timestamp("voided_at", { withTimezone: true, mode: "date" }),
+  voidedByStaffId: uuid("voided_by_staff_id").references(() => barbers.id),
+  voidedReason: text("voided_reason"),
+  ownerAlertAt: timestamp("owner_alert_at", { withTimezone: true, mode: "date" }),
   createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
 }, (t) => [
   index("waiting_queue_area_position_idx").on(t.area, t.position),

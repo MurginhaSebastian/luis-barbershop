@@ -11,7 +11,8 @@ const accountFields = {
   staffId: barbers.id, name: barbers.name, slug: barbers.slug, area: barbers.area,
   role: barbers.role, isActive: barbers.active, tokenVersion: barbers.tokenVersion,
 };
-const stationFields = { staffId: barbers.id, slug: barbers.slug, name: barbers.name, area: barbers.area };
+const permissions = { allowStaffVoidActiveCut: barbers.allowStaffVoidActiveCut, allowStaffDeleteWaiting: barbers.allowStaffDeleteWaiting };
+const stationFields = { ...permissions, staffId: barbers.id, slug: barbers.slug, name: barbers.name, area: barbers.area };
 
 export class DrizzleStaffRepository implements StaffPinRepository, StaffManagementRepository {
   constructor(private readonly db: Db) {}
@@ -41,7 +42,7 @@ export class DrizzleStaffRepository implements StaffPinRepository, StaffManageme
   }
 
   listTeam() {
-    return this.db.select({ ...accountFields, areas: barbers.areas,
+    return this.db.select({ ...accountFields, ...permissions, areas: barbers.areas,
       upcoming: sql<number>`(select count(*)::integer from ${appointments} as future
         where future.barber_id = "barbers"."id" and future.ends_at > now()
         and future.status in ('PENDING', 'CONFIRMED', 'AT_RISK', 'IN_PROGRESS'))`,
@@ -58,7 +59,7 @@ export class DrizzleStaffRepository implements StaffPinRepository, StaffManageme
       const now = new Date();
       if (!changes.id) {
         const id = crypto.randomUUID();
-        await tx.insert(barbers).values({ id, slug: `staff-${id}`, name: changes.name, areas: areas ?? [area], active: changes.isActive });
+        await tx.insert(barbers).values({ id, slug: `staff-${id}`, name: changes.name, areas: areas ?? [area], active: changes.isActive, allowStaffVoidActiveCut: changes.allowStaffVoidActiveCut, allowStaffDeleteWaiting: changes.allowStaffDeleteWaiting });
         return true;
       }
       const [profile] = await tx.select({ role: barbers.role, areas: barbers.areas, active: barbers.active }).from(barbers)
@@ -66,6 +67,7 @@ export class DrizzleStaffRepository implements StaffPinRepository, StaffManageme
       if (!profile || (profile.role === "OWNER" && !changes.isActive)) return false;
       await tx.update(barbers).set({
         name: changes.name, areas: areas ?? (profile.areas[0] === area ? profile.areas : [area]), active: changes.isActive, updatedAt: now,
+        allowStaffVoidActiveCut: changes.allowStaffVoidActiveCut, allowStaffDeleteWaiting: changes.allowStaffDeleteWaiting,
         ...(profile.active !== changes.isActive && { tokenVersion: sql`${barbers.tokenVersion} + 1` }),
       }).where(eq(barbers.id, changes.id));
       return true;
