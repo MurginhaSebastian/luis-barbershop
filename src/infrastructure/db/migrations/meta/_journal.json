@@ -183,6 +183,13 @@
       "when": 1797903727507,
       "tag": "0025_group_metadata_and_optional_phone",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797903847892,
+      "tag": "0026_waiting_queue_owner_actions",
+      "breakpoints": true
     }
   ]
 }
