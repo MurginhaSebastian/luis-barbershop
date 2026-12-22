@@ -16,7 +16,7 @@ import { GetAvailableSlotsUseCase } from "@/application/use-cases/booking/get-av
 import { BookFromPanelUseCase } from "@/application/use-cases/booking/book-from-panel";
 import { CreateAppointmentUseCase } from "@/application/use-cases/booking/create-appointment";
 import { BookingConfirmationUseCase } from "@/application/use-cases/booking/booking-confirmation";
-import { AssistantPauseUseCase } from "@/application/use-cases/assistant/assistant-pause";
+import { AssistantPauseUseCase, autoResumeMinutes } from "@/application/use-cases/assistant/assistant-pause";
 import { ConfirmationCycleUseCase } from "@/application/use-cases/booking/confirmation-cycle";
 import { GetChatsUseCase } from "@/application/use-cases/chats/get-chats";
 import { GetCatalogUseCase } from "@/application/use-cases/catalog/get-catalog";
@@ -41,6 +41,7 @@ import { DrizzleProcessedMessageRepository, type QueuedMessage } from "./db/repo
 import { readWhatsAppConfig, WhatsAppCloudSender } from "./whatsapp/whatsapp-cloud";
 import type { IMessagingService } from "@/application/ports/messaging";
 import { withDevReplies } from "./whatsapp/dev-replies";
+import { getOwnerAssistant } from "./owner-assistant";
 import { WhatsAppMediaNotice } from "./whatsapp/media-notice";
 
 const devReplies = (m: IMessagingService) => (process.env.NODE_ENV !== "production" ? withDevReplies(m) : m);
@@ -80,7 +81,7 @@ export function getUseCases() {
   const getAvailableSlots = new GetAvailableSlotsUseCase(deps);
   const createAppointment = new CreateAppointmentUseCase(deps);
   const bookingConfirmation = new BookingConfirmationUseCase(deps);
-  const assistantPause = new AssistantPauseUseCase(deps);
+  const assistantPause = new AssistantPauseUseCase({ ...deps, autoResumeMinutes: autoResumeMinutes(process.env), ownerPhone: whatsapp?.ownerPhone });
   const botTools = new BotToolExecutor({
     ...deps,
     availability: getAvailableSlots,
@@ -171,8 +172,13 @@ export function getWhatsAppInbox() {
   const worker = new DrizzleProcessedMessageRepository(getWhatsAppQueueDb());
   const queue = (batcher ??= new MessageBatcher({
     flush: async ({ from }, ids) => {
-      const { incomingMessages, managePush } = getUseCases();
-      const outcome = await worker.runQueued(from, ids, (messages) => incomingMessages.handleQueued(joinMessages(messages)));
+      const cases = getUseCases();
+      const { incomingMessages, managePush } = cases;
+      const whatsapp = getWhatsAppConfig();
+      const owner = whatsapp?.ownerPhone && from === whatsapp.ownerPhone
+        ? getOwnerAssistant({ ...whatsapp, ownerPhone: whatsapp.ownerPhone }, cases) : null;
+      const outcome = await worker.runQueued(from, ids, (messages) => owner
+        ? owner.handleMessage(joinMessages(messages)) : incomingMessages.handleQueued(joinMessages(messages)));
       if (outcome?.kind === "confirmed" || outcome?.kind === "cancelled") {
         const { kind, appointment } = outcome;
         await (kind === "confirmed" ? managePush.notifyConfirmed(appointment) : managePush.notifyCancelled(appointment))
