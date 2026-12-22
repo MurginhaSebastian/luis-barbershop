@@ -28,7 +28,7 @@ export class GetStationDayUseCase {
     const range = shopDayRange(shopDateOf(now));
     const [appointments, services, completedCount, hours, blocks] = await Promise.all([
       this.deps.appointments.findByBarberInRange(profile.staffId, range),
-      canOperate ? this.deps.services.findAllActive() : [],
+      canOperate || actor.role === "OWNER" ? this.deps.services.findAllActive() : [],
       this.deps.countCompleted(profile.staffId, range),
       loadBusinessHoursStatus(this.deps.schedule, profile.staffId, now),
       this.deps.schedule.findBlocksFrom?.(now) ?? [],
@@ -40,6 +40,7 @@ export class GetStationDayUseCase {
       start: a.slot.start, end: a.slot.end, status: a.status, source: a.source, startedAt: a.startedAt,
       durationMinutes: a.isServicePendingDefinition ? a.slot.durationMinutes : totalDuration(a.services),
       isServicePendingDefinition: a.isServicePendingDefinition,
+      groupId: a.groupId,
       ...(flags && { shortDurationFlag: flags.has(a.id) }),
     });
     const timeline = today.map(view).sort((a, b) => a.start.getTime() - b.start.getTime());
@@ -56,6 +57,7 @@ export class GetStationDayUseCase {
       timeline,
       completedCount,
       canOperate,
+      canManageQueued: canOperate || actor.role === "OWNER",
       isWithinBusinessHours: hours.isWithinBusinessHours,
       nextOpeningLabel: hours.nextOpeningLabel,
       businessHoursMessage: hours.businessHoursMessage,
@@ -67,5 +69,6 @@ export class GetStationDayUseCase {
 }
 
 export type StationDay = NonNullable<Awaited<ReturnType<GetStationDayUseCase["execute"]>>>;
+
 
 
