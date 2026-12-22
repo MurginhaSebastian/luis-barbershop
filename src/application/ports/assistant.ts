@@ -8,6 +8,7 @@ export interface IncomingMessage {
   text: string;
   /** `text-only` pide una respuesta fija; `audio` se conserva para mensajes ya encolados. */
   media?: true | "text-only" | "audio";
+  audioId?: string;
 }
 
 export type MessageOutcome =
