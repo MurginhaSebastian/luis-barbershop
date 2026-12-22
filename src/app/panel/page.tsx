@@ -10,6 +10,9 @@ import { AutoRefresh } from "@/presentation/components/panel/auto-refresh";
 import { EarlyClosure } from "@/presentation/components/panel/early-closure";
 import { PushToggle } from "@/presentation/components/panel/push-toggle";
 import { STATUS } from "@/presentation/components/panel/appointment-status";
+import { getDb } from "@/infrastructure/db/client";
+import { DrizzleQueueRepository } from "@/infrastructure/db/repositories/queue-repository";
+import { QueueControls } from "@/presentation/components/panel/queue-controls";
 import { StationCard } from "@/presentation/components/panel/station-card";
 import { StationShare } from "@/presentation/components/panel/station-share";
 import { StationTimeline } from "@/presentation/components/panel/station-timeline";
@@ -86,7 +89,7 @@ async function OwnerStations({ owner, now, params }: {
   owner: StaffSession; now: Date; params: Awaited<PageProps<"/panel">["searchParams"]>;
 }) {
   const { listActiveStations, getStationDay } = getUseCases();
-  const profiles = await listActiveStations();
+  const [profiles, waiting] = await Promise.all([listActiveStations(), new DrizzleQueueRepository(getDb()).list()]);
   const days = (await Promise.all(profiles.map((profile) => getStationDay.execute(owner, profile, now))))
     .filter((day) => day !== null);
   const columns = Object.entries(STATION_LABELS);
@@ -107,6 +110,10 @@ async function OwnerStations({ owner, now, params }: {
           return day ? (
             <div key={slug} className="space-y-2">
               <StationCard day={day} asOf={now.getTime()} />
+              <QueueControls area={day.profile.area} staffId={day.profile.staffId}
+                entries={waiting.filter((entry) => entry.staffId === day.profile.staffId)}
+                general={waiting.filter((entry) => !entry.staffId && entry.area === day.profile.area)}
+                services={day.services} profiles={profiles} enabled={day.isWithinBusinessHours} occupied={Boolean(day.live)} owner />
               <details className="rounded-lg border border-dark-outline p-2">
                 <summary className="cursor-pointer p-1 text-sm text-gold">Enlace y QR · {day.profile.name}</summary>
                 <StationShare links={stationLinks(number, day.profile)} name={day.profile.name} />
@@ -119,6 +126,16 @@ async function OwnerStations({ owner, now, params }: {
             </article>
           );
         })}
+      </section>
+      <section className="grid gap-4 md:grid-cols-2" aria-label="Cola general">
+        {(["BARBERIA", "SPA"] as const).map((area) => (
+          <div key={area} className="rounded-xl border border-dark-outline p-4">
+            <h3 className="font-headline text-lg">Cola general · {area === "BARBERIA" ? "Barbería" : "Spa"}</h3>
+            <QueueControls area={area} staffId={null} entries={waiting.filter((entry) => !entry.staffId && entry.area === area)}
+              services={days.find((day) => day.profile.area === area)?.services ?? []} profiles={profiles}
+              enabled={days.some((day) => day.profile.area === area && day.isWithinBusinessHours)} owner />
+          </div>
+        ))}
       </section>
       <div className="flex flex-wrap items-center gap-4">
         <Link href="/panel/reservar" className="inline-flex min-h-11 items-center rounded-lg bg-gold px-4 font-semibold text-black">
@@ -150,3 +167,4 @@ async function OwnerStations({ owner, now, params }: {
     </div>
   );
 }
+

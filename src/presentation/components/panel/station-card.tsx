@@ -9,6 +9,7 @@ import type { StationCommand, StationProfile } from "@/application/ports/reposit
 import type { StationDay } from "@/application/use-cases/agenda/get-station-day";
 import type { AppointmentSource } from "@/core/entities/appointment";
 import { cn } from "@/presentation/lib/utils";
+import { AbsenceControls } from "./absence-controls";
 
 const sourceLabels: Record<AppointmentSource, string> = {
   WHATSAPP: "WhatsApp", PANEL: "Panel", WALK_IN: "Al paso", LEGACY: "Canal sin registrar",
@@ -96,15 +97,16 @@ export function StationCard({ day, asOf, staff }: { day: StationDay; asOf: numbe
   const staffId = profile.staffId;
   return (
     <article className={cn("space-y-4 rounded-xl border bg-dark-elevated p-4 text-on-dark-elevated sm:p-5",
-      live ? "border-gold/55" : next ? "border-sky-400/45" : "border-emerald-400/45")}>
+      day.absenceId ? "opacity-70 border-dark-outline" : live ? "border-gold/55" : next ? "border-sky-400/45" : "border-emerald-400/45")}>
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="break-words font-headline text-lg">{day.label}{!staff && ` • ${profile.name}`}</h2>
           <span className={cn("inline-block rounded-full px-2 py-1 text-xs font-semibold",
             live ? "bg-gold/15 text-gold" : next ? "bg-sky-400/15 text-sky-200" : "bg-emerald-400/15 text-emerald-200")}>
-            {live ? "En silla" : next ? "Próximo turno" : "Libre"}
+            {day.absenceId ? "Ausente hoy" : live ? "En silla" : next ? "Próximo turno" : "Libre"}
           </span>
         </div>
+        {!staff && <AbsenceControls staffId={profile.staffId} name={profile.name} absenceId={day.absenceId} />}
         <StationIllustration key={profile.slug ?? profile.staffId} profile={profile} occupied={Boolean(live)} />
       </div>
       {live ? (
@@ -118,8 +120,21 @@ export function StationCard({ day, asOf, staff }: { day: StationDay; asOf: numbe
               className="block h-2 w-full overflow-hidden rounded-full accent-gold" />
             <p className="text-xs text-dark-muted">{remaining ? `${remaining} min restantes aprox.` : "Tiempo estimado cumplido"}</p>
           </div>
-          {canOperate && <button type="button" className={actionClass} disabled={busy}
-            onClick={() => void operate({ action: "finish", staffId, appointmentId: live.id })}>✓ Terminar corte</button>}
+          {canOperate && live.isServicePendingDefinition && (
+            <div className="space-y-2">
+              <label className="grid gap-1 text-sm">Servicio real
+                <select value={serviceId} onChange={(event) => setServiceId(event.target.value)}
+                  className="min-h-11 rounded-lg border border-dark-outline bg-dark-canvas px-3">
+                  <option value="">Elige el servicio</option>
+                  {services.map((service) => <option key={service.id} value={service.id}>{service.name}</option>)}
+                </select>
+              </label>
+              <button type="button" disabled={busy || !serviceId} className="min-h-10 rounded-lg border border-dark-outline px-3 disabled:opacity-50"
+                onClick={() => void operate({ action: "define-service", staffId, appointmentId: live.id, serviceId })}>Definir servicio</button>
+            </div>
+          )}
+          {canOperate && <button type="button" className={actionClass} disabled={busy || (live.isServicePendingDefinition && !serviceId)}
+            onClick={() => void operate({ action: "finish", staffId, appointmentId: live.id, ...(live.isServicePendingDefinition ? { serviceId } : {}) })}>✓ Terminar corte</button>}
         </>
       ) : next ? (
         <>
@@ -178,3 +193,5 @@ export function StationCard({ day, asOf, staff }: { day: StationDay; asOf: numbe
     </article>
   );
 }
+
+

@@ -6,6 +6,9 @@ import { STAFF_AREA_LABEL } from "@/core/entities/staff-access";
 import { getAssistantWhatsApp, getUseCases } from "@/infrastructure/container";
 import { AutoRefresh } from "@/presentation/components/panel/auto-refresh";
 import { EarlyClosure } from "@/presentation/components/panel/early-closure";
+import { getDb } from "@/infrastructure/db/client";
+import { DrizzleQueueRepository } from "@/infrastructure/db/repositories/queue-repository";
+import { QueueControls } from "@/presentation/components/panel/queue-controls";
 import { StationCard } from "@/presentation/components/panel/station-card";
 import { StationShare } from "@/presentation/components/panel/station-share";
 import { StationTimeline } from "@/presentation/components/panel/station-timeline";
@@ -35,10 +38,11 @@ async function StaffDay({ searchParams }: Pick<PageProps<"/panel/mi-silla">, "se
   const date = z.iso.date().catch(today).parse(params.dia);
   const view = z.enum(["dia", "semana"]).catch("dia").parse(params.vista);
   const useCases = getUseCases();
-  const [day, calendar, closure] = await Promise.all([
+  const [day, calendar, closure, waiting] = await Promise.all([
     useCases.getStationDay.execute(account, profile, now),
     useCases.getAgenda.executePersonal(account, date, view),
     useCases.earlyClosure.status(now),
+    new DrizzleQueueRepository(getDb()).list(),
   ]);
   if (!day) return null;
   return (
@@ -52,6 +56,9 @@ async function StaffDay({ searchParams }: Pick<PageProps<"/panel/mi-silla">, "se
       </header>
       <EarlyClosure status={closure} />
       <StationCard day={day} asOf={now.getTime()} staff />
+      <QueueControls area={area} staffId={staffId} entries={waiting.filter((entry) => entry.staffId === staffId)}
+        general={waiting.filter((entry) => !entry.staffId && entry.area === area)} services={day.services}
+        enabled={day.isWithinBusinessHours} occupied={Boolean(day.live)} />
       <section aria-label="Mi calendario" className="min-w-0 rounded-lg bg-light-canvas p-2 text-on-light-card sm:p-3">
         <AgendaCalendar agenda={calendar} date={date} today={today} />
       </section>
@@ -64,3 +71,4 @@ async function StaffDay({ searchParams }: Pick<PageProps<"/panel/mi-silla">, "se
     </div>
   );
 }
+
