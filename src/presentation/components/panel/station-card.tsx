@@ -95,6 +95,7 @@ export function StationCard({ day, asOf, staff }: { day: StationDay; asOf: numbe
   const elapsed = live?.startedAt ? Math.max(0, (Math.max(clock, asOf) - live.startedAt.getTime()) / 60_000) : 0;
   const remaining = Math.max(0, Math.ceil(estimate - elapsed));
   const staffId = profile.staffId;
+  const canFinish = canOperate || (!staff && live?.source === "WALK_IN" && Boolean(live.groupId));
   return (
     <article className={cn("space-y-4 rounded-xl border bg-dark-elevated p-4 text-on-dark-elevated sm:p-5",
       day.absenceId ? "opacity-70 border-dark-outline" : live ? "border-gold/55" : next ? "border-sky-400/45" : "border-emerald-400/45")}>
@@ -120,7 +121,7 @@ export function StationCard({ day, asOf, staff }: { day: StationDay; asOf: numbe
               className="block h-2 w-full overflow-hidden rounded-full accent-gold" />
             <p className="text-xs text-dark-muted">{remaining ? `${remaining} min restantes aprox.` : "Tiempo estimado cumplido"}</p>
           </div>
-          {canOperate && live.isServicePendingDefinition && (
+          {canFinish && live.isServicePendingDefinition && (
             <div className="space-y-2">
               <label className="grid gap-1 text-sm">Servicio real
                 <select value={serviceId} onChange={(event) => setServiceId(event.target.value)}
@@ -133,7 +134,7 @@ export function StationCard({ day, asOf, staff }: { day: StationDay; asOf: numbe
                 onClick={() => void operate({ action: "define-service", staffId, appointmentId: live.id, serviceId })}>Definir servicio</button>
             </div>
           )}
-          {canOperate && <button type="button" className={actionClass} disabled={busy || (live.isServicePendingDefinition && !serviceId)}
+          {canFinish && <button type="button" className={actionClass} disabled={busy || (live.isServicePendingDefinition && !serviceId)}
             onClick={() => void operate({ action: "finish", staffId, appointmentId: live.id, ...(live.isServicePendingDefinition ? { serviceId } : {}) })}>✓ Terminar corte</button>}
         </>
       ) : next ? (
@@ -193,5 +194,6 @@ export function StationCard({ day, asOf, staff }: { day: StationDay; asOf: numbe
     </article>
   );
 }
+
 
 

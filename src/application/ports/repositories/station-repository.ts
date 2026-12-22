@@ -29,9 +29,11 @@ export interface StationAppointment {
   durationMinutes: number;
   shortDurationFlag?: boolean;
   isServicePendingDefinition?: boolean;
+  groupId?: string | null;
 }
 
 export interface IStationRepository {
   operate(actor: StaffSession, command: StationCommand, now: () => Date): Promise<StationResult>;
 }
+
 

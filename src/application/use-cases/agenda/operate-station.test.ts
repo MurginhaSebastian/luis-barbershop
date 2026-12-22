@@ -14,8 +14,8 @@ test("un STAFF no llega al repositorio al intentar operar otra silla", async () 
   expect(await useCase.execute(staff, command)).toBe("forbidden");
   expect(operate).not.toHaveBeenCalled();
   const owner = { ...staff, role: "OWNER" } as const;
-  expect(await useCase.execute(owner, command)).toBe("forbidden");
-  expect(operate).not.toHaveBeenCalled();
+  expect(await useCase.execute(owner, command)).toBe("ok");
+  expect(operate).toHaveBeenCalledWith(owner, command, clock);
   expect(await useCase.execute(owner, { ...command, staffId: owner.staffId })).toBe("ok");
   expect(operate).toHaveBeenCalledWith(owner, { ...command, staffId: owner.staffId }, clock);
 });
@@ -31,3 +31,4 @@ test("la alerta requiere una atención estrictamente menor al 35 % de lo reserva
   expect(isShortService(start, new Date("2026-12-17T15:13:59Z"), 40)).toBe(true);
   expect(isShortService(start, new Date("2026-12-17T15:14:00Z"), 40)).toBe(false);
 });
+

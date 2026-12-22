@@ -21,7 +21,7 @@ export async function POST(request: Request): Promise<Response> {
   const parsed = commandSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return Response.json({ error: "Revisa los datos de la atención." }, { status: 400 });
   const command = parsed.data;
-  if (!canOperateStation(session, command.staffId)) {
+  if (!canOperateStation(session, command.staffId) && !(session.role === "OWNER" && ["seat-queue", "define-service", "finish"].includes(command.action))) {
     return Response.json({ error: "Solo puedes operar tu silla." }, { status: 403 });
   }
   try {
@@ -39,4 +39,5 @@ export async function POST(request: Request): Promise<Response> {
     throw error;
   }
 }
+
 

@@ -36,7 +36,7 @@ export class DrizzleStationRepository implements IStationRepository {
   }
 
   async operate(actor: StaffSession, command: StationCommand, clock: () => Date): Promise<StationResult> {
-    if (!canOperateStation(actor, command.staffId)) return "forbidden";
+    if (!canOperateStation(actor, command.staffId) && !(actor.role === "OWNER" && ["seat-queue", "define-service", "finish"].includes(command.action))) return "forbidden";
     try {
       return await this.db.transaction(async (tx) => {
         await lockBarber(tx, command.staffId);
@@ -54,6 +54,7 @@ export class DrizzleStationRepository implements IStationRepository {
         const [occupied] = await tx.select().from(appointments)
           .where(and(scope, eq(appointments.status, "IN_PROGRESS")));
         if (command.action === "finish" || command.action === "define-service") {
+          if (!canOperateStation(actor, station.id) && !(occupied?.source === "WALK_IN" && occupied.groupId)) return "forbidden";
           if (!occupied || occupied.id !== command.appointmentId || !occupied.startedAt || now < occupied.startedAt) return "conflict";
           if (occupied.isServicePendingDefinition || command.action === "define-service") {
             if (!command.serviceId) return "conflict";
@@ -99,7 +100,7 @@ export class DrizzleStationRepository implements IStationRepository {
           await tx.insert(customers).values({ id: customerId, name: entry.name, phone: null });
           await tx.insert(appointments).values({ id, barberId: station.id, customerId, customerName: entry.name,
             startsAt: slot.start, endsAt: slot.end, status: "IN_PROGRESS", source: "WALK_IN", startedAt: now,
-            createdByStaffId: actor.staffId, isServicePendingDefinition: !service });
+            createdByStaffId: actor.staffId, groupId: entry.groupId, isServicePendingDefinition: !service });
           if (service) await tx.insert(appointmentServices).values({ appointmentId: id, position: 0, serviceId: service.id,
             name: service.name, durationMinutes: entry.durationMinutes, priceCents: service.priceCents });
           await tx.delete(waitingQueue).where(eq(waitingQueue.id, entry.id));
@@ -151,4 +152,5 @@ export class DrizzleStationRepository implements IStationRepository {
     return "ok";
   }
 }
+
 
