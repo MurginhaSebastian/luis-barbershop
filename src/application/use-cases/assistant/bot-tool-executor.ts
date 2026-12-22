@@ -449,10 +449,9 @@ export class BotToolExecutor {
       const requested = await this.deps.barbers.findById(args.barberId);
       if (requested?.areas?.[0] === "spa") return fail("INVALID_ARGUMENTS", "¿Qué servicio de Spa deseas? Así reviso la disponibilidad con ese profesional.");
     }
-    const serviceIds = args.serviceIds ?? await this.baseCutIds();
-    if (!serviceIds.length) return fail("DOMAIN_ERROR", "¿Qué corte quieres hacerte? Así reviso si hay cupo a esa hora.");
-    const services = await loadBookableServices(this.deps.services, serviceIds, context.allowConsultation);
-    const query = { barberId: args.barberId ?? null, serviceIds, date: args.date, ...(context.allowConsultation && { allowConsultation: true }) };
+    const serviceIds = args.serviceIds ?? [];
+    const services = args.serviceIds ? await loadBookableServices(this.deps.services, serviceIds, context.allowConsultation) : [];
+    const query = { barberId: args.barberId ?? null, serviceIds, date: args.date, pendingService: !args.serviceIds, ...(context.allowConsultation && { allowConsultation: true }) };
     const closedToday = args.date === shopDateOf(context.now) && (await this.deps.schedule?.findBlocksFrom(context.now))
       ?.some((block) => isEarlyClosure(block, context.now));
     if (closedToday) {
@@ -500,15 +499,6 @@ export class BotToolExecutor {
       nextFree: !slots.length && remaining > 0 && alt.nextFree ? { date: alt.nextFree.date, slots: options(alt.nextFree.slots, remaining) } : null,
     };
     return { ok: true, data: { ...base, slots: options(slots, limit - otherBarbers.reduce((n, b) => n + b.slots.length, 0)), alternatives } };
-  }
-
-  private async baseCutIds(): Promise<string[]> {
-    const cuts = (await this.deps.services.findAllActive()).filter((s) => s.active && s.area !== "spa" && s.id !== CONSULTATION_CUT_ID);
-    for (const label of [/^(?:corte )?cl[aá]sico$/i, /^corte(?: de cabello| est[aá]ndar)?$/i, /^fade$/i]) {
-      const cut = cuts.find((s) => label.test(s.name.trim()));
-      if (cut) return [cut.id];
-    }
-    return [];
   }
 
   /** Citas futuras del celular verificado que aún cuentan: pendientes, confirmadas o en riesgo. */

@@ -186,7 +186,7 @@ describe("listar_catalogo_y_mis_citas", () => {
           {
             id: id(31),
             startTime: "2026-11-12T11:00:00-05:00",
-            endTime: "2026-11-12T11:30:00-05:00",
+            endTime: "2026-11-12T11:45:00-05:00",
             when: expect.stringContaining("11:00"),
             status: "PENDING",
             barberName: "Luis",
@@ -229,7 +229,7 @@ describe("consultar_huecos_dinamicos", () => {
   test("sin servicio usa la duración real del corte base de Barbería sin crear cita", async () => {
     w.deps.schedule.findBusinessHours = async () => [{ openMinute: 1080, closeMinute: 1200 }];
     const result = await call("consultar_huecos_dinamicos", { date: "2026-11-12", time: "19:00", limit: 2 });
-    expect(result).toMatchObject({ ok: true, data: { totalDurationMinutes: 30, slots: [{ time: "19:00" }, { time: "18:30" }] } });
+    expect(result).toMatchObject({ ok: true, data: { totalDurationMinutes: 45, slots: [{ time: "19:00" }, { time: "18:30" }] } });
     expect(w.appointments.size).toBe(0);
   });
   test("la duración es la suma de los servicios y las horas van en hora de Lima con su desfase", async () => {
@@ -237,9 +237,9 @@ describe("consultar_huecos_dinamicos", () => {
     const result = await call("consultar_huecos_dinamicos", { serviceIds: [CORTE, CEJAS], date: "2026-11-12", barberId: LUIS });
     expect(result).toMatchObject({ ok: true, data: { date: "2026-11-12", totalDurationMinutes: 45 } });
     const { slots } = (result as { data: { slots: { startTime: string; time: string }[] } }).data;
-    // 10:30 justo al terminar la cita de 10:00; devuelve hasta tres opciones.
-    expect(slots.map((s) => s.time)).toEqual(["10:30", "11:00", "11:30"]);
-    expect(slots[0].startTime).toBe("2026-11-12T10:30:00-05:00");
+    // 10:45 justo al terminar la cita de 10:00; devuelve hasta tres opciones.
+    expect(slots.map((s) => s.time)).toEqual(["10:45", "11:00", "11:30"]);
+    expect(slots[0].startTime).toBe("2026-11-12T10:45:00-05:00");
   });
 
   type FranjaData = { slots: { time: string }[]; noSlotsInFranja?: boolean; otherSlots?: { time: string }[] };
@@ -324,7 +324,7 @@ describe("consultar_huecos_dinamicos", () => {
     w.book(id(68), OTHER, lima("10:00"));
     const reservation = w.appointments.get(id(68))!;
     w.appointments.set(id(68), Appointment.restore({ ...reservation, status: AppointmentStatus.IN_PROGRESS, source: "WALK_IN", startedAt: lima("10:00") }));
-    at("10:31");
+    at("10:46");
     const args = { serviceIds: [CORTE], date: "2026-11-12", barberId: LUIS, time: "11:00" };
     expect(await call("consultar_huecos_dinamicos", args)).toMatchObject({ ok: true, data: { slots: [], requestedTimeAvailable: false } });
     w.appointments.set(id(68), Appointment.restore({ ...reservation, status: AppointmentStatus.COMPLETED }));
@@ -550,7 +550,7 @@ describe("confirmar_asistencia", () => {
     const result = await call("confirmar_asistencia");
     expect(result).toMatchObject({ ok: false, error: "SLOT_ALREADY_TAKEN_BY_ANOTHER_CUSTOMER" });
     const { nextSlots } = (result as { data: { nextSlots: { time: string }[] } }).data;
-    expect(nextSlots.map((s) => s.time)).toEqual(["10:30", "11:00", "11:30"]);
+    expect(nextSlots.map((s) => s.time)).toEqual(["10:45", "11:00", "11:30"]);
   });
 
   test("sin nada que confirmar no dice que otro tomó su hora: NO_APPOINTMENTS_TO_CONFIRM", async () => {
