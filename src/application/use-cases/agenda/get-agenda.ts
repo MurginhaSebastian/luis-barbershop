@@ -58,7 +58,7 @@ export type CalendarAgenda = Pick<Agenda, "view" | "days" | "open" | "blocks" | 
 const mondayOf = (date: string) => addDays(date, -((shopWeekday(date) + 6) % 7));
 
 /** Una reserva de paso sin celular guarda un marcador interno único: en la agenda sale vacío. */
-const numericPhone = (phone: string | undefined) => (phone && /^\d+$/.test(phone) ? phone : "");
+const numericPhone = (phone: string | null | undefined) => (phone && /^\d+$/.test(phone) ? phone : "");
 
 function visibleDays(date: string, view: AgendaView): string[] {
   if (view === "dia") return [date];

@@ -134,7 +134,7 @@ export class BookFromPanelUseCase {
     const raw = input.phone?.trim() ?? "";
     if (!raw) {
       const id = crypto.randomUUID();
-      return this.deps.customers.save({ id, name: input.name.trim(), phone: `sin-celular:${id}` });
+      return this.deps.customers.save({ id, name: input.name.trim(), phone: null });
     }
     const phone = normalizePhone(raw);
     const existing = await this.deps.customers.findByPhone(phone);

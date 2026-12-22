@@ -47,7 +47,7 @@ function makeRepos(appointments: Appointment[]) {
     customers: {
       findByIds: async () => [{ id: "c1", name: "María", phone: "51900000001" }],
       findByPhone: async () => null,
-      save: async (c: { id: string; name: string; phone: string }) => c,
+      save: async (c: { id: string; name: string; phone: string | null }) => c,
     },
     barbers: {
       findByIds: async () => [

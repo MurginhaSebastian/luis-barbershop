@@ -98,7 +98,7 @@ export const customers = pgTable("customers", {
   id: uuid().primaryKey(),
   name: text().notNull(),
   /** Normalizado con normalizePhone del dominio. */
-  phone: text().notNull().unique(),
+  phone: text().unique(),
 });
 
 /** Horario común de la barbería; varios tramos por día permiten partir la jornada. */
@@ -160,10 +160,13 @@ export const appointments = pgTable(
     createdByStaffId: uuid("created_by_staff_id").references(() => barbers.id),
     completedByStaffId: uuid("completed_by_staff_id").references(() => barbers.id),
     shortDurationFlag: boolean("short_duration_flag").notNull().default(false),
+    groupId: uuid("group_id"),
+    isServicePendingDefinition: boolean("is_service_pending_definition").notNull().default(false),
   },
   (t) => [
     check("appointments_range", sql`${t.endsAt} > ${t.startsAt}`),
     index("appointments_barber_starts_idx").on(t.barberId, t.startsAt),
+    index("appointments_group_idx").on(t.groupId),
     uniqueIndex("appointments_one_in_chair_idx").on(t.barberId).where(sql`${t.status} = 'IN_PROGRESS'`),
   ],
 );

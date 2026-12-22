@@ -176,6 +176,13 @@
       "when": 1797822750482,
       "tag": "0024_mini_operativo_panel",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797903727507,
+      "tag": "0025_group_metadata_and_optional_phone",
+      "breakpoints": true
     }
   ]
 }

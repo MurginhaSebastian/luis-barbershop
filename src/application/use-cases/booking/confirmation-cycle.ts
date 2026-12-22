@@ -77,10 +77,11 @@ export class ConfirmationCycleUseCase {
     if (due.length === 0) return;
     const customers = await this.deps.customers.findByIds(due.map((d) => d.appointment.customerId));
     for (const { appointment, code } of due) {
+      const customer = customers.find((c) => c.id === appointment.customerId);
+      if (customer && (!customer.phone || !/^\d+$/.test(customer.phone))) continue;
       if (!(await this.deps.appointments.claimReminder(appointment.id, now))) continue;
       try {
-        const customer = customers.find((c) => c.id === appointment.customerId);
-        if (!customer) throw new Error(`Cliente ${appointment.customerId} no encontrado`);
+        if (!customer?.phone) throw new Error(`Cliente ${appointment.customerId} no encontrado`);
         const start = appointment.slot.start;
         const deadline = new Date(start.getTime() - AT_RISK_MINUTES_BEFORE * MINUTE_MS);
         await messaging.sendTemplate(
