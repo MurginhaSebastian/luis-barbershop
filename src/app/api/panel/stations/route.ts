@@ -9,7 +9,9 @@ const staffId = z.uuid();
 const commandSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("walk-in"), staffId, serviceId: z.uuid(), customerName: z.string().trim().max(60).optional() }),
   z.strictObject({ action: z.literal("seat"), staffId, appointmentId: z.uuid() }),
-  z.strictObject({ action: z.literal("finish"), staffId, appointmentId: z.uuid() }),
+  z.strictObject({ action: z.literal("finish"), staffId, appointmentId: z.uuid(), serviceId: z.uuid().optional() }),
+  z.strictObject({ action: z.literal("define-service"), staffId, appointmentId: z.uuid(), serviceId: z.uuid() }),
+  z.strictObject({ action: z.literal("seat-queue"), staffId, waitingId: z.uuid().optional() }),
 ]);
 
 export async function POST(request: Request): Promise<Response> {
@@ -37,3 +39,4 @@ export async function POST(request: Request): Promise<Response> {
     throw error;
   }
 }
+

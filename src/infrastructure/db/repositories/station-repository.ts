@@ -10,6 +10,8 @@ import type { Db } from "../client";
 import { appointments, appointmentServices, barbers, customers, services } from "../schema";
 import { isOverlapViolation, lockBarber } from "./appointment-repository";
 import { scheduleQueries } from "./schedule-repository";
+import { waitingQueue } from "../queue-schema";
+import { lockWaitingQueue, nextWaiting } from "./queue-repository";
 
 type Transaction = Parameters<Parameters<Db["transaction"]>[0]>[0];
 const stationFields = {
@@ -46,13 +48,26 @@ export class DrizzleStationRepository implements IStationRepository {
         if (!station?.active) return "not-found";
         // Una edición de Horarios no puede cambiar la decisión entre lectura y alta.
         // Solo se bloquea para iniciar un walk-in; terminar una atención no depende de Horarios.
-        if (command.action === "walk-in") await tx.execute(sql`LOCK TABLE business_hours, staff_weekly_hours, schedule_blocks IN SHARE MODE`);
+        if (command.action === "walk-in" || command.action === "seat-queue") await tx.execute(sql`LOCK TABLE business_hours, staff_weekly_hours, schedule_blocks IN SHARE MODE`);
         const now = clock();
         const scope = eq(appointments.barberId, station.id);
         const [occupied] = await tx.select().from(appointments)
           .where(and(scope, eq(appointments.status, "IN_PROGRESS")));
-        if (command.action === "finish") {
+        if (command.action === "finish" || command.action === "define-service") {
           if (!occupied || occupied.id !== command.appointmentId || !occupied.startedAt || now < occupied.startedAt) return "conflict";
+          if (occupied.isServicePendingDefinition || command.action === "define-service") {
+            if (!command.serviceId) return "conflict";
+            const [service] = await tx.select().from(services).where(and(eq(services.id, command.serviceId),
+              eq(services.active, true), eq(services.area, station.area === "SPA" ? "spa" : "barberia"))).for("share");
+            if (!service || service.id === CONSULTATION_CUT_ID) return "not-found";
+            await tx.delete(appointmentServices).where(eq(appointmentServices.appointmentId, occupied.id));
+            await tx.insert(appointmentServices).values({ appointmentId: occupied.id, position: 0, serviceId: service.id,
+              name: service.name, durationMinutes: service.durationMinutes, priceCents: service.priceCents });
+            await tx.update(appointments).set({ isServicePendingDefinition: false,
+              ...(command.action === "define-service" && { endsAt: new Date(occupied.startsAt.getTime() + service.durationMinutes * MINUTE_MS) }) })
+              .where(eq(appointments.id, occupied.id));
+            if (command.action === "define-service") return "ok";
+          }
           const [estimate] = await tx.select({ minutes: sum(appointmentServices.durationMinutes) }).from(appointmentServices)
             .where(eq(appointmentServices.appointmentId, occupied.id));
           const duration = Number(estimate.minutes);
@@ -64,6 +79,32 @@ export class DrizzleStationRepository implements IStationRepository {
         }
         if (occupied) return "conflict";
         if (command.action === "walk-in") return this.walkIn(tx, actor, station, command, now);
+        if (command.action === "seat-queue") {
+          await lockWaitingQueue(tx);
+          const entry = await nextWaiting(tx, station.id, station.area);
+          if (!entry || (command.waitingId && command.waitingId !== entry.id)) return "conflict";
+          const hours = await loadBusinessHoursStatus(scheduleQueries(tx), station.id, now);
+          if (!hours.isWithinBusinessHours) return "conflict";
+          const start = new Date(Math.floor(now.getTime() / MINUTE_MS) * MINUTE_MS);
+          const slot = TimeSlot.ofMinutes(start, entry.durationMinutes);
+          const [overlap] = await tx.select({ id: appointments.id }).from(appointments)
+            .where(and(scope, inArray(appointments.status, WAITING_FOR_CHAIR),
+              lt(appointments.startsAt, slot.end), gt(appointments.endsAt, slot.start))).limit(1);
+          if (overlap) return "conflict";
+          const [service] = entry.serviceId ? await tx.select().from(services)
+            .where(and(eq(services.id, entry.serviceId), eq(services.active, true),
+              eq(services.area, station.area === "SPA" ? "spa" : "barberia"))) : [];
+          const customerId = crypto.randomUUID();
+          const id = crypto.randomUUID();
+          await tx.insert(customers).values({ id: customerId, name: entry.name, phone: null });
+          await tx.insert(appointments).values({ id, barberId: station.id, customerId, customerName: entry.name,
+            startsAt: slot.start, endsAt: slot.end, status: "IN_PROGRESS", source: "WALK_IN", startedAt: now,
+            createdByStaffId: actor.staffId, isServicePendingDefinition: !service });
+          if (service) await tx.insert(appointmentServices).values({ appointmentId: id, position: 0, serviceId: service.id,
+            name: service.name, durationMinutes: entry.durationMinutes, priceCents: service.priceCents });
+          await tx.delete(waitingQueue).where(eq(waitingQueue.id, entry.id));
+          return "ok";
+        }
 
         const [appointment] = await tx.select().from(appointments)
           .where(and(scope, eq(appointments.id, command.appointmentId)));
@@ -110,3 +151,4 @@ export class DrizzleStationRepository implements IStationRepository {
     return "ok";
   }
 }
+

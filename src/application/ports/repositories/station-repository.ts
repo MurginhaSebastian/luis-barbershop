@@ -3,7 +3,9 @@ import type { AppointmentSource, AppointmentStatus } from "@/core/entities/appoi
 
 export type StationCommand =
   | { action: "walk-in"; staffId: string; serviceId: string; customerName?: string }
-  | { action: "seat" | "finish"; staffId: string; appointmentId: string };
+  | { action: "seat"; staffId: string; appointmentId: string }
+  | { action: "finish" | "define-service"; staffId: string; appointmentId: string; serviceId?: string }
+  | { action: "seat-queue"; staffId: string; waitingId?: string };
 
 export type StationResult = "ok" | "forbidden" | "not-found" | "conflict";
 
@@ -26,8 +28,10 @@ export interface StationAppointment {
   startedAt: Date | null;
   durationMinutes: number;
   shortDurationFlag?: boolean;
+  isServicePendingDefinition?: boolean;
 }
 
 export interface IStationRepository {
   operate(actor: StaffSession, command: StationCommand, now: () => Date): Promise<StationResult>;
 }
+
