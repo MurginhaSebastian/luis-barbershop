@@ -13,6 +13,7 @@ export interface WhatsAppConfig {
   verifyToken: string;
   /** El número conectado a la API, solo cifras: a él escriben los clientes para confirmar. No es el de Luis. */
   displayNumber: string;
+  ownerPhone?: string;
   /** Solo para pruebas: otra dirección en lugar de la Graph API de Meta. */
   apiUrl?: string;
 }
@@ -98,9 +99,14 @@ export function readWhatsAppConfig(env: Record<string, string | undefined>): Wha
   } = env;
   const configuredNumber = env.WHATSAPP_DISPLAY_NUMBER?.trim() ?? "";
   const displayNumber = normalizePhone(configuredNumber);
+  const rawOwner = env.OWNER_WHATSAPP_PHONE?.trim();
+  const ownerPhone = rawOwner ? normalizePhone(rawOwner) : undefined;
+  if (rawOwner && (!/^\+?[\d\s()-]+$/.test(rawOwner) || !/^519\d{8}$/.test(ownerPhone!) || ownerPhone === displayNumber)) {
+    throw new Error("OWNER_WHATSAPP_PHONE debe ser un móvil peruano distinto al número del negocio");
+  }
   if (!token || !phoneNumberId || !appSecret || !verifyToken ||
     !/^\+?[\d\s()-]+$/.test(configuredNumber) || !/^[1-9]\d{7,14}$/.test(displayNumber)) return null;
-  return { token, phoneNumberId, appSecret, verifyToken, displayNumber, ...(apiUrl && { apiUrl }) };
+  return { token, phoneNumberId, appSecret, verifyToken, displayNumber, ...(ownerPhone && { ownerPhone }), ...(apiUrl && { apiUrl }) };
 }
 
 /** ¿El aviso viene de Meta? HMAC-SHA256 del cuerpo tal cual llegó, con el secreto de la app. */
