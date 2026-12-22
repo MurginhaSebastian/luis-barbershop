@@ -18,7 +18,7 @@ import { findFreeSlotsByBarber } from "@/application/use-cases/booking/availabil
 import { primaryArea } from "@/core/entities/catalog";
 import { shopDateOf } from "@/core/scheduling/availability";
 import { BookGroupUseCase } from "@/application/use-cases/booking/book-group";
-import { projectQueueSlot } from "./db/repositories/queue-projection";
+import { projectQueueSlot, projectWaitingCalendar } from "./db/repositories/queue-projection";
 import { CreateAppointmentUseCase } from "@/application/use-cases/booking/create-appointment";
 import { BookingConfirmationUseCase } from "@/application/use-cases/booking/booking-confirmation";
 import { AssistantPauseUseCase, autoResumeMinutes } from "@/application/use-cases/assistant/assistant-pause";
@@ -68,6 +68,7 @@ export function getUseCases() {
     schedule: new DrizzleScheduleRepository(db),
     appointments: new DrizzleAppointmentRepository(db),
     projectQueue: (id: string, now: Date) => projectQueueSlot(db, id, now),
+    projectWaiting: (now: Date) => projectWaitingCalendar(db, now),
     siteSettings: new DrizzleSiteSettingsRepository(db),
     images: selectImageStorage(process.env),
     imageOptimizer: new SharpImageOptimizer(),

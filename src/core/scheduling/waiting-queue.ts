@@ -27,22 +27,31 @@ export function estimatedWaitingMinutes(_services: readonly { name?: string; dur
   return turnDurationMinutes();
 }
 
-/** Assign the general queue to the next available chair in its own area. */
-export function projectQueue(
-  chairs: readonly { id: string; area: StaffArea; remainingMinutes: number; acceptsGeneral: boolean }[],
-  entries: readonly Pick<WaitingEntry, "staffId" | "area" | "durationMinutes">[],
-): Map<string, number> {
+type ProjectionChair = { id: string; area: StaffArea; remainingMinutes: number; acceptsGeneral: boolean };
+type ProjectionEntry = Pick<WaitingEntry, "staffId" | "area" | "durationMinutes">;
+
+/** Asigna la cola general al próximo profesional disponible de su propia área. */
+export function allocateProjectedQueue<T extends ProjectionEntry>(chairs: readonly ProjectionChair[], entries: readonly T[]) {
   const totals = new Map(chairs.map((chair) => [chair.id, chair.remainingMinutes]));
+  const projected: { entry: T; staffId: string; offsetMinutes: number; durationMinutes: number }[] = [];
+  const assign = (entry: T, staffId: string) => {
+    const offsetMinutes = totals.get(staffId)!;
+    const durationMinutes = turnDurationMinutes(entry.durationMinutes);
+    projected.push({ entry, staffId, offsetMinutes, durationMinutes });
+    totals.set(staffId, offsetMinutes + durationMinutes);
+  };
   for (const entry of entries) {
-    if (entry.staffId && totals.has(entry.staffId))
-      totals.set(entry.staffId, totals.get(entry.staffId)! + turnDurationMinutes(entry.durationMinutes));
+    if (entry.staffId && chairs.some((chair) => chair.id === entry.staffId && chair.area === entry.area)) assign(entry, entry.staffId);
   }
   for (const entry of entries) {
     if (entry.staffId) continue;
     const candidates = chairs.filter((chair) => chair.area === entry.area && chair.acceptsGeneral)
       .sort((a, b) => totals.get(a.id)! - totals.get(b.id)! || a.id.localeCompare(b.id));
-    const next = candidates[0];
-    if (next) totals.set(next.id, totals.get(next.id)! + turnDurationMinutes(entry.durationMinutes));
+    if (candidates[0]) assign(entry, candidates[0].id);
   }
-  return totals;
+  return { totals, projected };
+}
+
+export function projectQueue(chairs: readonly ProjectionChair[], entries: readonly ProjectionEntry[]): Map<string, number> {
+  return allocateProjectedQueue(chairs, entries).totals;
 }

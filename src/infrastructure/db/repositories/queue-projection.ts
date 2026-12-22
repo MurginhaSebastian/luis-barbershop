@@ -1,5 +1,5 @@
-import { and, eq, sql } from "drizzle-orm";
-import { projectQueue } from "@/core/scheduling/waiting-queue";
+import { eq, isNull, sql } from "drizzle-orm";
+import { allocateProjectedQueue } from "@/core/scheduling/waiting-queue";
 import { MINUTE_MS, TimeSlot } from "@/core/entities/time-slot";
 import { inChairSlot } from "@/core/entities/appointment";
 import { shopDateOf, shopDayRange } from "@/core/scheduling/availability";
@@ -9,16 +9,14 @@ import { waitingQueue } from "../queue-schema";
 import { appointments, barbers } from "../schema";
 import { scheduleQueries } from "./schedule-repository";
 
-export async function projectQueueSlot(db: Pick<Db, "select">, barberId: string, now: Date): Promise<TimeSlot | null> {
+async function projectedQueue(db: Pick<Db, "select">, now: Date) {
   const [entries, staff, live] = await Promise.all([
-    db.select().from(waitingQueue).orderBy(waitingQueue.position),
+    db.select().from(waitingQueue).where(isNull(waitingQueue.voidedAt)).orderBy(waitingQueue.position),
     db.select().from(barbers).where(eq(barbers.active, true)),
-    db.select().from(appointments).where(and(eq(appointments.status, "IN_PROGRESS"))),
+    db.select().from(appointments).where(eq(appointments.status, "IN_PROGRESS")),
   ]);
-  if (!entries.length) return null;
-  const area = staff.find((chair) => chair.id === barberId)?.area;
-  if (!area) return null;
-  const chairs = await Promise.all(staff.filter((chair) => chair.area === area).map(async (chair) => {
+  if (!entries.length) return { staff, totals: new Map<string, number>(), projected: [] };
+  const chairs = await Promise.all(staff.map(async (chair) => {
     const current = live.find((row) => row.barberId === chair.id);
     const occupied = current?.startedAt ? inChairSlot(TimeSlot.create(current.startsAt, current.endsAt), current.startedAt, now) : null;
     const hours = await loadBusinessHoursStatus(scheduleQueries(db), chair.id, now);
@@ -27,9 +25,24 @@ export async function projectQueueSlot(db: Pick<Db, "select">, barberId: string,
       remainingMinutes: occupied ? Math.max(0, (occupied.end.getTime() - now.getTime()) / MINUTE_MS) : 0,
     };
   }));
-  const minutes = projectQueue(chairs, entries).get(barberId) ?? 0;
+  return { staff, ...allocateProjectedQueue(chairs, entries) };
+}
+
+export async function projectQueueSlot(db: Pick<Db, "select">, barberId: string, now: Date): Promise<TimeSlot | null> {
+  const minutes = (await projectedQueue(db, now)).totals.get(barberId) ?? 0;
   const end = new Date(Math.min(now.getTime() + minutes * MINUTE_MS, shopDayRange(shopDateOf(now)).end.getTime()));
   return end > now ? TimeSlot.create(now, end) : null;
+}
+
+export async function projectWaitingCalendar(db: Pick<Db, "select">, now: Date) {
+  const { staff, projected } = await projectedQueue(db, now);
+  const dayEnd = shopDayRange(shopDateOf(now)).end.getTime();
+  return projected.flatMap(({ entry, staffId, offsetMinutes, durationMinutes }) => {
+    const start = new Date(now.getTime() + offsetMinutes * MINUTE_MS);
+    const end = new Date(Math.min(dayEnd, start.getTime() + durationMinutes * MINUTE_MS));
+    if (end <= start) return [];
+    return [{ id: entry.id, staffId, barberName: staff.find((p) => p.id === staffId)?.name ?? "", customerName: entry.name, start: start.toISOString(), end: end.toISOString(), durationMinutes }];
+  });
 }
 
 export async function queueConflict(tx: Pick<Db, "select" | "execute">, barberId: string, slot: TimeSlot, now: Date) {

@@ -35,7 +35,12 @@ export interface Interval {
   end: string;
 }
 
+export interface ProjectedWaiting extends Interval {
+  id: string; staffId: string; barberName: string; customerName: string; durationMinutes: number;
+}
+
 export interface Agenda {
+  waiting?: ProjectedWaiting[];
   /** Todas las citas futuras que aún nadie ha confirmado, de cualquier día. */
   pending: AgendaItem[];
   view: AgendaView;
@@ -53,7 +58,7 @@ export interface Agenda {
 
 export type AgendaView = "dia" | "semana" | "mes";
 export type PersonalCalendarItem = Pick<AgendaItem, "id" | "start" | "end" | "status" | "customerName" | "barberName" | "services" | "groupLabel">;
-export type CalendarAgenda = Pick<Agenda, "view" | "days" | "open" | "blocks" | "activeBarbers"> & { items: PersonalCalendarItem[] };
+export type CalendarAgenda = Pick<Agenda, "view" | "days" | "open" | "blocks" | "activeBarbers" | "waiting"> & { items: PersonalCalendarItem[] };
 
 /** Lunes (inclusive) de la semana de esa fecha. */
 const mondayOf = (date: string) => addDays(date, -((shopWeekday(date) + 6) % 7));
@@ -83,6 +88,7 @@ export interface GetAgendaDeps {
   confirmations: IConfirmationRepository;
   schedule: IScheduleRepository;
   now: () => Date;
+  projectWaiting?: (now: Date) => Promise<ProjectedWaiting[]>;
 }
 
 export class GetAgendaUseCase {
@@ -98,8 +104,10 @@ export class GetAgendaUseCase {
       this.deps.schedule.findBlocks(actor.staffId, range),
       Promise.all(weekdays.map((weekday) => findEffectiveHours(this.deps.schedule, actor.staffId, weekday))),
     ]);
+    const projected = days.includes(shopDateOf(this.deps.now())) ? await this.deps.projectWaiting?.(this.deps.now()) : undefined;
     return {
       view, days, activeBarbers: [actor.name],
+      ...(projected && { waiting: projected.filter((item) => item.staffId === actor.staffId) }),
       items: appointments.filter((a) => a.barberId === actor.staffId && a.slot.overlaps(range))
         .toSorted((a, b) => a.slot.start.getTime() - b.slot.start.getTime())
         .map((a) => ({
@@ -181,7 +189,9 @@ export class GetAgendaUseCase {
         })),
       ),
     );
+    const projected = days.includes(shopDateOf(this.deps.now())) ? await this.deps.projectWaiting?.(this.deps.now()) : undefined;
     return {
+      ...(projected && { waiting: projected }),
       pending: toItems([...pending, ...atRisk]),
       view,
       days,
