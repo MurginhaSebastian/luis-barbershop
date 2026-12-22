@@ -30,11 +30,11 @@ test("responde 403 si el STAFF envía otra silla o el origen no es el panel", as
   expect(mocks.execute).not.toHaveBeenCalled();
 });
 
-test("OWNER puede operar su silla pero recibe 403 al operar otra", async () => {
+test("OWNER puede operar cualquier silla", async () => {
   const owner = { ...staff, role: "OWNER" };
   mocks.session.mockResolvedValue(owner);
-  expect((await POST(request({ ...cmd, staffId: other }))).status).toBe(403);
-  expect(mocks.execute).not.toHaveBeenCalled();
+  expect((await POST(request({ ...cmd, staffId: other }))).status).toBe(200);
+  expect(mocks.execute).toHaveBeenCalledWith(owner, { ...cmd, staffId: other });
   expect((await POST(request(cmd))).status).toBe(200);
   expect(mocks.execute).toHaveBeenCalledWith(owner, cmd);
 });

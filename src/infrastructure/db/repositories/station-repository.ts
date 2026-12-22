@@ -11,11 +11,13 @@ import { appointments, appointmentServices, barbers, customers, services } from 
 import { isOverlapViolation, lockBarber } from "./appointment-repository";
 import { scheduleQueries } from "./schedule-repository";
 import { waitingQueue } from "../queue-schema";
+import { turnDurationMinutes } from "@/core/scheduling/turn-duration";
+import { activeCapacityRestriction } from "./capacity-repository";
 import { lockWaitingQueue, nextWaiting } from "./queue-repository";
 
 type Transaction = Parameters<Parameters<Db["transaction"]>[0]>[0];
 const stationFields = {
-  id: barbers.id, active: barbers.active, tokenVersion: barbers.tokenVersion, role: barbers.role, area: barbers.area,
+  id: barbers.id, active: barbers.active, tokenVersion: barbers.tokenVersion, role: barbers.role, area: barbers.area, allowStaffVoidActiveCut: barbers.allowStaffVoidActiveCut,
 };
 
 export class DrizzleStationRepository implements IStationRepository {
@@ -36,7 +38,7 @@ export class DrizzleStationRepository implements IStationRepository {
   }
 
   async operate(actor: StaffSession, command: StationCommand, clock: () => Date): Promise<StationResult> {
-    if (!canOperateStation(actor, command.staffId) && !(actor.role === "OWNER" && ["seat-queue", "define-service", "finish"].includes(command.action))) return "forbidden";
+    if (!canOperateStation(actor, command.staffId)) return "forbidden";
     try {
       return await this.db.transaction(async (tx) => {
         await lockBarber(tx, command.staffId);
@@ -53,8 +55,23 @@ export class DrizzleStationRepository implements IStationRepository {
         const scope = eq(appointments.barberId, station.id);
         const [occupied] = await tx.select().from(appointments)
           .where(and(scope, eq(appointments.status, "IN_PROGRESS")));
+        if (command.action === "void" || command.action === "report-error") {
+          const [target] = await tx.select().from(appointments)
+            .where(and(scope, eq(appointments.id, command.appointmentId))).for("update");
+          if (!target) return "not-found";
+          if (target.status !== "IN_PROGRESS" && target.status !== "COMPLETED") return "conflict";
+          if (command.action === "report-error") {
+            await tx.update(appointments).set({ errorReportedAt: now, errorReportedByStaffId: actor.staffId,
+              errorReportReason: command.reason?.trim() || null, ownerAlertAt: now }).where(eq(appointments.id, target.id));
+          } else {
+            if (actor.role !== "OWNER" && !account.allowStaffVoidActiveCut) return "forbidden";
+            await tx.update(appointments).set({ status: "CANCELLED", voidedAt: now, voidedByStaffId: actor.staffId,
+              voidedReason: command.reason?.trim() || null, ownerAlertAt: actor.role === "STAFF" ? now : target.ownerAlertAt })
+              .where(eq(appointments.id, target.id));
+          }
+          return "ok";
+        }
         if (command.action === "finish" || command.action === "define-service") {
-          if (!canOperateStation(actor, station.id) && !(occupied?.source === "WALK_IN" && occupied.groupId)) return "forbidden";
           if (!occupied || occupied.id !== command.appointmentId || !occupied.startedAt || now < occupied.startedAt) return "conflict";
           if (occupied.isServicePendingDefinition || command.action === "define-service") {
             if (!command.serviceId) return "conflict";
@@ -65,13 +82,13 @@ export class DrizzleStationRepository implements IStationRepository {
             await tx.insert(appointmentServices).values({ appointmentId: occupied.id, position: 0, serviceId: service.id,
               name: service.name, durationMinutes: service.durationMinutes, priceCents: service.priceCents });
             await tx.update(appointments).set({ isServicePendingDefinition: false,
-              ...(command.action === "define-service" && { endsAt: new Date(occupied.startsAt.getTime() + service.durationMinutes * MINUTE_MS) }) })
+              ...(command.action === "define-service" && { endsAt: new Date(occupied.startsAt.getTime() + turnDurationMinutes(service.durationMinutes) * MINUTE_MS) }) })
               .where(eq(appointments.id, occupied.id));
             if (command.action === "define-service") return "ok";
           }
           const [estimate] = await tx.select({ minutes: sum(appointmentServices.durationMinutes) }).from(appointmentServices)
             .where(eq(appointmentServices.appointmentId, occupied.id));
-          const duration = Number(estimate.minutes);
+          const duration = turnDurationMinutes(Number(estimate.minutes));
           await tx.update(appointments).set({
             status: "COMPLETED", completedAt: now, completedByStaffId: actor.staffId,
             shortDurationFlag: isShortService(occupied.startedAt, now, duration),
@@ -87,7 +104,7 @@ export class DrizzleStationRepository implements IStationRepository {
           const hours = await loadBusinessHoursStatus(scheduleQueries(tx), station.id, now);
           if (!hours.isWithinBusinessHours) return "conflict";
           const start = new Date(Math.floor(now.getTime() / MINUTE_MS) * MINUTE_MS);
-          const slot = TimeSlot.ofMinutes(start, entry.durationMinutes);
+          const slot = TimeSlot.ofMinutes(start, turnDurationMinutes(entry.durationMinutes));
           const [overlap] = await tx.select({ id: appointments.id }).from(appointments)
             .where(and(scope, inArray(appointments.status, WAITING_FOR_CHAIR),
               lt(appointments.startsAt, slot.end), gt(appointments.endsAt, slot.start))).limit(1);
@@ -97,12 +114,13 @@ export class DrizzleStationRepository implements IStationRepository {
               eq(services.area, station.area === "SPA" ? "spa" : "barberia"))) : [];
           const customerId = crypto.randomUUID();
           const id = crypto.randomUUID();
-          await tx.insert(customers).values({ id: customerId, name: entry.name, phone: null });
-          await tx.insert(appointments).values({ id, barberId: station.id, customerId, customerName: entry.name,
+          const customerName = entry.name.replace(/^En espera #(\d+)$/, "En atención · Turno #$1");
+          await tx.insert(customers).values({ id: customerId, name: customerName, phone: null });
+          await tx.insert(appointments).values({ id, barberId: station.id, customerId, customerName,
             startsAt: slot.start, endsAt: slot.end, status: "IN_PROGRESS", source: "WALK_IN", startedAt: now,
             createdByStaffId: actor.staffId, groupId: entry.groupId, isServicePendingDefinition: !service });
           if (service) await tx.insert(appointmentServices).values({ appointmentId: id, position: 0, serviceId: service.id,
-            name: service.name, durationMinutes: entry.durationMinutes, priceCents: service.priceCents });
+            name: service.name, durationMinutes: service.durationMinutes, priceCents: service.priceCents });
           await tx.delete(waitingQueue).where(eq(waitingQueue.id, entry.id));
           return "ok";
         }
@@ -126,13 +144,14 @@ export class DrizzleStationRepository implements IStationRepository {
     if (!hours.isWithinBusinessHours) {
       throw new OutsideBusinessHoursError(hours.businessHoursMessage ?? "Cerrado hoy", hours.nextOpeningLabel);
     }
+    if (await activeCapacityRestriction(tx, station.id, now)) return "conflict";
     if (command.serviceId === CONSULTATION_CUT_ID) return "not-found";
-    const [service] = await tx.select().from(services)
+    const [service] = command.serviceId ? await tx.select().from(services)
       .where(and(eq(services.id, command.serviceId), eq(services.active, true),
-        eq(services.area, station.area === "SPA" ? "spa" : "barberia"))).for("share");
-    if (!service) return "not-found";
+        eq(services.area, station.area === "SPA" ? "spa" : "barberia"))).for("share") : [];
+    if (command.serviceId && !service) return "not-found";
     const start = new Date(Math.floor(now.getTime() / MINUTE_MS) * MINUTE_MS);
-    const slot = TimeSlot.ofMinutes(start, service.durationMinutes);
+    const slot = TimeSlot.ofMinutes(start, turnDurationMinutes(service?.durationMinutes));
     const [conflict] = await tx.select({ id: appointments.id }).from(appointments)
       .where(and(eq(appointments.barberId, station.id), inArray(appointments.status, WAITING_FOR_CHAIR),
         lt(appointments.startsAt, slot.end), gt(appointments.endsAt, slot.start))).limit(1);
@@ -140,12 +159,12 @@ export class DrizzleStationRepository implements IStationRepository {
     const customerId = crypto.randomUUID();
     const id = crypto.randomUUID();
     const customerName = command.customerName?.trim() || "Cliente al paso";
-    await tx.insert(customers).values({ id: customerId, name: customerName, phone: `sin-celular:${customerId}` });
+    await tx.insert(customers).values({ id: customerId, name: customerName, phone: null });
     await tx.insert(appointments).values({
       id, barberId: station.id, customerId, customerName, startsAt: slot.start, endsAt: slot.end,
-      status: "IN_PROGRESS", source: "WALK_IN", startedAt: now, createdByStaffId: actor.staffId,
+      status: "IN_PROGRESS", source: "WALK_IN", startedAt: now, createdByStaffId: actor.staffId, isServicePendingDefinition: !service,
     });
-    await tx.insert(appointmentServices).values({
+    if (service) await tx.insert(appointmentServices).values({
       appointmentId: id, position: 0, serviceId: service.id, name: service.name,
       durationMinutes: service.durationMinutes, priceCents: service.priceCents,
     });

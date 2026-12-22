@@ -26,7 +26,7 @@ export const WAITING_FOR_CHAIR = ["PENDING", "CONFIRMED", "AT_RISK"] as const;
 export const NEXT_CHAIR_MINUTES = 15;
 
 export function canOperateStation(actor: StaffSession, staffId: string): boolean {
-  return actor.staffId === staffId;
+  return actor.role === "OWNER" || actor.staffId === staffId;
 }
 
 export function canViewStation(actor: StaffSession, staffId: string): boolean {

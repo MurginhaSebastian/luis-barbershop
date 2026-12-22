@@ -7,10 +7,12 @@ import { OutsideBusinessHoursError } from "@/core/errors/domain-errors";
 
 const staffId = z.uuid();
 const commandSchema = z.discriminatedUnion("action", [
-  z.strictObject({ action: z.literal("walk-in"), staffId, serviceId: z.uuid(), customerName: z.string().trim().max(60).optional() }),
+  z.strictObject({ action: z.literal("walk-in"), staffId, serviceId: z.uuid().nullish(), customerName: z.string().trim().max(60).optional() }),
   z.strictObject({ action: z.literal("seat"), staffId, appointmentId: z.uuid() }),
   z.strictObject({ action: z.literal("finish"), staffId, appointmentId: z.uuid(), serviceId: z.uuid().optional() }),
   z.strictObject({ action: z.literal("define-service"), staffId, appointmentId: z.uuid(), serviceId: z.uuid() }),
+  z.strictObject({ action: z.literal("void"), staffId, appointmentId: z.uuid(), reason: z.string().trim().max(500).optional() }),
+  z.strictObject({ action: z.literal("report-error"), staffId, appointmentId: z.uuid(), reason: z.string().trim().max(500).optional() }),
   z.strictObject({ action: z.literal("seat-queue"), staffId, waitingId: z.uuid().optional() }),
 ]);
 
@@ -21,7 +23,7 @@ export async function POST(request: Request): Promise<Response> {
   const parsed = commandSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return Response.json({ error: "Revisa los datos de la atención." }, { status: 400 });
   const command = parsed.data;
-  if (!canOperateStation(session, command.staffId) && !(session.role === "OWNER" && ["seat-queue", "define-service", "finish"].includes(command.action))) {
+  if (!canOperateStation(session, command.staffId)) {
     return Response.json({ error: "Solo puedes operar tu silla." }, { status: 403 });
   }
   try {
