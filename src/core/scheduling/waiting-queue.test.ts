@@ -18,7 +18,12 @@ test("la cola se suma al tiempo restante y la presión general va a la siguiente
 
 test("el servicio pendiente usa la duración base disponible en el área", () => {
   expect(estimatedWaitingMinutes([{ durationMinutes: 50 }, { durationMinutes: 45 }, { durationMinutes: 80 }])).toBe(45);
-  expect(estimatedWaitingMinutes([{ durationMinutes: 70 }])).toBe(70);
+  expect(estimatedWaitingMinutes([{ durationMinutes: 70 }])).toBe(45);
   expect(estimatedWaitingMinutes([])).toBe(45);
   expect(estimatedWaitingMinutes([{ name: "Clásico", durationMinutes: 45 }, { name: "Cejas", durationMinutes: 15 }, { name: "Fade", durationMinutes: 50 }])).toBe(45);
+});
+
+ test("la cola tambi�n aplica el m�nimo a entradas anteriores", () => {
+  expect(projectQueue([{ id: "a", area: "BARBERIA", remainingMinutes: 0, acceptsGeneral: true }],
+    [{ staffId: "a", area: "BARBERIA", durationMinutes: 15 }])).toEqual(new Map([["a", 45]]));
 });

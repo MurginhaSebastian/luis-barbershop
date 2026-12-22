@@ -1,3 +1,4 @@
+import { turnDurationMinutes } from "./turn-duration";
 import type { StaffArea } from "../entities/staff-access";
 
 export interface WaitingEntry {
@@ -21,16 +22,9 @@ export interface QueueInput {
   serviceId?: string | null;
 }
 
-const DEFAULT_WAITING_MINUTES = 45;
-
-/** Prioriza un corte base del catálogo, por encima de complementos de pocos minutos. */
-export function estimatedWaitingMinutes(services: readonly { name?: string; durationMinutes: number }[]): number {
-  const preferences = [/^(?:corte )?cl[aá]sico$/i, /^corte(?: de cabello| est[aá]ndar)?$/i, /^fade$/i];
-  for (const preference of preferences) {
-    const base = services.find((service) => preference.test(service.name?.trim() ?? ""));
-    if (base) return base.durationMinutes;
-  }
-  return services.length ? Math.min(...services.map(({ durationMinutes }) => durationMinutes)) : DEFAULT_WAITING_MINUTES;
+/** The unknown service reserves the standard operational turn. */
+export function estimatedWaitingMinutes(_services: readonly { name?: string; durationMinutes: number }[]): number {
+  return turnDurationMinutes();
 }
 
 /** Assign the general queue to the next available chair in its own area. */
@@ -41,14 +35,14 @@ export function projectQueue(
   const totals = new Map(chairs.map((chair) => [chair.id, chair.remainingMinutes]));
   for (const entry of entries) {
     if (entry.staffId && totals.has(entry.staffId))
-      totals.set(entry.staffId, totals.get(entry.staffId)! + entry.durationMinutes);
+      totals.set(entry.staffId, totals.get(entry.staffId)! + turnDurationMinutes(entry.durationMinutes));
   }
   for (const entry of entries) {
     if (entry.staffId) continue;
     const candidates = chairs.filter((chair) => chair.area === entry.area && chair.acceptsGeneral)
       .sort((a, b) => totals.get(a.id)! - totals.get(b.id)! || a.id.localeCompare(b.id));
     const next = candidates[0];
-    if (next) totals.set(next.id, totals.get(next.id)! + entry.durationMinutes);
+    if (next) totals.set(next.id, totals.get(next.id)! + turnDurationMinutes(entry.durationMinutes));
   }
   return totals;
 }

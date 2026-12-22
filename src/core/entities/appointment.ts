@@ -1,6 +1,7 @@
 import { InvalidAppointmentError, InvalidStatusChangeError } from "../errors/domain-errors";
 import { BORN_CONFIRMED_UNDER_MINUTES, CUSTOMER_CANCEL_MIN_MINUTES } from "../scheduling/booking-policy";
 import { shopDateOf, shopDayRange } from "../scheduling/availability";
+import { turnDurationMinutes } from "../scheduling/turn-duration";
 import { MINUTE_MS, TimeSlot } from "./time-slot";
 
 export const AppointmentStatus = {
@@ -153,7 +154,7 @@ export class Appointment {
 
 export function inChairSlot(slot: TimeSlot, startedAt: Date, now: Date): TimeSlot {
   // Si se supera la estimación, ya no hay hora de salida fiable. No se promete otro turno hoy hasta finalizar.
-  const estimatedEnd = Math.max(slot.end.getTime(), startedAt.getTime() + slot.durationMinutes * MINUTE_MS);
+  const estimatedEnd = Math.max(slot.end.getTime(), startedAt.getTime() + turnDurationMinutes(slot.durationMinutes) * MINUTE_MS);
   const end = now.getTime() >= estimatedEnd ? shopDayRange(shopDateOf(now)).end.getTime() : estimatedEnd;
   return TimeSlot.create(
     new Date(Math.min(slot.start.getTime(), startedAt.getTime())),
@@ -162,5 +163,5 @@ export function inChairSlot(slot: TimeSlot, startedAt: Date, now: Date): TimeSlo
 }
 
 export function totalDuration(services: readonly { durationMinutes: number }[]): number {
-  return services.reduce((sum, s) => sum + s.durationMinutes, 0);
+  return turnDurationMinutes(services.reduce((sum, s) => sum + s.durationMinutes, 0));
 }
