@@ -9,6 +9,7 @@ import { activeRealBarbers, realBarbers } from "./barber-visibility";
 
 const accountFields = {
   staffId: barbers.id, name: barbers.name, slug: barbers.slug, area: barbers.area,
+  allowStaffVoidActiveCut: barbers.allowStaffVoidActiveCut, allowStaffDeleteWaiting: barbers.allowStaffDeleteWaiting,
   role: barbers.role, isActive: barbers.active, tokenVersion: barbers.tokenVersion,
 };
 const permissions = { allowStaffVoidActiveCut: barbers.allowStaffVoidActiveCut, allowStaffDeleteWaiting: barbers.allowStaffDeleteWaiting };

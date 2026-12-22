@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, gte, isNotNull, isNull, or, sql } from "drizzle-orm";
 import type { StaffSession } from "@/core/entities/staff-access";
 import type { QueueInput, WaitingEntry } from "@/core/scheduling/waiting-queue";
 import { turnDurationMinutes } from "@/core/scheduling/turn-duration";
@@ -21,6 +21,11 @@ export class DrizzleQueueRepository {
 
   async list(): Promise<WaitingEntry[]> {
     return this.db.select().from(waitingQueue).where(eq(waitingQueue.status, "WAITING")).orderBy(asc(waitingQueue.position));
+  }
+
+  async ownerAlerts(actor: StaffSession, from: Date) {
+    if (actor.role !== "OWNER") return [];
+    return this.db.select().from(waitingQueue).where(and(isNotNull(waitingQueue.ownerAlertAt), gte(waitingQueue.ownerAlertAt, from))).orderBy(asc(waitingQueue.ownerAlertAt));
   }
 
   async preview(actor: StaffSession, input: QueueInput, now: Date): Promise<StationResult> {

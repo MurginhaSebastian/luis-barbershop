@@ -1,7 +1,7 @@
 import type { IAppointmentRepository } from "@/application/ports/repositories/appointment-repository";
 import type { IServiceRepository } from "@/application/ports/repositories/service-repository";
 import type { IScheduleRepository } from "@/application/ports/repositories/schedule-repository";
-import type { StationAppointment, StationProfile } from "@/application/ports/repositories/station-repository";
+import type { StationAlert, StationAppointment, StationProfile } from "@/application/ports/repositories/station-repository";
 import { totalDuration } from "@/core/entities/appointment";
 import type { TimeSlot } from "@/core/entities/time-slot";
 import { CONSULTATION_CUT_ID } from "@/core/entities/catalog";
@@ -15,6 +15,7 @@ interface StationDayDeps {
   appointments: IAppointmentRepository;
   services: IServiceRepository;
   schedule: IScheduleRepository;
+  ownerAlerts?: (ids: string[]) => Promise<Map<string, StationAlert>>;
   shortAppointments: (ids: string[]) => Promise<Set<string>>;
   countCompleted: (staffId: string, range: TimeSlot) => Promise<number>;
 }
@@ -35,6 +36,7 @@ export class GetStationDayUseCase {
     ]);
     const today = appointments.filter((a) => a.slot.overlaps(range));
     const flags = actor.role === "OWNER" ? await this.deps.shortAppointments(today.map(({ id }) => id)) : null;
+    const alerts = actor.role === "OWNER" ? await this.deps.ownerAlerts?.(today.map(({ id }) => id)) : null;
     const view = (a: (typeof appointments)[number]): StationAppointment => ({
       id: a.id, staffId: a.barberId, customerName: a.customerName, services: a.isServicePendingDefinition ? ["Por definir"] : a.services.map(({ name }) => name),
       start: a.slot.start, end: a.slot.end, status: a.status, source: a.source, startedAt: a.startedAt,
@@ -42,6 +44,7 @@ export class GetStationDayUseCase {
       isServicePendingDefinition: a.isServicePendingDefinition,
       groupId: a.groupId,
       ...(flags && { shortDurationFlag: flags.has(a.id) }),
+      ...alerts?.get(a.id),
     });
     const timeline = today.map(view).sort((a, b) => a.start.getTime() - b.start.getTime());
     const live = appointments.find(({ status }) => status === "IN_PROGRESS");

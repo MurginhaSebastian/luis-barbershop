@@ -1,5 +1,5 @@
 import { and, count, eq, gt, gte, inArray, lt, sql, sum } from "drizzle-orm";
-import type { IStationRepository, StationCommand, StationResult } from "@/application/ports/repositories/station-repository";
+import type { IStationRepository, StationAlert, StationCommand, StationResult } from "@/application/ports/repositories/station-repository";
 import { loadBusinessHoursStatus } from "@/application/use-cases/agenda/station-business-hours";
 import { canOperateStation, canSeat, isShortService, WAITING_FOR_CHAIR } from "@/core/entities/station";
 import type { StaffSession } from "@/core/entities/staff-access";
@@ -22,6 +22,13 @@ const stationFields = {
 
 export class DrizzleStationRepository implements IStationRepository {
   constructor(private readonly db: Db) {}
+
+  async ownerAlerts(ids: string[]): Promise<Map<string, StationAlert>> {
+    if (!ids.length) return new Map();
+    const rows = await this.db.select({ id: appointments.id, ownerAlertAt: appointments.ownerAlertAt, errorReportedAt: appointments.errorReportedAt,
+      errorReportReason: appointments.errorReportReason, voidedReason: appointments.voidedReason }).from(appointments).where(inArray(appointments.id, ids));
+    return new Map(rows.map(({ id, ...alert }) => [id, alert]));
+  }
 
   async shortAppointments(ids: string[]): Promise<Set<string>> {
     if (ids.length === 0) return new Set();

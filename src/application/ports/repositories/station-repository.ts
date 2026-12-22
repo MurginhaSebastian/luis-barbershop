@@ -19,7 +19,14 @@ export interface StationProfile {
   allowStaffDeleteWaiting?: boolean;
 }
 
-export interface StationAppointment {
+export interface StationAlert {
+  ownerAlertAt: Date | null;
+  errorReportedAt: Date | null;
+  errorReportReason: string | null;
+  voidedReason: string | null;
+}
+
+export interface StationAppointment extends Partial<StationAlert> {
   id: string;
   staffId: string;
   customerName: string;

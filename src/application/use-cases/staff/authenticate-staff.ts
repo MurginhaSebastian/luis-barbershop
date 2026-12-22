@@ -6,6 +6,8 @@ export interface StaffAccount extends StaffSession {
   slug: string | null;
   area: StaffArea;
   isActive: boolean;
+  allowStaffVoidActiveCut?: boolean;
+  allowStaffDeleteWaiting?: boolean;
 }
 
 export interface StaffPinAccount extends StaffAccount, PinLock {
