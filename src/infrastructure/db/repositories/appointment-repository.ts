@@ -10,6 +10,7 @@ import { bookingWindow, shopDateOf, shopInstant, shopWeekday } from "@/core/sche
 import type { Db } from "../client";
 import { appointmentProducts, appointments, appointmentServices, barbers, bookingConfirmations, customers, products, services } from "../schema";
 import { scheduleQueries } from "./schedule-repository";
+import { findCapacityBlocks } from "./capacity-repository";
 import { queueConflict } from "./queue-projection";
 
 type Transaction = Parameters<Parameters<Db["transaction"]>[0]>[0];
@@ -174,7 +175,7 @@ export class DrizzleAppointmentRepository implements IAppointmentRepository {
     try {
       return await this.db.transaction(async (tx) => {
         for (const id of [...new Set([original.barberId, barberId])].sort()) await lockBarber(tx, id);
-        if (await scheduleConflict(tx, barberId, target)) return false;
+        if (await scheduleConflict(tx, barberId, target) || (await findCapacityBlocks(tx, barberId, target)).length > 0) return false;
         if (await liveConflict(tx, barberId, target) || await queueConflict(tx, barberId, target, new Date())) return false;
         const overlaps = await tx.select({ id: appointments.id }).from(appointments).where(and(
           eq(appointments.barberId, barberId), inArray(appointments.status, ["AT_RISK", "PENDING", "CONFIRMED"]),
@@ -231,7 +232,7 @@ export class DrizzleAppointmentRepository implements IAppointmentRepository {
             const schedule = scheduleQueries(tx);
             const day = shopDateOf(target.start);
             const hours = (await schedule.findOwnWeeklyHours!(member.barberId))?.[shopWeekday(day)] ?? await schedule.findBusinessHours(shopWeekday(day));
-            if (!hours.some((hour) => target.start >= shopInstant(day, hour.openMinute) && target.end <= shopInstant(day, hour.closeMinute)) || await scheduleConflict(tx, member.barberId, target) || await liveConflict(tx, member.barberId, target) || await queueConflict(tx, member.barberId, target, now)) throw new SlotUnavailableError();
+            if (!hours.some((hour) => target.start >= shopInstant(day, hour.openMinute) && target.end <= shopInstant(day, hour.closeMinute)) || await scheduleConflict(tx, member.barberId, target) || (await findCapacityBlocks(tx, member.barberId, target)).length > 0 || await liveConflict(tx, member.barberId, target) || await queueConflict(tx, member.barberId, target, now)) throw new SlotUnavailableError();
             const overlaps = await tx.select({ id: appointments.id }).from(appointments).where(and(eq(appointments.barberId, member.barberId), inArray(appointments.status, ["PENDING", "CONFIRMED", "AT_RISK"]), lt(appointments.startsAt, target.end), gt(appointments.endsAt, target.start)));
             if (overlaps.some((row) => !ids.includes(row.id))) throw new SlotUnavailableError();
           }
@@ -319,6 +320,7 @@ export class DrizzleAppointmentRepository implements IAppointmentRepository {
     // Una reserva nueva comparte el bloqueo de las filas del catálogo con su eliminación.
     const [existingAppointment] = await tx.select({ id: appointments.id }).from(appointments).where(eq(appointments.id, appointment.id));
     if (!existingAppointment) {
+      if (appointment.blocksSchedule() && (await findCapacityBlocks(tx, appointment.barberId, appointment.slot)).length > 0) throw new SlotUnavailableError();
       const serviceIds = [...new Set(appointment.services.map((line) => line.serviceId))];
       const liveServices = serviceIds.length ? await tx.select({ id: services.id }).from(services)
         .where(and(inArray(services.id, serviceIds), isNull(services.deletedAt))).orderBy(services.id).for("share") : [];

@@ -3,7 +3,7 @@ import { CONSULTATION_CUT_ID, type Service, type ServiceArea } from "@/core/enti
 import { normalizePhone, type Customer } from "@/core/entities/customer";
 import { TimeSlot } from "@/core/entities/time-slot";
 import { InvalidAppointmentError, SlotUnavailableError } from "@/core/errors/domain-errors";
-import { estimatedWaitingMinutes } from "@/core/scheduling/waiting-queue";
+import { turnDurationMinutes } from "@/core/scheduling/turn-duration";
 import { shopDateOf } from "@/core/scheduling/availability";
 import type { ICustomerRepository } from "@/application/ports/repositories/customer-repository";
 import { type AvailabilityDeps, findFreeSlotsByBarber } from "./availability";
@@ -54,11 +54,6 @@ export function assignParallel<T extends { barberId: string }>(options: readonly
   return assign(0, []);
 }
 
-export function pendingDuration(services: readonly Service[], area: ServiceArea): number {
-  const active = services.filter((service) => service.active && (service.area ?? "barberia") === area && service.id !== CONSULTATION_CUT_ID);
-  return estimatedWaitingMinutes(active);
-}
-
 export class BookGroupUseCase {
   constructor(private readonly deps: GroupDeps) {}
 
@@ -79,7 +74,7 @@ export class BookGroupUseCase {
       return {
         customerName: person.name?.trim() || (index === 0 ? customer.name.trim() : `${customer.name.trim()} · ${index + 1}`),
         serviceName: service?.name ?? "Por definir", service: service ?? null,
-        durationMinutes: service?.durationMinutes ?? pendingDuration(services, area),
+        durationMinutes: turnDurationMinutes(service?.durationMinutes),
         isServicePendingDefinition: !service,
       };
     });
@@ -121,7 +116,7 @@ export class BookGroupUseCase {
     const appointments = members.map((member) => Appointment.restore({
       id: crypto.randomUUID(), groupId, barberId: member.barberId, customerId: customer.id, customerName: member.customerName,
       slot: TimeSlot.create(member.start, member.end), status: AppointmentStatus.CONFIRMED, source: input.source ?? "PANEL",
-      services: member.service ? [{ serviceId: member.service.id, name: member.service.name, durationMinutes: member.durationMinutes, priceCents: member.service.priceCents }] : [],
+      services: member.service ? [{ serviceId: member.service.id, name: member.service.name, durationMinutes: member.service.durationMinutes, priceCents: member.service.priceCents }] : [],
       products: [], isServicePendingDefinition: member.isServicePendingDefinition,
     }));
     const taken = new Set<string>();

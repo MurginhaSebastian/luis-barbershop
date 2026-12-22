@@ -1,6 +1,7 @@
 import { CONSULTATION_CUT_ID, coversArea, primaryArea, type Service, type ServiceArea } from "@/core/entities/catalog";
 import type { TimeSlot } from "@/core/entities/time-slot";
 import { InvalidAppointmentError, NotFoundError } from "@/core/errors/domain-errors";
+import { turnDurationMinutes } from "@/core/scheduling/turn-duration";
 import { availableSlots, bookingWindow, shopDayRange, shopWeekday } from "@/core/scheduling/availability";
 import type { IAppointmentRepository } from "@/application/ports/repositories/appointment-repository";
 import type { IBarberRepository } from "@/application/ports/repositories/barber-repository";
@@ -15,6 +16,7 @@ export interface AvailabilityDeps {
   schedule: IScheduleRepository;
   appointments: IAppointmentRepository;
   now: () => Date;
+  findCapacityBlocks?: (barberId: string, range: TimeSlot) => Promise<TimeSlot[]>;
   projectQueue?: (barberId: string, now: Date) => Promise<TimeSlot | null>;
 }
 
@@ -46,14 +48,15 @@ export async function findFreeSlots(
   const range = shopDayRange(date);
   const { notBefore, notAfter } = bookingWindow(now, options?.immediate ? 0 : undefined);
   if (range.end <= notBefore || range.start > notAfter) return [];
-  const [hours, blocks, appointments, projectedQueue] = await Promise.all([
+  const [hours, blocks, appointments, projectedQueue, capacityBlocks] = await Promise.all([
     findEffectiveHours(deps.schedule, barberId, shopWeekday(date)),
     deps.schedule.findBlocks(barberId, range),
     deps.appointments.findByBarberInRange(barberId, range),
     deps.projectQueue?.(barberId, now),
+    deps.findCapacityBlocks?.(barberId, range),
   ]);
-  const busy = [...blocks, ...(projectedQueue ? [projectedQueue] : []), ...appointments.flatMap((a) => a.occupiedSlot(now) ?? [])];
-  return availableSlots({ date, hours, busy, durationMinutes, now, immediate: options?.immediate });
+  const busy = [...blocks, ...(capacityBlocks ?? []), ...(projectedQueue ? [projectedQueue] : []), ...appointments.flatMap((a) => a.occupiedSlot(now) ?? [])];
+  return availableSlots({ date, hours, busy, durationMinutes: turnDurationMinutes(durationMinutes), now, immediate: options?.immediate });
 }
 
 export interface BarberSlots {

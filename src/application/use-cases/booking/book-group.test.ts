@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { assignParallel, pendingDuration } from "./book-group";
+import { turnDurationMinutes } from "@/core/scheduling/turn-duration";
+import { assignParallel } from "./book-group";
 
 describe("paquetes de citas", () => {
   it("asigna profesionales distintos incluso cuando el primero puede atender a ambos", () => {
@@ -8,8 +9,7 @@ describe("paquetes de citas", () => {
     expect(assignParallel([[a], [a]])).toBeNull();
   });
 
-  it("estima un servicio pendiente con el catÃ¡logo activo del Ã¡rea", () => {
-    const service = { id: "a", name: "ClÃ¡sico", active: true, priceCents: 1000, durationMinutes: 45 };
-    expect(pendingDuration([service, { ...service, area: "spa", durationMinutes: 10 }, { ...service, name: "Cejas", durationMinutes: 15 }], "barberia")).toBe(45);
+  it("aplica el mínimo a cada integrante y conserva los servicios más largos", () => {
+    expect([15, undefined, 80].map(turnDurationMinutes)).toEqual([45, 45, 80]);
   });
 });
