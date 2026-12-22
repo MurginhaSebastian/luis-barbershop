@@ -6,6 +6,7 @@ import type { AgendaItem } from "@/application/use-cases/agenda/get-agenda";
 import { formatLongDate, formatPrice, formatTime } from "@/presentation/lib/format";
 import { cn } from "@/presentation/lib/utils";
 import { AppointmentActions, type ChangeStatusAction } from "./appointment-actions";
+import { CutCorrection } from "./cut-correction";
 import { STATUS } from "./appointment-status";
 
 const DESKTOP = "(min-width: 1024px)";
@@ -94,6 +95,7 @@ export function AppointmentDialog(props: { item?: AgendaItem; anchor?: HTMLEleme
             </p>
           )}
           <AppointmentActions item={item} changeStatus={props.changeStatus} />
+          {item.staffId && item.source && (item.status === "IN_PROGRESS" || item.status === "COMPLETED") && <CutCorrection appointment={{ id: item.id, staffId: item.staffId, customerName: item.customerName, source: item.source }} canVoid light />}
         </article>
       )}
     </dialog>

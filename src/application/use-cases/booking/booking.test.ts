@@ -402,4 +402,3 @@ describe("CreateAppointmentUseCase", () => {
     await expect(book({ products: [{ productId: "nada", quantity: 1 }] })).rejects.toThrow(NotFoundError);
   });
 });
-

@@ -4,6 +4,7 @@ import { ArrowLeft, CalendarCheck2, Check, Clock, Sparkles, UserRound } from "lu
 import Link from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { AREA_LABEL, coversArea, ownerLast, SERVICE_AREAS, type Barber, type Service, type ServiceArea } from "@/core/entities/catalog";
+import { turnDurationMinutes } from "@/core/scheduling/turn-duration";
 import { ANY_BARBER } from "@/presentation/lib/booking-flow";
 import { groupByDayPart } from "@/presentation/lib/days";
 import { formatDayParts, formatLongDate, formatPrice, formatTime } from "@/presentation/lib/format";
@@ -90,7 +91,7 @@ export function PanelBooking(props: {
   const areaServices = props.services.filter((s) => (s.area ?? "barberia") === area);
   const areaBarbers = ownerLast(props.barbers.filter((b) => coversArea(b, area)));
   const chosenServices = props.services.filter((s) => serviceIds.includes(s.id));
-  const totalMinutes = chosenServices.reduce((sum, s) => sum + s.durationMinutes, 0);
+  const totalMinutes = chosenServices.length ? turnDurationMinutes(chosenServices.reduce((sum, s) => sum + s.durationMinutes, 0)) : 0;
   const totalCents = chosenServices.reduce((sum, s) => sum + s.priceCents, 0);
   const chosenBarber = areaBarbers.find((b) => b.id === barberChoice);
   const dayButtonRef = useRef<HTMLButtonElement>(null);

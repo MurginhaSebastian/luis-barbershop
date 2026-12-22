@@ -363,7 +363,7 @@ test.describe("horario", () => {
     await chooseBarber(page, "Luis");
     await selectManualDay(page, nextMonday());
     const hours = availableHours(page);
-    await expect(hours).toHaveText(["11:00", "11:30"]);
+    await expect(hours).toHaveText(["11:00"]);
   });
 
   test("rechaza un horario imposible y tramos que se pisan", async ({ page }) => {

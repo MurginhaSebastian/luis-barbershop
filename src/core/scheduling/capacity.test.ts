@@ -24,4 +24,3 @@ describe("Pausar nuevos cortes", () => {
     expect(() => capacitySlot({ staffId: null, fromTime: "28:00" }, now)).toThrow();
   });
 });
-

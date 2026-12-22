@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import type { StationAppointment } from "@/application/ports/repositories/station-repository";
 
-export function CutCorrection({ appointment, canVoid }: { appointment: StationAppointment; canVoid: boolean }) {
+export function CutCorrection({ appointment, canVoid, light = false }: { appointment: Pick<StationAppointment, "id" | "staffId" | "customerName" | "source">; canVoid: boolean; light?: boolean }) {
   const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null);
   const [reason, setReason] = useState("");
@@ -24,7 +24,7 @@ export function CutCorrection({ appointment, canVoid }: { appointment: StationAp
     finally { setBusy(false); }
   }
   return <div className="space-y-1">
-    <button type="button" disabled={busy} className="min-h-10 rounded-lg border border-dark-outline px-3 text-sm text-red-200 hover:bg-red-950/30" onClick={() => { setStatus(""); setReason(""); dialog.current?.showModal(); }}>{canVoid ? "Eliminar" : "Reportar error"}</button>
+    <button type="button" disabled={busy} className={light ? "min-h-10 rounded-lg border border-red-300 px-3 text-sm text-red-800 hover:bg-red-50" : "min-h-10 rounded-lg border border-dark-outline px-3 text-sm text-red-200 hover:bg-red-950/30"} onClick={() => { setStatus(""); setReason(""); dialog.current?.showModal(); }}>{canVoid ? "Eliminar" : "Reportar error"}</button>
     {status && <p role="status" className="text-xs">{status}</p>}
     <dialog ref={dialog} className="m-auto w-[min(94vw,28rem)] rounded-xl border border-dark-outline bg-dark-elevated p-5 text-on-dark-elevated backdrop:bg-black/70" aria-label={canVoid ? "Anular atención" : "Reportar error"}>
       <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void save(); }}>

@@ -4,7 +4,7 @@ import type { IBarberRepository } from "@/application/ports/repositories/barber-
 import type { IConfirmationRepository } from "@/application/ports/repositories/confirmation-repository";
 import type { ICustomerRepository } from "@/application/ports/repositories/customer-repository";
 import type { IScheduleRepository } from "@/application/ports/repositories/schedule-repository";
-import { type Appointment, AppointmentStatus } from "@/core/entities/appointment";
+import { type Appointment, type AppointmentSource, AppointmentStatus } from "@/core/entities/appointment";
 import { TimeSlot } from "@/core/entities/time-slot";
 import { addDays, shopDateOf, shopDayRange, shopInstant, shopWeekday } from "@/core/scheduling/availability";
 import type { StaffSession } from "@/core/entities/staff-access";
@@ -25,6 +25,8 @@ export interface AgendaItem {
   totalCents: number;
   priceOnSite?: true;
   groupLabel?: string;
+  staffId?: string;
+  source?: AppointmentSource;
   /** Si está pendiente de confirmar por WhatsApp: hasta cuándo (ISO). Después queda en riesgo. */
   confirmBy?: string;
 }
@@ -154,6 +156,7 @@ export class GetAgendaUseCase {
           start: a.slot.start.toISOString(),
           end: a.slot.end.toISOString(),
           status: a.status,
+          ...((a.status === AppointmentStatus.IN_PROGRESS || a.status === AppointmentStatus.COMPLETED) && { staffId: a.barberId, source: a.source }),
           customerName: a.customerName,
           phone: numericPhone(customers.find((c) => c.id === a.customerId)?.phone),
           barberName: barbers.find((b) => b.id === a.barberId)?.name ?? "",

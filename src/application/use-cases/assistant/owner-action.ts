@@ -34,4 +34,3 @@ export interface OwnerPendingStore {
   save(phone: string, action: OwnerPreparation, now: Date): Promise<void>;
   take(phone: string, now: Date): Promise<OwnerPreparation | "expired" | null>;
 }
-

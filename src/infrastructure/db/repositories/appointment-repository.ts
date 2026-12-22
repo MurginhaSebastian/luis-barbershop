@@ -4,6 +4,7 @@ import type { Customer } from "@/core/entities/customer";
 import { Appointment, AppointmentStatus, inChairSlot } from "@/core/entities/appointment";
 import { BORN_CONFIRMED_UNDER_MINUTES } from "@/core/scheduling/booking-policy";
 import { confirmationDeadline } from "@/core/entities/confirmation";
+import { turnDurationMinutes } from "@/core/scheduling/turn-duration";
 import { TimeSlot } from "@/core/entities/time-slot";
 import { NotFoundError, SlotUnavailableError } from "@/core/errors/domain-errors";
 import { bookingWindow, shopDateOf, shopInstant, shopWeekday } from "@/core/scheduling/availability";
@@ -227,8 +228,12 @@ export class DrizzleAppointmentRepository implements IAppointmentRepository {
           await tx.execute(sql`LOCK TABLE business_hours, staff_weekly_hours, schedule_blocks IN SHARE MODE`);
           const { notBefore, notAfter } = bookingWindow(now);
           if (start < notBefore || start > notAfter || members.some((member) => member.slot.start <= now)) throw new SlotUnavailableError();
-          for (const member of members) {
-            const target = TimeSlot.ofMinutes(new Date(member.slot.start.getTime() + delta), member.slot.durationMinutes);
+          const targets = new Map<string, TimeSlot>();
+          const staffEnds = new Map<string, number>();
+          for (const member of [...members].sort((a, b) => a.slot.start.getTime() - b.slot.start.getTime())) {
+            const target = TimeSlot.ofMinutes(new Date(Math.max(member.slot.start.getTime() + delta, staffEnds.get(member.barberId) ?? 0)), turnDurationMinutes(member.slot.durationMinutes));
+            targets.set(member.id, target);
+            staffEnds.set(member.barberId, target.end.getTime());
             const schedule = scheduleQueries(tx);
             const day = shopDateOf(target.start);
             const hours = (await schedule.findOwnWeeklyHours!(member.barberId))?.[shopWeekday(day)] ?? await schedule.findBusinessHours(shopWeekday(day));
@@ -240,7 +245,7 @@ export class DrizzleAppointmentRepository implements IAppointmentRepository {
           // La restricción EXCLUDE es inmediata. Liberar temporalmente dentro de la transacción permite mover un bloque continuo completo.
           await tx.update(appointments).set({ status: "CANCELLED" }).where(inArray(appointments.id, ids));
           for (const member of members) {
-            const target = TimeSlot.ofMinutes(new Date(member.slot.start.getTime() + delta), member.slot.durationMinutes);
+            const target = targets.get(member.id)!;
             await tx.update(appointments).set({ startsAt: target.start, endsAt: target.end, status: member.status, reminderSentAt: null }).where(eq(appointments.id, member.id));
             await tx.update(bookingConfirmations).set({ confirmBy: confirmationDeadline(target.start) }).where(eq(bookingConfirmations.appointmentId, member.id));
           }

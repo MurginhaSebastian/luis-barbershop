@@ -7,6 +7,7 @@ import type { IScheduleRepository } from "@/application/ports/repositories/sched
 import { isEarlyClosure } from "../agenda/early-closure";
 import { shopDateTime, shopIso, shopTime, whatsappHours } from "@/application/shop-time";
 import { type Appointment, AppointmentStatus, totalDuration } from "@/core/entities/appointment";
+import { turnDurationMinutes } from "@/core/scheduling/turn-duration";
 import { CONSULTATION_CUT_ID } from "@/core/entities/catalog";
 import { normalizePhone } from "@/core/entities/customer";
 import { shopDateOf } from "@/core/scheduling/availability";
@@ -157,7 +158,7 @@ export class BotToolExecutor {
         barberId, serviceIds: original.services.map((service) => service.serviceId), date: shopDateOf(start),
         ...(original.services.some((service) => service.serviceId === CONSULTATION_CUT_ID) && { allowConsultation: true }),
       }, now);
-      return slots.find((slot) => slot.start.getTime() === start.getTime() && slot.durationMinutes === original.slot.durationMinutes);
+      return slots.find((slot) => slot.start.getTime() === start.getTime() && slot.durationMinutes === turnDurationMinutes(original.slot.durationMinutes));
     } catch (error) {
       if (error instanceof DomainError) return undefined;
       throw error;

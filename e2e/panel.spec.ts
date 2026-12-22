@@ -169,7 +169,7 @@ test.describe("agenda", () => {
     expect((await statuses()).sort()).toEqual(["CANCELLED", "PENDING"]);
   });
 
-  test("una cita del día se marca como atendida y deja de tener acciones", async ({ page }) => {
+  test("una cita atendida permite al dueño anularla con advertencia", async ({ page }) => {
     await seedBotBooking();
     await login(page);
     const pending = await openFirstPending(page);
@@ -190,7 +190,11 @@ test.describe("agenda", () => {
     await card.getByRole("button", { name: "Atendida" }).click();
     await expect(card).toContainText("Atendido");
     await expect(card.getByRole("button", { name: "Cerrar", exact: true })).toHaveCount(1);
-    await expect(card.getByRole("button")).toHaveCount(1);
+    await expect(card.getByRole("button", { name: "Eliminar", exact: true })).toBeVisible();
+    await card.getByRole("button", { name: "Eliminar", exact: true }).click();
+    const warning = page.getByRole("dialog", { name: "Anular atención" });
+    await expect(warning.getByText(/proviene de una cita agendada/)).toBeVisible();
+    await warning.getByRole("button", { name: "Cancelar", exact: true }).click();
     expect(await statuses()).toEqual(["COMPLETED"]);
   });
 
