@@ -147,6 +147,7 @@ function ThreadLink({ thread: t, active }: { thread: ChatThread; active: boolean
         </time>
       </span>
       <span className="mt-0.5 block truncate text-sm text-light-muted">{t.preview}</span>
+      {t.pause && <span className="mt-1 inline-block rounded-sm border border-status-pending-border bg-status-pending-bg px-1.5 py-0.5 text-xs font-medium text-status-pending-text">Bot pausado</span>}
       {next && (
         <span className="mt-1.5 flex items-center justify-between gap-2 text-xs">
           <span className={cn("shrink-0 rounded-sm border px-1.5 py-0.5 font-medium", STATUS[next.status].badge)}>{STATUS[next.status].short}</span>
@@ -169,11 +170,11 @@ function PauseBar({ thread, setPause }: { thread: ChatThread; setPause: SetPause
     <div className="flex flex-wrap items-center gap-3 border-t border-light-outline px-4 py-3">
       <p role="status" className="text-sm">
         {pause
-          ? `${pause.reason === "luis" ? "Luis atendiendo · asistente en pausa" : "Esperando a Luis"} hasta ${formatTime(pause.until)}`
+          ? `${pause.reason === "luis" ? "Bot pausado · pausa manual" : "Bot pausado · espera de atención"} hasta ${formatTime(pause.until)}`
           : "El asistente responde en este chat."}
       </p>
       <button type="button" disabled={pending} onClick={() => change(!pause)} className={cn(button, "ml-auto")}>
-        {pause ? "Reactivar asistente" : "Atender yo"}
+        {pause ? "Reactivar bot" : "Atender yo"}
       </button>
       {error && <p className="w-full text-sm text-destructive-text">{error}</p>}
     </div>
