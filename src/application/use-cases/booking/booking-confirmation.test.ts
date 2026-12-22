@@ -10,8 +10,8 @@ const lima = (date: string, hhmm: string) => new Date(`${date}T${hhmm}:00-05:00`
 const NOW = lima("2026-11-09", "10:00");
 /** El número conectado a la API: aparte del WhatsApp de Luis. */
 const CONFIRMATION_NUMBER = "51911111111";
-const PEDRO: Customer = { id: "c1", name: "Pedro", phone: "51900000001" };
-const ANA: Customer = { id: "c2", name: "Ana", phone: "51900000002" };
+const PEDRO: Customer & { phone: string } = { id: "c1", name: "Pedro", phone: "51900000001" };
+const ANA: Customer & { phone: string } = { id: "c2", name: "Ana", phone: "51900000002" };
 
 const book = (id: string, customer: Customer) =>
   Appointment.book({
@@ -119,7 +119,7 @@ describe("confirmar por WhatsApp", () => {
     t.appointments.set(id, book(id, customer));
     t.confirmations.push({ appointmentId: id, code, confirmBy: lima("2026-11-09", "12:00") });
   }
-  const message = (text: string, from = PEDRO.phone, id = "wamid.1") => ({ id, from, text });
+  const message = (text: string, from: string = PEDRO.phone, id = "wamid.1") => ({ id, from, text });
   const replied = () => t.sendText.mock.calls.map(([phone, text]) => ({ phone, text }));
 
   test("el código de su propia cita la confirma y se lo dice", async () => {

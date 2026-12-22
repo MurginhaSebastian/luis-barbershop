@@ -5,11 +5,13 @@ import { BORN_CONFIRMED_UNDER_MINUTES } from "@/core/scheduling/booking-policy";
 import { confirmationDeadline } from "@/core/entities/confirmation";
 import { TimeSlot } from "@/core/entities/time-slot";
 import { NotFoundError, SlotUnavailableError } from "@/core/errors/domain-errors";
-import { EARLY_CLOSURE_REASON } from "@/application/use-cases/agenda/early-closure";
 import { shopDateOf, shopInstant, shopWeekday } from "@/core/scheduling/availability";
 import type { Db } from "../client";
-import { appointmentProducts, appointments, appointmentServices, bookingConfirmations, products, scheduleBlocks, services } from "../schema";
+import { appointmentProducts, appointments, appointmentServices, bookingConfirmations, products, services } from "../schema";
 import { scheduleQueries } from "./schedule-repository";
+import { queueConflict } from "./queue-projection";
+
+type Transaction = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 const EXCLUSION_VIOLATION = "23P01";
 
@@ -40,11 +42,7 @@ async function liveConflict(tx: Pick<Db, "select">, barberId: string, slot: Time
 
 async function scheduleConflict(tx: Pick<Db, "select" | "execute">, barberId: string, slot: TimeSlot): Promise<boolean> {
   await tx.execute(sql`LOCK TABLE business_hours, staff_weekly_hours, schedule_blocks IN SHARE MODE`);
-  const rows = await tx.select({ id: scheduleBlocks.id }).from(scheduleBlocks).where(and(
-    isNull(scheduleBlocks.barberId), eq(scheduleBlocks.reason, EARLY_CLOSURE_REASON),
-    lt(scheduleBlocks.startsAt, slot.end), gt(scheduleBlocks.endsAt, slot.start),
-  )).limit(1);
-  if (rows.length > 0) return true;
+  if ((await scheduleQueries(tx).findBlocks(barberId, slot)).length > 0) return true;
   const week = await scheduleQueries(tx).findOwnWeeklyHours!(barberId);
   const date = shopDateOf(slot.start);
   return week !== null && !(week[shopWeekday(date)] ?? []).some(({ openMinute, closeMinute }) =>
@@ -137,6 +135,8 @@ export class DrizzleAppointmentRepository implements IAppointmentRepository {
         status: r.status,
         source: r.source,
         startedAt: r.startedAt,
+        groupId: r.groupId,
+        isServicePendingDefinition: r.isServicePendingDefinition,
         services: serviceRows
           .filter((s) => s.appointmentId === r.id)
           .map(({ serviceId, name, durationMinutes, priceCents }) => ({ serviceId, name, durationMinutes, priceCents })),
@@ -152,7 +152,7 @@ export class DrizzleAppointmentRepository implements IAppointmentRepository {
       return await this.db.transaction(async (tx) => {
         // De AT_RISK a CONFIRMED vuelve a ocupar agenda: otro cliente pudo tomar el hueco mientras tanto.
         await lockBarber(tx, next.barberId);
-        if (next.status === AppointmentStatus.CONFIRMED && await liveConflict(tx, next.barberId, next.slot)) {
+        if (next.status === AppointmentStatus.CONFIRMED && (await scheduleConflict(tx, next.barberId, next.slot) || await liveConflict(tx, next.barberId, next.slot) || await queueConflict(tx, next.barberId, next.slot, new Date()))) {
           throw new SlotUnavailableError();
         }
         const changed = await tx
@@ -173,7 +173,7 @@ export class DrizzleAppointmentRepository implements IAppointmentRepository {
       return await this.db.transaction(async (tx) => {
         for (const id of [...new Set([original.barberId, barberId])].sort()) await lockBarber(tx, id);
         if (await scheduleConflict(tx, barberId, target)) return false;
-        if (await liveConflict(tx, barberId, target)) return false;
+        if (await liveConflict(tx, barberId, target) || await queueConflict(tx, barberId, target, new Date())) return false;
         const overlaps = await tx.select({ id: appointments.id }).from(appointments).where(and(
           eq(appointments.barberId, barberId), inArray(appointments.status, ["AT_RISK", "PENDING", "CONFIRMED"]),
           lt(appointments.startsAt, target.end), gt(appointments.endsAt, target.start),
@@ -211,6 +211,23 @@ export class DrizzleAppointmentRepository implements IAppointmentRepository {
 
   /** Inserta o actualiza la cita y reemplaza sus líneas, todo en una transacción. */
   async save(appointment: Appointment, displacing: readonly Appointment[] = []): Promise<void> {
+    await this.saveMany([{ appointment, displacing }]);
+  }
+
+  async saveMany(entries: readonly { appointment: Appointment; displacing?: readonly Appointment[] }[]): Promise<void> {
+    try {
+      await this.db.transaction(async (tx) => {
+        const barbers = [...new Set(entries.map(({ appointment }) => appointment.barberId))].sort();
+        for (const barberId of barbers) await lockBarber(tx, barberId);
+        for (const { appointment, displacing = [] } of entries) await this.saveInTransaction(tx, appointment, displacing);
+      });
+    } catch (error) {
+      if (isOverlapViolation(error)) throw new SlotUnavailableError();
+      throw error;
+    }
+  }
+
+  private async saveInTransaction(tx: Transaction, appointment: Appointment, displacing: readonly Appointment[]) {
     const row = {
       id: appointment.id,
       barberId: appointment.barberId,
@@ -220,61 +237,55 @@ export class DrizzleAppointmentRepository implements IAppointmentRepository {
       endsAt: appointment.slot.end,
       status: appointment.status,
       source: appointment.source,
+      groupId: appointment.groupId,
+      isServicePendingDefinition: appointment.isServicePendingDefinition,
     };
-    try {
-      await this.db.transaction(async (tx) => {
-        await lockBarber(tx, appointment.barberId);
-        if (appointment.blocksSchedule() && await scheduleConflict(tx, appointment.barberId, appointment.slot)) {
-          const existing = await tx.select({ id: appointments.id }).from(appointments)
-            .where(and(eq(appointments.id, appointment.id), eq(appointments.startsAt, appointment.slot.start), eq(appointments.endsAt, appointment.slot.end)));
-          if (existing.length === 0) throw new SlotUnavailableError();
-        }
-        if (appointment.blocksSchedule() && await liveConflict(tx, appointment.barberId, appointment.slot)) {
-          throw new SlotUnavailableError();
-        }
-        // Una reserva nueva comparte el bloqueo de las filas del catálogo con su eliminación.
-        const [existingAppointment] = await tx.select({ id: appointments.id }).from(appointments).where(eq(appointments.id, appointment.id));
-        if (!existingAppointment) {
-          const serviceIds = [...new Set(appointment.services.map((line) => line.serviceId))];
-          const liveServices = await tx.select({ id: services.id }).from(services)
-            .where(and(inArray(services.id, serviceIds), isNull(services.deletedAt))).orderBy(services.id).for("share");
-          if (liveServices.length !== serviceIds.length) throw new NotFoundError("El servicio");
-          const productIds = [...new Set(appointment.products.map((line) => line.productId))];
-          if (productIds.length) {
-            const liveProducts = await tx.select({ id: products.id }).from(products)
-              .where(and(inArray(products.id, productIds), isNull(products.deletedAt))).orderBy(products.id).for("share");
-            if (liveProducts.length !== productIds.length) throw new NotFoundError("El producto");
-          }
-        }
-        for (const { id } of displacing) {
-          const expired = await tx
-            .update(appointments)
-            .set({ status: AppointmentStatus.EXPIRED })
-            .where(and(eq(appointments.id, id), eq(appointments.status, AppointmentStatus.AT_RISK)))
-            .returning({ id: appointments.id });
-          if (expired.length === 0) throw new SlotUnavailableError();
-        }
-        await tx
-          .insert(appointments)
-          .values({ ...row, ...confirmedNow(row.status) })
-          .onConflictDoUpdate({
-            target: appointments.id,
-            set: { startsAt: row.startsAt, endsAt: row.endsAt, status: row.status },
-          });
-        await tx.delete(appointmentServices).where(eq(appointmentServices.appointmentId, appointment.id));
-        await tx.delete(appointmentProducts).where(eq(appointmentProducts.appointmentId, appointment.id));
-        await tx
-          .insert(appointmentServices)
-          .values(appointment.services.map((s, position) => ({ ...s, appointmentId: appointment.id, position })));
-        if (appointment.products.length > 0) {
-          await tx
-            .insert(appointmentProducts)
-            .values(appointment.products.map((p, position) => ({ ...p, appointmentId: appointment.id, position })));
-        }
+    if (appointment.blocksSchedule() && await scheduleConflict(tx, appointment.barberId, appointment.slot)) {
+      const existing = await tx.select({ id: appointments.id }).from(appointments)
+        .where(and(eq(appointments.id, appointment.id), eq(appointments.startsAt, appointment.slot.start), eq(appointments.endsAt, appointment.slot.end)));
+      if (existing.length === 0) throw new SlotUnavailableError();
+    }
+    if (appointment.blocksSchedule() && (await liveConflict(tx, appointment.barberId, appointment.slot) || await queueConflict(tx, appointment.barberId, appointment.slot, new Date()))) {
+      throw new SlotUnavailableError();
+    }
+    // Una reserva nueva comparte el bloqueo de las filas del catálogo con su eliminación.
+    const [existingAppointment] = await tx.select({ id: appointments.id }).from(appointments).where(eq(appointments.id, appointment.id));
+    if (!existingAppointment) {
+      const serviceIds = [...new Set(appointment.services.map((line) => line.serviceId))];
+      const liveServices = serviceIds.length ? await tx.select({ id: services.id }).from(services)
+        .where(and(inArray(services.id, serviceIds), isNull(services.deletedAt))).orderBy(services.id).for("share") : [];
+      if (liveServices.length !== serviceIds.length) throw new NotFoundError("El servicio");
+      const productIds = [...new Set(appointment.products.map((line) => line.productId))];
+      if (productIds.length) {
+        const liveProducts = await tx.select({ id: products.id }).from(products)
+          .where(and(inArray(products.id, productIds), isNull(products.deletedAt))).orderBy(products.id).for("share");
+        if (liveProducts.length !== productIds.length) throw new NotFoundError("El producto");
+      }
+    }
+    for (const { id } of displacing) {
+      const expired = await tx
+        .update(appointments)
+        .set({ status: AppointmentStatus.EXPIRED })
+        .where(and(eq(appointments.id, id), eq(appointments.status, AppointmentStatus.AT_RISK)))
+        .returning({ id: appointments.id });
+      if (expired.length === 0) throw new SlotUnavailableError();
+    }
+    await tx
+      .insert(appointments)
+      .values({ ...row, ...confirmedNow(row.status) })
+      .onConflictDoUpdate({
+        target: appointments.id,
+        set: { startsAt: row.startsAt, endsAt: row.endsAt, status: row.status },
       });
-    } catch (error) {
-      if (isOverlapViolation(error)) throw new SlotUnavailableError();
-      throw error;
+    await tx.delete(appointmentServices).where(eq(appointmentServices.appointmentId, appointment.id));
+    await tx.delete(appointmentProducts).where(eq(appointmentProducts.appointmentId, appointment.id));
+    if (appointment.services.length > 0) await tx
+      .insert(appointmentServices)
+      .values(appointment.services.map((s, position) => ({ ...s, appointmentId: appointment.id, position })));
+    if (appointment.products.length > 0) {
+      await tx
+        .insert(appointmentProducts)
+        .values(appointment.products.map((p, position) => ({ ...p, appointmentId: appointment.id, position })));
     }
   }
 }
