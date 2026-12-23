@@ -2,7 +2,6 @@ import type { IAppointmentRepository } from "@/application/ports/repositories/ap
 import type { IServiceRepository } from "@/application/ports/repositories/service-repository";
 import type { IScheduleRepository } from "@/application/ports/repositories/schedule-repository";
 import type { StationAlert, StationAppointment, StationProfile } from "@/application/ports/repositories/station-repository";
-import { totalDuration } from "@/core/entities/appointment";
 import type { TimeSlot } from "@/core/entities/time-slot";
 import { CONSULTATION_CUT_ID } from "@/core/entities/catalog";
 import { canOperateStation, canViewStation, canSeat, stationLabel, WAITING_FOR_CHAIR } from "@/core/entities/station";
@@ -40,7 +39,8 @@ export class GetStationDayUseCase {
     const view = (a: (typeof appointments)[number]): StationAppointment => ({
       id: a.id, staffId: a.barberId, customerName: a.customerName, services: a.isServicePendingDefinition ? ["Por definir"] : a.services.map(({ name }) => name),
       start: a.slot.start, end: a.slot.end, status: a.status, source: a.source, startedAt: a.startedAt,
-      durationMinutes: a.isServicePendingDefinition ? a.slot.durationMinutes : totalDuration(a.services),
+      durationMinutes: a.slot.durationMinutes,
+      notes: a.notes,
       isServicePendingDefinition: a.isServicePendingDefinition,
       groupId: a.groupId,
       turnDate: a.turnDate,

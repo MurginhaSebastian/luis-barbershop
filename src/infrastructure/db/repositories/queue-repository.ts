@@ -72,8 +72,8 @@ export class DrizzleQueueRepository {
       } else if (command.action === "define-service") {
         const service = await this.findService(tx, entry.area, command.serviceId);
         if (command.serviceId && !service) return "not-found";
-        const durationMinutes = turnDurationMinutes(service?.durationMinutes);
-        if (durationMinutes > turnDurationMinutes(entry.durationMinutes) && !canAccommodateQueue(
+        const durationMinutes = turnDurationMinutes(service?.durationMinutes, entry.area);
+        if (durationMinutes > turnDurationMinutes(entry.durationMinutes, entry.area) && !canAccommodateQueue(
           await projectStationCapacity(tx, now, entry.id), { area: entry.area, staffId: entry.staffId, quantity: 1 }, durationMinutes,
         )) return "no-time";
         await tx.update(waitingQueue).set({ serviceId: service?.id ?? null, durationMinutes, isServicePendingDefinition: !service }).where(eq(waitingQueue.id, id));
@@ -126,7 +126,7 @@ export class DrizzleQueueRepository {
     if (!statuses.some(Boolean)) return { result: "conflict" };
     const service = await this.findService(db, input.area, input.serviceId);
     if (input.serviceId && !service) return { result: "not-found" };
-    const duration = turnDurationMinutes(service?.durationMinutes);
+    const duration = turnDurationMinutes(service?.durationMinutes, input.area);
     if (!canAccommodateQueue(await projectStationCapacity(db, now, excludingWaitingId), input, duration)) return { result: "no-time" };
     return { result: "ok", duration };
   }

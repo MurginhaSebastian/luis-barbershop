@@ -31,6 +31,7 @@ export interface StationAppointment extends Partial<StationAlert> {
   staffId: string;
   customerName: string;
   services: string[];
+  notes?: string | null;
   start: Date;
   end: Date;
   status: AppointmentStatus;
