@@ -9,9 +9,9 @@ import type { StationProfile } from "@/application/ports/repositories/station-re
 
 type ServiceOption = { id: string; name: string; durationMinutes: number };
 
-export function QueueControls({ area, staffId, entries, general, services, profiles = [], enabled, occupied, owner = false, allowDelete = true, canSeat = enabled }: {
-  area: StaffArea; staffId: string | null; entries: WaitingEntry[]; general?: WaitingEntry[];
-  services: ServiceOption[]; profiles?: StationProfile[]; enabled: boolean; occupied?: boolean; owner?: boolean; allowDelete?: boolean; canSeat?: boolean;
+export function QueueControls({ area, staffId, entries, services, profiles = [], enabled, owner = false, allowDelete = true }: {
+  area: StaffArea; staffId: string | null; entries: WaitingEntry[];
+  services: ServiceOption[]; profiles?: StationProfile[]; enabled: boolean; owner?: boolean; allowDelete?: boolean;
 }) {
   const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -23,7 +23,6 @@ export function QueueControls({ area, staffId, entries, general, services, profi
   const [busy, setBusy] = useState(false);
   const locked = useRef(false);
   const [error, setError] = useState("");
-  const next = entries[0] ?? general?.[0];
   const sameArea = profiles.filter((p) => p.area === area);
   const duration = entries.reduce((sum, item) => sum + turnDurationMinutes(item.durationMinutes), 0);
   const control = "min-h-10 rounded-lg border border-dark-outline px-3 py-1 text-sm disabled:opacity-50";
@@ -54,11 +53,6 @@ export function QueueControls({ area, staffId, entries, general, services, profi
         <button type="button" disabled={!enabled || busy} className={control}
           onClick={() => { setTarget(staffId ?? ""); setQuantity(1); setName(""); setServiceId(""); setError(""); dialog.current?.showModal(); }}>+ Varios</button>
       </div>
-      {staffId && next && !occupied && <button type="button" disabled={busy || !canSeat}
-        className="min-h-11 w-full rounded-lg bg-gold px-3 font-semibold text-black disabled:opacity-50"
-        onClick={() => void send({ action: "seat-queue", staffId, waitingId: next.id }, "/api/panel/stations")}>
-        Sentar siguiente · {next.name}
-      </button>}
       {!!entries.length && <ul className="space-y-2">
         {entries.map((entry, index) => <li className="rounded-lg border border-dark-outline p-2" key={entry.id}>
           <p className="font-medium">{entry.name}</p>

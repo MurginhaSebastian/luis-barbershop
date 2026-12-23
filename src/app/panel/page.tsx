@@ -120,11 +120,10 @@ async function OwnerStations({ owner, now, params }: {
           const ownCapacity = windows.find((window) => window.staffId === day?.profile.staffId);
           return day ? (
             <div key={slug} className="space-y-2">
-              <StationCard day={day} asOf={now.getTime()} capacityStopped={Boolean(activeCapacity)} capacityStaffId={ownCapacity ? ownCapacity.staffId : null} capacityScheduled={Boolean(ownCapacity)} hasWaiting={waiting.some((entry) => entry.staffId === day.profile.staffId || (!entry.staffId && entry.area === day.profile.area))} />
+              <StationCard day={day} asOf={now.getTime()} capacityStopped={Boolean(activeCapacity)} capacityStaffId={ownCapacity ? ownCapacity.staffId : null} capacityScheduled={Boolean(ownCapacity)} waiting={[...waiting.filter((entry) => entry.staffId === day.profile.staffId), ...waiting.filter((entry) => !entry.staffId && entry.area === day.profile.area)]} />
               <QueueControls area={day.profile.area} staffId={day.profile.staffId}
                 entries={waiting.filter((entry) => entry.staffId === day.profile.staffId)}
-                general={waiting.filter((entry) => !entry.staffId && entry.area === day.profile.area)}
-                services={day.services} profiles={profiles} enabled={day.isWithinBusinessHours && !activeCapacity} canSeat={day.isWithinBusinessHours} occupied={Boolean(day.live)} owner />
+                services={day.services} profiles={profiles} enabled={day.isWithinBusinessHours && !activeCapacity} owner />
               <details className="rounded-lg border border-dark-outline p-2">
                 <summary className="cursor-pointer p-1 text-sm text-gold">Enlace y QR · {day.profile.name}</summary>
                 <StationShare links={stationLinks(number, day.profile)} name={day.profile.name} />

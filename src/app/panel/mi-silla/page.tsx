@@ -57,10 +57,10 @@ async function StaffDay({ searchParams }: Pick<PageProps<"/panel/mi-silla">, "se
         </p>
       </header>
       <EarlyClosure status={closure} />
-      <StationCard day={day} asOf={now.getTime()} staff capacityStopped={Boolean(capacity)} capacityStaffId={capacity?.staffId} hasWaiting={waiting.some((entry) => entry.staffId === staffId || (!entry.staffId && entry.area === area))} />
+      <StationCard day={day} asOf={now.getTime()} staff capacityStopped={Boolean(capacity)} capacityStaffId={capacity?.staffId} waiting={[...waiting.filter((entry) => entry.staffId === staffId), ...waiting.filter((entry) => !entry.staffId && entry.area === area)]} />
       <QueueControls area={area} staffId={staffId} entries={waiting.filter((entry) => entry.staffId === staffId)}
-        general={waiting.filter((entry) => !entry.staffId && entry.area === area)} services={day.services}
-        enabled={day.isWithinBusinessHours && !capacity} canSeat={day.isWithinBusinessHours} allowDelete={account.allowStaffDeleteWaiting ?? true} occupied={Boolean(day.live)} />
+        services={day.services}
+        enabled={day.isWithinBusinessHours && !capacity} allowDelete={account.allowStaffDeleteWaiting ?? true} />
       <section aria-label="Mi calendario" className="min-w-0 rounded-lg bg-light-canvas p-2 text-on-light-card sm:p-3">
         <AgendaCalendar agenda={calendar} date={date} today={today} />
       </section>

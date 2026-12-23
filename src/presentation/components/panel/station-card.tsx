@@ -12,6 +12,7 @@ import { cn } from "@/presentation/lib/utils";
 import { AbsenceControls } from "./absence-controls";
 import { CutCorrection } from "./cut-correction";
 import { turnDurationMinutes } from "@/core/scheduling/turn-duration";
+import type { WaitingEntry } from "@/core/scheduling/waiting-queue";
 
 const sourceLabels: Record<AppointmentSource, string> = {
   WHATSAPP: "WhatsApp", PANEL: "Panel", WALK_IN: "Al paso", LEGACY: "Canal sin registrar",
@@ -47,7 +48,7 @@ function StationIllustration({ profile, occupied }: { profile: StationProfile; o
   );
 }
 
-export function StationCard({ day, asOf, staff, hasWaiting, capacityStopped = false, capacityStaffId, capacityScheduled = false }: { day: StationDay; asOf: number; staff?: boolean; hasWaiting?: boolean; capacityStopped?: boolean; capacityStaffId?: string | null; capacityScheduled?: boolean }) {
+export function StationCard({ day, asOf, staff, waiting = [], capacityStopped = false, capacityStaffId, capacityScheduled = false }: { day: StationDay; asOf: number; staff?: boolean; waiting?: WaitingEntry[]; capacityStopped?: boolean; capacityStaffId?: string | null; capacityScheduled?: boolean }) {
   const { profile, live, next, freeUntil, services, canOperate, isWithinBusinessHours, businessHoursMessage } = day;
   const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -57,6 +58,7 @@ export function StationCard({ day, asOf, staff, hasWaiting, capacityStopped = fa
   const [name, setName] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [offerNext, setOfferNext] = useState(false);
   const [busy, setBusy] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [clock, setClock] = useState(asOf);
@@ -88,7 +90,10 @@ export function StationCard({ day, asOf, staff, hasWaiting, capacityStopped = fa
       finishDialog.current?.close();
       setServiceId("");
       setName("");
-      if (command.action === "finish" && hasWaiting) setNotice("Atención terminada. Hay clientes en espera. Puedes sentar al siguiente.");
+      if (command.action === "finish" && waiting.length) {
+        setNotice("Atención terminada. Hay clientes en espera. Puedes sentar al siguiente.");
+        setOfferNext(true);
+      } else setOfferNext(false);
       router.refresh();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "No se pudo registrar la atención.");
@@ -105,6 +110,14 @@ export function StationCard({ day, asOf, staff, hasWaiting, capacityStopped = fa
   const canFinish = canOperate;
   const canVoid = !staff || Boolean(profile.allowStaffVoidActiveCut);
   const activeName = live?.customerName.replace(/^En espera #(\d+)$/, "En atención · Turno #$1");
+  const nextWaiting = waiting[0];
+  const seatNext = () => nextWaiting && void operate({ action: "seat-queue", staffId, waitingId: nextWaiting.id });
+  function openWalkIn() {
+    if (waiting.length && !window.confirm(`Hay ${waiting.length} persona(s) en espera. ¿Atender a alguien antes igual?`)) return;
+    setError("");
+    dialog.current?.showModal();
+    setModalOpen(true);
+  }
   return (
     <article className={cn("space-y-4 rounded-xl border bg-dark-elevated p-4 text-on-dark-elevated sm:p-5",
       day.absenceId ? "opacity-70 border-dark-outline" : live ? "border-gold/55" : next ? "border-sky-400/45" : "border-emerald-400/45")}>
@@ -113,7 +126,7 @@ export function StationCard({ day, asOf, staff, hasWaiting, capacityStopped = fa
           <h2 className="break-words font-headline text-lg">{day.label}{!staff && ` • ${profile.name}`}</h2>
           <span className={cn("inline-block rounded-full px-2 py-1 text-xs font-semibold",
             live ? "bg-gold/15 text-gold" : next ? "bg-sky-400/15 text-sky-200" : "bg-emerald-400/15 text-emerald-200")}>
-            {day.absenceId ? "Ausente hoy" : live ? "En silla" : next ? "Próximo turno" : "Libre"}
+            {day.absenceId ? "Ausente hoy" : live ? "En silla" : next ? "Próximo turno" : nextWaiting ? "Siguiente listo" : "Libre"}
           </span>
           {!staff && <AbsenceControls staffId={profile.staffId} name={profile.name} absenceId={day.absenceId} paused={capacityScheduled || (capacityStopped && capacityStaffId !== null)} />}
         </div>
@@ -164,10 +177,11 @@ export function StationCard({ day, asOf, staff, hasWaiting, capacityStopped = fa
         </>
       ) : (
         <>
-          <p className="text-dark-muted">{freeUntil ? `Libre hasta ${shopTime(freeUntil)}` : "Disponible"}</p>
-          {canOperate && <button type="button" className={actionClass} disabled={busy || !isWithinBusinessHours || capacityStopped}
-            onClick={() => { setError(""); dialog.current?.showModal(); setModalOpen(true); }}>
-            {staff ? "⚡ Cliente al paso (Ahora)" : "+ Al paso"}
+          <p className="text-dark-muted">{nextWaiting ? `${waiting.length} en espera` : freeUntil ? `Libre hasta ${shopTime(freeUntil)}` : "Disponible"}</p>
+          {canOperate && nextWaiting && <button type="button" className={actionClass} disabled={busy || !isWithinBusinessHours} onClick={seatNext}>Sentar siguiente · {nextWaiting.name}</button>}
+          {canOperate && <button type="button" className={nextWaiting ? "min-h-10 rounded-lg border border-dark-outline px-3 text-sm text-dark-muted disabled:opacity-50" : actionClass} disabled={busy || !isWithinBusinessHours || capacityStopped}
+            onClick={openWalkIn}>
+            {nextWaiting ? "Atender otro antes" : staff ? "⚡ Cliente al paso (Ahora)" : "+ Al paso"}
           </button>}
         </>
       )}
@@ -175,6 +189,10 @@ export function StationCard({ day, asOf, staff, hasWaiting, capacityStopped = fa
         <p className="text-xs text-dark-muted" role="status">{businessHoursMessage}</p>
       )}
       {notice && !live && <p role="status" className="text-sm text-gold">{notice}</p>}
+      {offerNext && !live && nextWaiting && <div className="space-y-2 rounded-lg border border-gold/40 p-3">
+        <p className="text-sm">¿Sentar a {nextWaiting.name} ahora?</p>
+        <div className="flex gap-2"><button type="button" disabled={busy || !isWithinBusinessHours} className="min-h-10 rounded-lg border border-gold px-3 text-sm text-gold disabled:opacity-50" onClick={seatNext}>Sentar ahora</button><button type="button" className="min-h-10 px-3 text-sm" onClick={() => setOfferNext(false)}>Dejar libre</button></div>
+      </div>}
       {error && !modalOpen && <p role="alert" className="text-sm text-red-200">{error}</p>}
       {canOperate && <dialog ref={dialog} aria-labelledby={titleId} onClose={() => { setModalOpen(false); setError(""); }}
         className="m-auto max-h-[85dvh] w-[min(94vw,34rem)] overflow-y-auto rounded-xl border border-dark-outline bg-dark-elevated p-5 text-on-dark-elevated backdrop:bg-black/70">
