@@ -8,7 +8,7 @@ export type StationCommand =
   | { action: "void" | "report-error"; staffId: string; appointmentId: string; reason?: string }
   | { action: "seat-queue"; staffId: string; waitingId?: string };
 
-export type StationResult = "ok" | "forbidden" | "not-found" | "conflict";
+export type StationResult = "ok" | "forbidden" | "not-found" | "conflict" | "no-time";
 
 export interface StationProfile {
   staffId: string;

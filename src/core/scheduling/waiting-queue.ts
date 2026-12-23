@@ -22,7 +22,7 @@ export interface QueueInput {
   serviceId?: string | null;
 }
 
-type ProjectionChair = { id: string; area: StaffArea; remainingMinutes: number; acceptsGeneral: boolean };
+type ProjectionChair = { id: string; area: StaffArea; remainingMinutes: number; acceptsGeneral: boolean; closeAfterMinutes?: number };
 type ProjectionEntry = Pick<WaitingEntry, "staffId" | "area" | "durationMinutes">;
 
 /** Asigna la cola general al próximo profesional disponible de su propia área. */
@@ -42,9 +42,23 @@ export function allocateProjectedQueue<T extends ProjectionEntry>(chairs: readon
     if (entry.staffId) continue;
     const candidates = chairs.filter((chair) => chair.area === entry.area && chair.acceptsGeneral)
       .sort((a, b) => totals.get(a.id)! - totals.get(b.id)! || a.id.localeCompare(b.id));
-    if (candidates[0]) assign(entry, candidates[0].id);
+    const fits = candidates.find((chair) => totals.get(chair.id)! + turnDurationMinutes(entry.durationMinutes) <= (chair.closeAfterMinutes ?? Infinity));
+    if (fits ?? candidates[0]) assign(entry, (fits ?? candidates[0]).id);
   }
   return { totals, projected };
+}
+
+export type StationCapacity = { area: StaffArea; projectedStart: Date; effectiveCloseTime: Date | null };
+
+/** La cola general solo puede aceptar grupos que se puedan repartir completos entre sus sillas. */
+export function canAccommodateQueue(capacity: ReadonlyMap<string, StationCapacity>, input: Pick<QueueInput, "staffId" | "area" | "quantity">, durationMinutes: number): boolean {
+  const duration = turnDurationMinutes(durationMinutes) * 60_000;
+  let spaces = 0;
+  for (const [id, chair] of capacity) {
+    if (chair.area !== input.area || (input.staffId && id !== input.staffId) || !chair.effectiveCloseTime) continue;
+    spaces += Math.max(0, Math.floor((chair.effectiveCloseTime.getTime() - chair.projectedStart.getTime()) / duration));
+  }
+  return spaces >= input.quantity;
 }
 
 export function projectQueue(chairs: readonly ProjectionChair[], entries: readonly ProjectionEntry[]): Map<string, number> {

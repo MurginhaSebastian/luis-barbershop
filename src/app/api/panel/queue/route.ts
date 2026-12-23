@@ -25,6 +25,6 @@ export async function POST(request: Request) {
     ? await repository.add(session, command, new Date())
     : await repository.change(session, command.id, command, new Date());
   if (result === "ok") return Response.json({ ok: true });
-  return Response.json({ error: result === "conflict" ? "La silla está cerrada o los datos cambiaron." : "Acción no disponible." },
+  return Response.json({ error: result === "no-time" ? "Sin tiempo suficiente antes del cierre efectivo." : result === "conflict" ? "La silla está cerrada o los datos cambiaron." : "Acción no disponible." },
     { status: result === "forbidden" ? 403 : result === "not-found" ? 404 : 409 });
 }

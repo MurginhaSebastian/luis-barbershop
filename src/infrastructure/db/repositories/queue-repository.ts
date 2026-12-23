@@ -1,6 +1,6 @@
 import { and, asc, eq, gte, isNotNull, isNull, or, sql } from "drizzle-orm";
 import type { StaffSession } from "@/core/entities/staff-access";
-import type { QueueInput, WaitingEntry } from "@/core/scheduling/waiting-queue";
+import { canAccommodateQueue, type QueueInput, type WaitingEntry } from "@/core/scheduling/waiting-queue";
 import { turnDurationMinutes } from "@/core/scheduling/turn-duration";
 import { activeCapacityRestriction } from "./capacity-repository";
 import { CONSULTATION_CUT_ID } from "@/core/entities/catalog";
@@ -10,6 +10,7 @@ import type { Db } from "../client";
 import { barbers, services } from "../schema";
 import { waitingQueue } from "../queue-schema";
 import { scheduleQueries } from "./schedule-repository";
+import { projectStationCapacity } from "./queue-projection";
 
 type Transaction = Parameters<Parameters<Db["transaction"]>[0]>[0];
 type QueryDb = Pick<Db, "select">;
@@ -67,7 +68,8 @@ export class DrizzleQueueRepository {
           voidedReason: command.reason?.trim() || null, ownerAlertAt: actor.role === "STAFF" ? now : null }).where(eq(waitingQueue.id, id));
       } else if (command.action === "move") {
         if (actor.role !== "OWNER") return "forbidden";
-        const validated = await this.validate(tx, actor, { area: entry.area, staffId: command.staffId, quantity: 1 }, now, true);
+        if (command.staffId === entry.staffId) return "ok";
+        const validated = await this.validate(tx, actor, { area: entry.area, staffId: command.staffId, quantity: 1, serviceId: entry.serviceId }, now, true, entry.id);
         if (validated.result !== "ok") return validated.result;
         await tx.update(waitingQueue).set({ staffId: command.staffId }).where(eq(waitingQueue.id, id));
       } else {
@@ -89,7 +91,7 @@ export class DrizzleQueueRepository {
     await lockWaitingQueue(tx);
   }
 
-  private async validate(db: QueryDb, actor: StaffSession, input: QueueInput, now: Date, existing = false):
+  private async validate(db: QueryDb, actor: StaffSession, input: QueueInput, now: Date, existing = false, excludingWaitingId?: string):
     Promise<{ result: StationResult; duration?: number; nextPosition?: number }> {
     if (!Number.isInteger(input.quantity) || input.quantity < 1 || input.quantity > 5 || (input.name?.length ?? 0) > 60)
       return { result: "conflict" };
@@ -108,8 +110,10 @@ export class DrizzleQueueRepository {
       eq(services.area, input.area === "SPA" ? "spa" : "barberia"))).for("share")).filter((service) => service.id !== CONSULTATION_CUT_ID);
     const service = catalog.find((row) => row.id === input.serviceId);
     if (input.serviceId && !service) return { result: "not-found" };
+    const duration = turnDurationMinutes(service?.durationMinutes);
+    if (!canAccommodateQueue(await projectStationCapacity(db, now, excludingWaitingId), input, duration)) return { result: "no-time" };
     const rows = await db.select({ maximum: sql<number>`coalesce(max(${waitingQueue.position}), 0)` }).from(waitingQueue);
-    return { result: "ok", duration: turnDurationMinutes(service?.durationMinutes),
+    return { result: "ok", duration,
       nextPosition: Number(rows[0].maximum) + 1 };
   }
 }

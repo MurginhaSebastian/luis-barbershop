@@ -1,5 +1,5 @@
-import { and, eq, isNull, sql } from "drizzle-orm";
-import { allocateProjectedQueue } from "@/core/scheduling/waiting-queue";
+import { and, eq, isNull, ne, sql } from "drizzle-orm";
+import { allocateProjectedQueue, type StationCapacity } from "@/core/scheduling/waiting-queue";
 import { MINUTE_MS, TimeSlot } from "@/core/entities/time-slot";
 import { inChairSlot } from "@/core/entities/appointment";
 import { shopDateOf, shopDayRange } from "@/core/scheduling/availability";
@@ -8,24 +8,38 @@ import type { Db } from "../client";
 import { waitingQueue } from "../queue-schema";
 import { appointments, barbers } from "../schema";
 import { scheduleQueries } from "./schedule-repository";
+import { findCapacityBlocks } from "./capacity-repository";
 
-async function projectedQueue(db: Pick<Db, "select">, now: Date) {
+async function projectedQueue(db: Pick<Db, "select">, now: Date, excludingWaitingId?: string) {
   const [entries, staff, live] = await Promise.all([
-    db.select().from(waitingQueue).where(and(eq(waitingQueue.status, "WAITING"), isNull(waitingQueue.voidedAt))).orderBy(waitingQueue.position),
+    db.select().from(waitingQueue).where(and(eq(waitingQueue.status, "WAITING"), isNull(waitingQueue.voidedAt), excludingWaitingId ? ne(waitingQueue.id, excludingWaitingId) : undefined)).orderBy(waitingQueue.position),
     db.select().from(barbers).where(eq(barbers.active, true)),
     db.select().from(appointments).where(eq(appointments.status, "IN_PROGRESS")),
   ]);
-  if (!entries.length) return { staff, totals: new Map<string, number>(), projected: [] };
   const chairs = await Promise.all(staff.map(async (chair) => {
     const current = live.find((row) => row.barberId === chair.id);
     const occupied = current?.startedAt ? inChairSlot(TimeSlot.create(current.startsAt, current.endsAt), current.startedAt, now) : null;
-    const hours = await loadBusinessHoursStatus(scheduleQueries(db), chair.id, now);
+    const [hours, restrictions] = await Promise.all([
+      loadBusinessHoursStatus(scheduleQueries(db), chair.id, now),
+      findCapacityBlocks(db, chair.id, TimeSlot.create(now, shopDayRange(shopDateOf(now)).end)),
+    ]);
+    const close = hours.effectiveCloseTime;
+    const effectiveCloseTime = close && new Date(restrictions.reduce((limit, block) => Math.min(limit, Math.max(now.getTime(), block.start.getTime())), close.getTime()));
     return {
       id: chair.id, area: chair.area, acceptsGeneral: hours.isWithinBusinessHours,
       remainingMinutes: occupied ? Math.max(0, (occupied.end.getTime() - now.getTime()) / MINUTE_MS) : 0,
+      effectiveCloseTime,
+      closeAfterMinutes: effectiveCloseTime ? (effectiveCloseTime.getTime() - now.getTime()) / MINUTE_MS : 0,
     };
   }));
-  return { staff, ...allocateProjectedQueue(chairs, entries) };
+  return { staff, chairs, ...allocateProjectedQueue(chairs, entries) };
+}
+
+export async function projectStationCapacity(db: Pick<Db, "select">, now: Date, excludingWaitingId?: string): Promise<Map<string, StationCapacity>> {
+  const { chairs, totals } = await projectedQueue(db, now, excludingWaitingId);
+  return new Map(chairs.map(({ id, area, effectiveCloseTime }) => [id, {
+    area, effectiveCloseTime, projectedStart: new Date(now.getTime() + (totals.get(id) ?? 0) * MINUTE_MS),
+  }]));
 }
 
 export async function projectQueueSlot(db: Pick<Db, "select">, barberId: string, now: Date): Promise<TimeSlot | null> {
