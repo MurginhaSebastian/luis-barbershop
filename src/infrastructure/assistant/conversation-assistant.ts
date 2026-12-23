@@ -26,7 +26,7 @@ import { normalizePhone } from "@/core/entities/customer";
 import { cleanModelText } from "./clean-model-text";
 import { IdAliases } from "./id-aliases";
 import { prefilledStationIntent } from "./prefilled-station";
-import { HANDOFF_REPLY, isPromptInjection, OFFTOPIC_REPLY, requestsHuman } from "@/application/use-cases/assistant/quick-replies";
+import { HANDOFF_REPLY, isNaturalAcknowledgement, isPromptInjection, OFFTOPIC_REPLY, requestsHuman } from "@/application/use-cases/assistant/quick-replies";
 
 const MAX_TOOL_ROUNDS = 3;
 /** El texto del cliente se recorta antes de guardarlo y de mandarlo: cuida el límite de tokens por minuto. */
@@ -59,6 +59,8 @@ const CANCEL_INTENT = /^(?:(?:hola|mejor|por favor|si|quiero|puedes|podrias)\b[\
 const normalizeText = (text: string) => text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").trim();
 const TODAY_ABSENCE = /^(?:(?:hola|luis|lucho|disculpas?|perdon|hoy)[\s,.!]+)*(?:ya )?no (?:voy a poder|podre|puedo|voy a) (?:ir|asistir|llegar|venir)\b/u;
 const OTHER_DAY_OR_CONDITION = /\b(?:manana|otro dia|otra (?:fecha|hora)|si|quizas|tal vez|podria)\b|[?¿]/u;
+const RECENT_BOOKING_MS = 10 * 60_000;
+type ActiveAppointment = { id: string; startTime: string; when: string; barberId?: string; barberName?: string; serviceIds?: string[]; services?: string[]; createdAt?: string | null; status?: string };
 
 function cannotAttendToday(text: string): boolean {
   return TODAY_ABSENCE.test(text) && /\bhoy\b/u.test(text) && !EDIT_INTENT.test(text) && !OTHER_DAY_OR_CONDITION.test(text);
@@ -378,9 +380,37 @@ export class ConversationAssistant implements AiAssistantPort {
         }, { ...context, ...(consultation && { allowConsultation: true }) });
         return { mutated: result.ok, reply: result.ok ? afterMutation({ tool: "reservar_cita", data: result.data }) : result.message };
       }
-      if (last?.role === "assistant" && /quedó (?:separada|confirmada|reprogramada|cancelada)/i.test(last.content)) return { reply: last.content };
     }
     return null;
+  }
+
+  private async activeAppointments(phone: string, now: Date): Promise<ActiveAppointment[] | null> {
+    try {
+      const result = await this.deps.tools.executeTool({ name: "listar_catalogo_y_mis_citas", arguments: {} }, { verifiedPhone: phone, now });
+      return result.ok ? (result.data as { myActiveAppointments?: ActiveAppointment[] }).myActiveAppointments ?? [] : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private async acknowledge(phone: string, now: Date, plain: string): Promise<string> {
+    if ((await this.deps.memory?.read(phone, now))?.pending) return "¡Perfecto! Si quieres aplicar la propuesta, responde «sí».";
+    const appointments = await this.activeAppointments(phone, now);
+    const recent = appointments?.filter(({ createdAt }) => {
+      const age = createdAt ? now.getTime() - Date.parse(createdAt) : Infinity;
+      return age >= 0 && age <= RECENT_BOOKING_MS;
+    });
+    const appointment = recent?.length === 1 ? recent[0] : appointments?.length === 1 ? appointments[0] : undefined;
+    if (appointment) {
+      if (!recent?.length && /^confirmo[.! ]*$/u.test(plain) && appointment.status !== "CONFIRMED") {
+        const result = await this.deps.tools.executeTool({ name: "confirmar_asistencia", arguments: { appointmentId: appointment.id } }, { verifiedPhone: phone, now });
+        return result.ok ? afterMutation({ tool: "confirmar_asistencia", data: result.data }) : result.message;
+      }
+      const description = [appointment.services?.length && `de ${appointment.services.join(" + ")}`, appointment.barberName && `con ${appointment.barberName}`, whatsappHours(appointment.when)].filter(Boolean).join(" ");
+      return `¡Perfecto! Tu cita ${description} ya está ${appointment.status === "CONFIRMED" ? "confirmada" : "registrada"}. ¡Te esperamos!`;
+    }
+    if (recent && recent.length > 1) return "¡Perfecto! Tus turnos ya están registrados. ¡Te esperamos!";
+    return /gracias/u.test(plain) ? "¡De nada!" : "¡Perfecto!";
   }
 
   private editReply(text: string, proposal: AppointmentProposal): AssistantReply {
@@ -459,6 +489,7 @@ export class ConversationAssistant implements AiAssistantPort {
     const plain = normalizeText(text);
     const confirmation = await this.confirmPending(phone, text, now);
     if (confirmation) return { text: confirmation.reply, mutated: confirmation.mutated };
+    if (isNaturalAcknowledgement(text)) return this.acknowledge(phone, now, plain);
     const history = await this.deps.conversations.recent(phone, new Date(now.getTime() - HISTORY_WINDOW_MS), HISTORY_TURNS);
     if (LOCAL_HOURS.test(plain) && !/\b(?:cita|reserv\w*|agend\w*|cancel\w*|reprogram\w*)\b/u.test(plain)) {
       const hours = await this.openingHoursReply(plain, now);
