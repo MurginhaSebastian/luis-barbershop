@@ -86,11 +86,10 @@ test("los permisos de anulación y espera se aplican en el servidor y muestran r
     const waitingId = await withE2eDatabase(async (db) => (await db.query("SELECT id FROM waiting_queue WHERE staff_id = $1", [keyler])).rows[0].id);
     await page.goto("/panel/equipo");
     const profile = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: "Keyler", exact: true }) });
-    await profile.getByText("Editar perfil", { exact: true }).click();
-    await profile.getByLabel("Permitir anular cortes activos o completados").check();
-    await profile.getByLabel("Permitir eliminar turnos en espera").uncheck();
-    await profile.getByRole("button", { name: "Guardar perfil" }).click();
-    await expect(profile.getByText("Perfil guardado.")).toBeVisible();
+    await profile.getByRole("switch", { name: "Puede anular cortes en silla" }).check();
+    await expect(profile.getByText("Permiso actualizado")).toBeVisible();
+    await profile.getByRole("switch", { name: "Puede quitar clientes de la espera" }).uncheck();
+    await expect(profile.getByText("Permiso actualizado")).toBeVisible();
     expect((await staff.request.post("/api/panel/queue", { headers, data: { action: "remove", id: waitingId } })).status()).toBe(403);
     await staff.reload();
     await staff.getByRole("button", { name: "Eliminar", exact: true }).click();

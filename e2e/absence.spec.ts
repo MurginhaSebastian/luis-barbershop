@@ -10,12 +10,10 @@ test("ausencia rápida y reactivación desde Equipo", async ({ page }) => {
   await loginOwner(page);
   await page.goto("/panel/equipo");
   const card = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: "Keyler", exact: true }) });
-  await card.getByLabel("Opciones de ausencia de Keyler").click();
   await card.getByRole("button", { name: "Marcar ausente hoy" }).click();
   await page.getByRole("button", { name: "Revisar ausencia" }).click();
   await expect(card.getByText("Ausente hoy", { exact: true })).toBeVisible();
   const reactivate = card.getByRole("button", { name: "Reactivar hoy" });
-  if (!(await reactivate.isVisible())) await card.getByLabel("Opciones de ausencia de Keyler").click();
   await reactivate.click();
   await expect(card.getByText("Ausente hoy", { exact: true })).toHaveCount(0);
 });
@@ -26,7 +24,6 @@ test("permiso anticipado en rango advierte cita existente antes de confirmar", a
   await loginOwner(page);
   await page.goto("/panel/equipo");
   const card = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: "Keyler", exact: true }) });
-  await card.getByLabel("Opciones de ausencia de Keyler").click();
   await card.getByRole("button", { name: "Programar permiso" }).click();
   const form = page.getByRole("form", { name: "Añadir bloqueo" });
   await form.getByLabel("Desde").fill(date);
