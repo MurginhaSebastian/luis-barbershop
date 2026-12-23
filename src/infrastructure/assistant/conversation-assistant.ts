@@ -11,7 +11,7 @@ import { describeUpcomingDays } from "@/core/scheduling/upcoming-days";
 import { SHOP_NAME, type ShopContact } from "@/core/entities/site";
 import type { AiAssistantPort, IncomingMessage, MessageOutcome } from "@/application/ports/assistant";
 import type { IMessagingService } from "@/application/ports/messaging";
-import { proposalTurn, readProposalTurn, type IConversationRepository } from "@/application/ports/repositories/conversation-repository";
+import { CLAIM_NOTICE_REPLY, proposalTurn, readProposalTurn, type IConversationRepository } from "@/application/ports/repositories/conversation-repository";
 import type { IBarberRepository } from "@/application/ports/repositories/barber-repository";
 import type { ICustomerRepository } from "@/application/ports/repositories/customer-repository";
 import type { AssistantPauseUseCase } from "@/application/use-cases/assistant/assistant-pause";
@@ -52,6 +52,8 @@ const BOOKING_FAILURE = "No pude guardar ni comprobar tu cita. Revisa otra vez e
 /** Una afirmación de reserva es una operación del servidor, nunca una salida libre del modelo. */
 const CLAIMS_BOOKED = /\b(?:cita|reserva|turno|hora)\b[^\n.!?]{0,85}\b(?:quedo|esta|ha quedado|ya fue|fue)\s+(?:confirmad[oa]|separad[oa]|reservad[oa]|agendad[oa]|registrad[oa]|guardad[oa])\b|\b(?:te|he|hemos)\s+(?:reservado|separado|agendado|confirmado|registrado)\b|\b(?:quedo|queda|quedaron)\s+(?:confirmad[oa]s?|separad[oa]s?|reservad[oa]s?|agendad[oa]s?)\b/u;
 const EXPECTS_RESERVATION = /^(?:(?:ok|dale|listo|perfecto|gracias)[\s,.!]+)*(?:ahi estare|nos vemos a (?:esa|la) hora|ya quedamos)\b/u;
+const CLAIMS_PRIOR_BOOKING = /\b(?:ya (?:quede|quedamos|reserve|agende|separe|tenia|tengo agendad[oa])|me (?:confirmaron|separaron|agendaron))\b.*\b(?:hoy|ayer|manana|a las?|cita|turno|hora)\b/u;
+const ASKS_OTHER_PROFESSIONAL = /\b(?:otr[oa] (?:barber[oa]|profesional)|alguien mas|(?:cambiar|cambio) de barbero)\b/u;
 
 const MUTATING = new Set(["reservar_cita", "confirmar_asistencia", "cancelar_cita"]);
 const EDIT_INTENT = /\b(?:cambi(?:a|alo|ar|ame|o|arlo)|modific\w*|reprogram\w*|mover|muev\w*|misma hora|quise decir|no (?:es|era) (?:para |a )?las?|era (?:a |para )?las?)\b/i;
@@ -413,6 +415,27 @@ export class ConversationAssistant implements AiAssistantPort {
     return /gracias/u.test(plain) ? "¡De nada!" : "¡Perfecto!";
   }
 
+  private async alternatives(phone: string, now: Date, patch: BookingDraft, draft?: BookingDraft | null, pending?: PendingAction | null): Promise<string> {
+    const offer = pending?.kind === "BOOKING_OFFER" ? pending.booking : undefined;
+    const appointmentList = !offer && !draft?.date ? await this.activeAppointments(phone, now) : null;
+    if (appointmentList && appointmentList.length > 1) return "Tienes más de una cita. ¿Para cuál quieres ver otro profesional?";
+    const appointment = appointmentList?.[0];
+    const start = offer?.startTime ?? appointment?.startTime;
+    const date = patch.date ?? draft?.date ?? (start && shopDateOf(new Date(start)));
+    const time = patch.time ?? draft?.time ?? (start && shopTime(new Date(start)));
+    const barberId = offer?.barberId ?? draft?.barberId ?? appointment?.barberId;
+    const serviceIds = offer?.serviceIds ?? draft?.serviceIds ?? appointment?.serviceIds;
+    if (!date || !time) return "¿Para qué día y hora quieres revisar otro profesional?";
+    const result = await this.deps.tools.executeTool({ name: "consultar_huecos_dinamicos", arguments: {
+      date, time, barberId, ...(serviceIds?.length && { serviceIds }), otherProfessionals: true, limit: 3,
+    } }, { verifiedPhone: phone, now });
+    if (!result.ok) return result.message;
+    const options = (result.data as { alternatives?: { otherBarbers?: { name: string; slots: SlotList }[] } }).alternatives?.otherBarbers ?? [];
+    const available = options.filter((option) => times(option.slots));
+    if (!available.length) return "No encontré otro profesional disponible para ese día. ¿Revisamos otro horario?";
+    return `Tengo disponible ${available.map((option) => `${option.name} a las ${whatsappHours(times(option.slots))}`).join("; ")}. ¿Con quién prefieres atenderte?`;
+  }
+
   private editReply(text: string, proposal: AppointmentProposal): AssistantReply {
     return this.deps.memory ? { text, pending: { kind: "APPOINTMENT_PROPOSAL", proposal } } : proposalTurn(text, proposal);
   }
@@ -550,6 +573,18 @@ export class ConversationAssistant implements AiAssistantPort {
     ]);
     let draft = remembered?.draft;
     let pending = remembered?.pending;
+    if (CLAIMS_PRIOR_BOOKING.test(plain)) {
+      const appointments = await this.activeAppointments(phone, now);
+      if (!appointments) return "En este momento no pude comprobar tu cita. ¿Me permites revisarla de nuevo?";
+      const matches = appointments.filter((appointment) => {
+        const start = new Date(appointment.startTime);
+        return (!patch.date || shopDateOf(start) === patch.date) && (!patch.time || shopTime(start) === patch.time);
+      });
+      if (!matches.length) return CLAIM_NOTICE_REPLY;
+      if (matches.length > 1) return "Tienes varias citas registradas. ¿A cuál te refieres?";
+      return `Tu cita está guardada para el ${whatsappHours(matches[0].when)}${matches[0].barberName ? ` con ${matches[0].barberName}` : ""}.`;
+    }
+    if (ASKS_OTHER_PROFESSIONAL.test(plain)) return this.alternatives(phone, now, patch, draft, pending);
     const stationIntent = !pending && prefilledStationIntent(text, barbers);
     if (stationIntent && stationIntent.areaMismatch) {
       const reply = `${stationIntent.professional.name} atiende en ${stationIntent.area === "spa" ? "Spa" : "Barbería"}. ¿Prefieres esa área o buscas otro profesional?`;

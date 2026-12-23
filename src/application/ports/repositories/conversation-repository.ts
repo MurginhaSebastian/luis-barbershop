@@ -1,6 +1,8 @@
 import type { AppointmentProposal } from "@/application/use-cases/assistant/bot-tool-executor";
 
 const PROPOSAL_PREFIX = "[[appointment-proposal]]";
+/** Respuesta emitida únicamente después de verificar que no hay una cita vigente. */
+export const CLAIM_NOTICE_REPLY = "No encontré la cita previa que indicas. Ya dejé un aviso para que el equipo la revise. Si quieres, te ayudo a reservar.";
 
 export function proposalTurn(text: string, proposal: AppointmentProposal): string {
   return PROPOSAL_PREFIX + JSON.stringify({ text, proposal });

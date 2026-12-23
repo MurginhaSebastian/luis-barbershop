@@ -1,7 +1,7 @@
 import type { ConversationMemory, BookingDraft, PendingAction } from "./conversation-memory";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { MessageOutcome } from "@/application/ports/assistant";
-import type { ConversationTurn } from "@/application/ports/repositories/conversation-repository";
+import { CLAIM_NOTICE_REPLY, type ConversationTurn } from "@/application/ports/repositories/conversation-repository";
 import { CONSULTATION_CUT_ID } from "@/core/entities/catalog";
 import { CONSULTATION_INVITE, type AppointmentProposal, type BotToolExecutor, type ToolCall, type ToolContext, type ToolResult } from "@/application/use-cases/assistant/bot-tool-executor";
 import { DEFAULT_SITE_SETTINGS } from "@/core/entities/site";
@@ -243,6 +243,26 @@ describe("memoria persistente", () => {
     await t.assistant.handleMessage(message(answer));
     expect(t.executeTool).toHaveBeenCalledExactlyOnceWith({ name: "listar_catalogo_y_mis_citas", arguments: {} }, { verifiedPhone: ME, now: NOW });
     expect(t.sendText).toHaveBeenCalledWith(ME, "¡Perfecto! Tu cita de Fade con Luis hoy a las 7:00 p. m. ya está confirmada. ¡Te esperamos!");
+    expect(t.fetchImpl).not.toHaveBeenCalled();
+  });
+
+  test.each([false, true])("la consulta de otro barbero conserva el contexto, con cita existente %s", async (booked) => {
+    const state = makeMemory();
+    const t = makeAssistant([], undefined, undefined, undefined, undefined, undefined, state.memory);
+    if (booked) t.executeTool.mockResolvedValueOnce({ ok: true, data: { myActiveAppointments: [{ id: "a1", startTime: "2026-11-17T17:00:00-05:00", barberId: "b1", serviceIds: [FADE.id] }] } });
+    else await state.memory.mergeDraft(ME, { date: "2026-11-17", time: "17:00", barberId: "b1", serviceIds: [FADE.id] }, NOW);
+    t.executeTool.mockResolvedValueOnce({ ok: true, data: { alternatives: { otherBarbers: [{ name: "Keyler", slots: [{ time: "17:00" }] }] } } });
+    await t.assistant.handleMessage(message("¿Pero no hay otro barbero disponible?"));
+    expect(t.executeTool).toHaveBeenLastCalledWith({ name: "consultar_huecos_dinamicos", arguments: { date: "2026-11-17", time: "17:00", barberId: "b1", serviceIds: [FADE.id], otherProfessionals: true, limit: 3 } }, { verifiedPhone: ME, now: NOW });
+    expect(t.sendText).toHaveBeenCalledWith(ME, expect.stringContaining("Keyler a las 5:00 p. m."));
+    expect(t.fetchImpl).not.toHaveBeenCalled();
+  });
+
+  test("un cliente reclama una cita inexistente y queda el aviso en el historial del panel", async () => {
+    const t = makeAssistant([]);
+    await t.assistant.handleMessage(message("Pero ya quedé a las 2:30 hoy"));
+    expect(t.sendText).toHaveBeenCalledExactlyOnceWith(ME, CLAIM_NOTICE_REPLY);
+    expect(t.history.at(-1)).toEqual({ role: "assistant", content: CLAIM_NOTICE_REPLY });
     expect(t.fetchImpl).not.toHaveBeenCalled();
   });
 
