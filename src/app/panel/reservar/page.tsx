@@ -5,6 +5,7 @@ import { SERVICE_AREAS } from "@/core/entities/catalog";
 import { bookingWindow, nextImmediateStart, shopDateOf, shopWeekday } from "@/core/scheduling/availability";
 import { getUseCases } from "@/infrastructure/container";
 import { PanelBooking, type PanelSlotsResult } from "@/presentation/components/panel/panel-booking";
+import { PanelGroupBooking } from "@/presentation/components/panel/panel-group-booking";
 import { daysBetween } from "@/presentation/lib/days";
 import { requirePanelSession } from "../session";
 import { createPanelAppointmentAction, getPanelSlotsAction } from "./actions";
@@ -70,7 +71,7 @@ async function Reservar({ searchParams }: Pick<PageProps<"/panel/reservar">, "se
   }
 
   return (
-    <PanelBooking
+    <><PanelGroupBooking services={services} barbers={barbers} today={today} last={last} /><PanelBooking
       services={services}
       barbers={barbers}
       days={days}
@@ -78,6 +79,6 @@ async function Reservar({ searchParams }: Pick<PageProps<"/panel/reservar">, "se
       initialSlots={initialSlots}
       loadSlots={getPanelSlotsAction}
       createAction={createPanelAppointmentAction}
-    />
+    /></>
   );
 }
