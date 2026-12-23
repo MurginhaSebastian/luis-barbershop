@@ -4,8 +4,10 @@ import type { AssistantReply, BookingDraft, BookingOffer, ConversationMemory, Pe
 import { MAX_INPUT_CHARS } from "@/application/use-cases/assistant/message-batcher";
 import { shopTime, whatsappHours } from "@/application/shop-time";
 import { AFTERNOON_FROM_HOUR } from "@/core/scheduling/booking-policy";
+import { turnDurationMinutes } from "@/core/scheduling/turn-duration";
 import { addDays, shopDateOf, shopInstant, shopWeekday } from "@/core/scheduling/availability";
-import { CONSULTATION_CUT_ID, CONSULTATION_CUT_NAME, AREA_LABEL, ownerLast, primaryArea, type ServiceArea } from "@/core/entities/catalog";
+import { CONSULTATION_CUT_ID, CONSULTATION_CUT_NAME, AREA_LABEL, ownerLast, primaryArea, type Service, type ServiceArea } from "@/core/entities/catalog";
+import { cleanCapturedCustomerName, resolveBarberStyle } from "@/application/use-cases/assistant/booking-language";
 import { describeWeeklyHours } from "@/core/scheduling/describe-weekly-hours";
 import { describeUpcomingDays } from "@/core/scheduling/upcoming-days";
 import { SHOP_NAME, type ShopContact } from "@/core/entities/site";
@@ -53,7 +55,8 @@ const BOOKING_FAILURE = "No pude guardar ni comprobar tu cita. Revisa otra vez e
 const CLAIMS_BOOKED = /\b(?:cita|reserva|turno|hora)\b[^\n.!?]{0,85}\b(?:quedo|esta|ha quedado|ya fue|fue)\s+(?:confirmad[oa]|separad[oa]|reservad[oa]|agendad[oa]|registrad[oa]|guardad[oa])\b|\b(?:te|he|hemos)\s+(?:reservado|separado|agendado|confirmado|registrado)\b|\b(?:quedo|queda|quedaron)\s+(?:confirmad[oa]s?|separad[oa]s?|reservad[oa]s?|agendad[oa]s?)\b/u;
 const EXPECTS_RESERVATION = /^(?:(?:ok|dale|listo|perfecto|gracias)[\s,.!]+)*(?:ahi estare|nos vemos a (?:esa|la) hora|ya quedamos)\b/u;
 const CLAIMS_PRIOR_BOOKING = /\b(?:ya (?:quede|quedamos|reserve|agende|separe|tenia|tengo agendad[oa])|me (?:confirmaron|separaron|agendaron))\b.*\b(?:hoy|ayer|manana|a las?|cita|turno|hora)\b/u;
-const ASKS_OTHER_PROFESSIONAL = /\b(?:otr[oa] (?:barber[oa]|profesional)|alguien mas|(?:cambiar|cambio) de barbero)\b/u;
+const ASKS_OTHER_PROFESSIONAL = /\b(?:otr[oa] (?:barber[oa]|profesional)|alguien mas)\b/u;
+const PENDING_CUT = /\b(?:por definir|(?:aun |todavia )?no (?:se|sabe|sabemos) (?:bien )?(?:que|cual) (?:corte|servicio)|luego (?:te |les? )?dig[oa] (?:que|el) (?:corte|servicio)|(?:definir|elegir) (?:el )?(?:corte|servicio) (?:luego|despues)|esta durmiendo)\b/u;
 
 const MUTATING = new Set(["reservar_cita", "confirmar_asistencia", "cancelar_cita"]);
 const EDIT_INTENT = /\b(?:cambi(?:a|alo|ar|ame|o|arlo)|modific\w*|reprogram\w*|mover|muev\w*|misma hora|quise decir|no (?:es|era) (?:para |a )?las?|era (?:a |para )?las?)\b/i;
@@ -173,7 +176,8 @@ export function systemPrompt(
     "- Cliente nuevo: comparte el enlace del catálogo si aún corresponde para que vea servicios y precios. Pregunta qué servicio busca y para qué día, usando lo que ya haya indicado.",
     "- Cliente recurrente (HISTORIAL DEL CLIENTE en CONTEXTO): en el primer mensaje salúdalo por su nombre si figura en CLIENTE. Pregunta si desea reservar su servicio habitual, mencionando el servicio y el profesional de su última atención, o revisar otras opciones. No inventes un nombre ni un profesional. Añade el enlace del catálogo solo si aún corresponde.",
     "Si un servicio existe en ambas áreas y el cliente no indicó cuál, por ejemplo corte o tinte, pregunta primero: ¿Te refieres al área de Barbería o al área de Spa y estilista? Si solo existe en una, continúa. No mezcles áreas ni supongas que un estilo específico está disponible.",
-    "Si el cliente está indeciso sobre el servicio, oriéntalo en máximo una frase o sugiere reservar el servicio base del área elegida, como un corte en Barbería, y explícale que el profesional lo asesora en silla antes de empezar. Luego pregunta qué día y a qué hora quiere venir, sin volver a pedir datos que ya dio.",
+    "Si el cliente está indeciso sobre el servicio, oriéntalo en máximo una frase o sugiere reservar el servicio base del área elegida, como un corte en Barbería, y explícale que el profesional lo asesora en silla antes de empezar. Si prefiere definirlo después, reserva Por definir (50 min en Barbería) con pendingService=true y serviceIds=[]; conserva su aclaración en notes. Luego pregunta qué día y a qué hora quiere venir, sin volver a pedir datos que ya dio.",
+    "Si solicita un corte genérico de Barbería, ofrece Clásico o Fade del catálogo con sus precios, o Por definir. Usa los alias de estilo y conserva la preferencia literal en notes. Las ofertas de reserva las genera exclusivamente la herramienta, con servicio, precio, profesional asignado y fecha legible; nunca confirmes una escritura que no verificó el servidor.",
     `Consulta consultar_huecos_dinamicos sin serviceIds si pregunta por una hora concreta y aún no eligió servicio. Es una consulta de corte base, no una reserva. Contesta si está libre u ofrece hasta 2 horas cercanas y en la misma línea pregunta qué corte quiere y su nombre. Usa las fechas de CONTEXTO y el HORARIO semanal. La tarde empieza a las ${AFTERNOON_FROM_HOUR}:00 en Lima. Pasa la hora concreta en time. Si hay servicio, consulta sus cupos y ofrece hasta 3 horas reales. Si el turno no está libre, ofrece las alternativas disponibles. Nunca inventes disponibilidad.`,
     "La consulta de corte base es solo para Barbería. Si el profesional elegido trabaja en Spa, pregunta por el servicio de Spa antes de consultar una hora.",
     "Si closedToday=true, informa que hoy ya cerramos el local y ofrece nextFree si existe. Si pidió un profesional, slots y nextFree corresponden a ese profesional. requestedTimeAvailable=false significa que la hora pedida no está libre para él, incluso si slots contiene otras horas. alternatives.otherBarbers contiene otros profesionales activos de la misma área: indica por nombre quién tiene el hueco y pide al cliente que elija explícitamente a esa persona antes de preparar una reserva con ella. Conserva la elección original hasta entonces.",
@@ -535,7 +539,7 @@ export class ConversationAssistant implements AiAssistantPort {
     }
     if (/^(?:olvidalo|ya no|otra cita|nueva cita)[.! ]*$/.test(plain)) await this.deps.memory?.clearDraft(phone);
 
-    const groupIntent = /\b(?:grupo|personas|hijos?|acompanantes?|seguid[oa]s|paralelo|(?:[2-5]|dos|tres|cuatro|cinco) (?:cortes|citas|turnos)|para mi y)\b/u.test([plain, ...history.filter((turn) => turn.role === "user").slice(-3).map((turn) => normalizeText(turn.content))].join(" "));
+    const groupIntent = /\b(?:grupo|personas|hijos|acompanantes|seguid[oa]s|paralelo|(?:[2-5]|dos|tres|cuatro|cinco) (?:cortes|citas|turnos)|para mi y)\b/u.test([plain, ...history.filter((turn) => turn.role === "user").slice(-3).map((turn) => normalizeText(turn.content))].join(" "));
     const aliases = new IdAliases();
     const previous = history.at(-1);
     const previousUser = history.findLast((turn) => turn.role === "user");
@@ -573,6 +577,11 @@ export class ConversationAssistant implements AiAssistantPort {
     ]);
     let draft = remembered?.draft;
     let pending = remembered?.pending;
+    const style = resolveBarberStyle(text, services);
+    if (!groupIntent && !editing && !patch.pendingService && style && "choices" in style && style.choices.length) {
+      const choices = style.choices.map((service) => `${service.name} (S/ ${service.priceCents / 100})`).join(" o ");
+      return `${history.length === 0 ? `${INTRO}\n` : ""}¿Prefieres ${choices}, o dejar el corte Por definir para elegirlo aquí?`;
+    }
     if (CLAIMS_PRIOR_BOOKING.test(plain)) {
       const appointments = await this.activeAppointments(phone, now);
       if (!appointments) return "En este momento no pude comprobar tu cita. ¿Me permites revisarla de nuevo?";
@@ -611,11 +620,11 @@ export class ConversationAssistant implements AiAssistantPort {
       const missing = cutKnown && !name ? "el nombre" : !cutKnown && name ? "el corte" : "el corte y el nombre";
       return `${warning}; confírmame ${missing} para guardarlo.`;
     }
-    if (!patch.customerName && draft?.serviceIds?.length && draft.time && previous?.role === "assistant" &&
+    if (!patch.customerName && (draft?.serviceIds?.length || draft?.pendingService) && draft.time && previous?.role === "assistant" &&
       /\b(?:a nombre de quien|tu nombre|como te llamas)\b/u.test(normalizeText(previous.content)) &&
       /^[\p{L}][\p{L}'-]+(?: [\p{L}][\p{L}'-]+){0,3}$/u.test(text.trim()) &&
       !/\b(?:si|dale|ok|no|hola|gracias|listo|confirmo|manana|hoy|libre|puedo|quiero)\b/u.test(plain) && !isGenericName(text)) {
-      patch.customerName = text.trim();
+      patch.customerName = cleanCapturedCustomerName(text);
     }
     const askedTime = patch.time;
     if (!groupIntent && askedTime && ASKS_FOR_SLOT.test(plain) && !OTHER_SERVICE.test(plain) && !editing && !pending && !patch.serviceIds?.length && !draft?.serviceIds?.length &&
@@ -647,12 +656,13 @@ export class ConversationAssistant implements AiAssistantPort {
       return history.length === 0 ? `${INTRO}\n${reply}` : reply;
     }
     const bookingIntent = !groupIntent && !editing && !CANCEL_INTENT.test(plain) && !ASKS_FOR_SLOT.test(plain) &&
-      !/\b(?:si|o|sino|no|quizas|tal vez)\b/u.test(plain) &&
-      (!!patch.customerName || (Object.keys(patch).length > 0 && BOOK_CUT.test(plain)));
-    if (memory && !pending && bookingIntent && draft?.serviceIds?.length && draft.time && draft.customerName &&
+      (patch.pendingService || !/\b(?:si|o|sino|no|quizas|tal vez)\b/u.test(plain)) &&
+      (!!patch.customerName || patch.pendingService || (Object.keys(patch).length > 0 && BOOK_CUT.test(plain)));
+    if (memory && !pending && bookingIntent && (draft?.serviceIds?.length || draft?.pendingService) && draft.time && draft.customerName &&
       (draft.date || !/\b(?:proxim[oa]|semana)\b|\d{1,2}\/\d{1,2}/u.test(plain))) {
       if (await this.deps.pause.active(phone)) return "";
-      const booking = { serviceIds: draft.serviceIds, barberId: draft.barberId, customerName: draft.customerName,
+      const booking = { serviceIds: draft.serviceIds ?? [], barberId: draft.barberId, customerName: draft.customerName,
+        ...(draft.pendingService && { pendingService: true }), ...(draft.notes && { notes: draft.notes }),
         startTime: `${draft.date ?? shopDateOf(now)}T${draft.time}:00-05:00` };
       const result = await this.executeBooking(booking, {
         verifiedPhone: phone, now, prepareBooking: true, ...(allowConsultation && { allowConsultation }),
@@ -719,7 +729,7 @@ export class ConversationAssistant implements AiAssistantPort {
         }
         const key = `${call.function.name}\0${call.function.arguments?.trim() ?? ""}`;
         const todayOnly = call.function.name === "modificar_cita" ? editingToday : call.function.name === "cancelar_cita" && choosingTodayCancellation;
-        const result = seen.get(key) ?? (await this.runTool(call.function.name, call.function.arguments, phone, now, aliases, allowConsultation, todayOnly, draft?.barberId));
+        const result = seen.get(key) ?? (await this.runTool(call.function.name, call.function.arguments, phone, now, aliases, allowConsultation, todayOnly, draft));
         if (!seen.has(key)) {
           seen.set(key, result);
           if (!result.ok && result.error === "HUMAN_HANDOFF") return { text: result.message, handoff: true };
@@ -733,6 +743,7 @@ export class ConversationAssistant implements AiAssistantPort {
               await this.deps.memory?.mergeDraft(phone, {
                 serviceIds: booking.serviceIds, barberId: booking.barberId ?? null,
                 date: shopDateOf(start), time: shopTime(start), customerName: booking.customerName,
+                ...(booking.pendingService && { pendingService: true }), ...(booking.notes && { notes: booking.notes }),
               }, now);
             }
             return reply;
@@ -759,14 +770,14 @@ export class ConversationAssistant implements AiAssistantPort {
   }
 
   /** Una línea terse con servicios y barberos activos (y sus alias de id): el modelo no gasta una herramienta en el catálogo. */
-  private async catalogLine(aliases: IdAliases): Promise<{ line: string; owner?: string; services: { id: string; name: string }[]; barbers: { id: string; name: string; isOwner?: boolean; areas?: ServiceArea[] }[] }> {
+  private async catalogLine(aliases: IdAliases): Promise<{ line: string; owner?: string; services: Service[]; barbers: { id: string; name: string; isOwner?: boolean; areas?: ServiceArea[] }[] }> {
     const [services, barbers] = await Promise.all([this.deps.services.findAllActive(), this.deps.barbers.findAllActive()]);
     for (const x of services) aliases.register("s", x.id);
     for (const x of ownerLast(barbers)) aliases.register("b", x.id);
     const s =(Object.keys(AREA_LABEL) as ServiceArea[])
       .map((area) => ({ area, list: services.filter((x) => (x.area ?? "barberia") === area) }))
       .filter((g) => g.list.length > 0)
-      .map((g) => `${AREA_LABEL[g.area]}: ${g.list.map((x) => `${x.name} ${x.durationMinutes} min S/${x.priceCents / 100} [${aliases.register("s", x.id)}]`).join("; ")}`)
+      .map((g) => `${AREA_LABEL[g.area]}: ${g.list.map((x) => `${x.name} ${turnDurationMinutes(x.durationMinutes, g.area)} min S/${x.priceCents / 100} [${aliases.register("s", x.id)}]`).join("; ")}`)
       .join(" | ");
     const b = ownerLast(barbers)
       .map((x) => {
@@ -777,7 +788,7 @@ export class ConversationAssistant implements AiAssistantPort {
     return { line: `CATÁLOGO. Servicios: ${s || "ninguno"}. Barberos: ${b || "ninguno"}.`, owner: barbers.find((x) => x.isOwner)?.name, services, barbers };
   }
 
-  private async runTool(name: string, rawArgs: string | null | undefined, phone: string, now: Date, aliases: IdAliases, allowConsultation: boolean, todayOnly: boolean, preferredBarber?: string | null): Promise<ToolResult> {
+  private async runTool(name: string, rawArgs: string | null | undefined, phone: string, now: Date, aliases: IdAliases, allowConsultation: boolean, todayOnly: boolean, draft?: BookingDraft | null): Promise<ToolResult> {
     let args: unknown;
     try {
       // La herramienta sin parámetros suele llegar con "".
@@ -786,6 +797,7 @@ export class ConversationAssistant implements AiAssistantPort {
       return { ok: false, error: "INVALID_ARGUMENTS", message: "Los argumentos no son JSON válido." };
     }
     let decoded = aliases.decode(args);
+    const preferredBarber = draft?.barberId;
     if (preferredBarber && name === "consultar_huecos_dinamicos" && decoded && typeof decoded === "object" && !Array.isArray(decoded)) {
       decoded = { ...decoded, barberId: preferredBarber };
     }
@@ -793,6 +805,10 @@ export class ConversationAssistant implements AiAssistantPort {
       const barberId = "barberId" in decoded ? decoded.barberId : undefined;
       if (barberId && barberId !== preferredBarber) return { ok: false, error: "INVALID_ARGUMENTS", message: "El cliente todavía eligió al profesional original. Pregúntale qué profesional alternativo desea antes de cambiarlo." };
       decoded = { ...decoded, barberId: preferredBarber };
+    }
+    if (name === "reservar_cita" && decoded && typeof decoded === "object" && !Array.isArray(decoded) && !("group" in decoded && decoded.group)) {
+      decoded = { ...decoded, ...("customerName" in decoded && typeof decoded.customerName === "string" && { customerName: cleanCapturedCustomerName(decoded.customerName) }),
+        ...(draft?.pendingService && { serviceIds: [], pendingService: true }), ...(draft?.notes && { notes: draft.notes }) };
     }
     const context = { verifiedPhone: phone, now, ...(allowConsultation && { allowConsultation }), ...(name === "reservar_cita" && { prepareBooking: true }), ...(name === "cancelar_cita" && { prepareCancellation: true }), ...(todayOnly && { todayOnly }) };
     const result = name === "reservar_cita" ? await this.executeBooking(decoded, context) : await this.deps.tools.executeTool({ name, arguments: decoded }, context);
@@ -865,6 +881,8 @@ function revisesBooking(patch: BookingDraft, offer: BookingOffer): boolean {
   return (
     changesSlot(patch, offer.startTime, offer.barberId) ||
     (patch.customerName !== undefined && normalizeText(patch.customerName) !== normalizeText(offer.customerName)) ||
+    (patch.notes !== undefined && patch.notes !== offer.notes) ||
+    (patch.pendingService !== undefined && patch.pendingService !== !!offer.pendingService) ||
     (patch.serviceIds !== undefined && (
       patch.serviceIds.length !== offer.serviceIds.length || patch.serviceIds.some((id) => !offer.serviceIds.includes(id))
     ))
@@ -881,7 +899,7 @@ function changesSlot(patch: BookingDraft, startTime: string, barberId?: string |
 function draftFromText(
   text: string,
   now: Date,
-  services: readonly { id: string; name: string }[],
+  services: readonly Service[],
   barbers: readonly { id: string; name: string; isOwner?: boolean }[],
 ): BookingDraft {
   const plain = normalizeText(text);
@@ -889,9 +907,13 @@ function draftFromText(
   const words = " " + plain.replace(/[^\p{L}\p{N}]+/gu, " ") + " ";
   const hasName = (name: string) => words.includes(" " + normalizeText(name) + " ");
   const selected = services.filter((service) => hasName(service.name));
-  const serviceIds = selected.filter((service) => !selected.some((other) =>
+  let serviceIds = selected.filter((service) => !selected.some((other) =>
     other.id !== service.id && normalizeText(other.name).includes(normalizeText(service.name)),
   )).map((service) => service.id);
+  const style = resolveBarberStyle(text, services);
+  if (!serviceIds.length && style && "service" in style) serviceIds = [style.service.id];
+  const pendingService = PENDING_CUT.test(plain) && !serviceIds.length;
+  const notes = pendingService || (style && "service" in style && /\b(?:taper|buzz cut|ondulado|desvanecido|degradado|low fade|mid fade|high fade)\b/u.test(plain)) ? text.trim().slice(0, 500) : undefined;
   const lines = plain.split("\n").map((line) => line.trim());
   const barber = barbers.find((item) => {
     const name = normalizeText(item.name);
@@ -913,9 +935,10 @@ function draftFromText(
   const hour = clock ? Number(clock[1]) : -1;
   const time = clock && (clock[3] ? hour >= 1 && hour <= 12 : hour === 0 || hour > 12 || clock[1].startsWith("0"))
     ? String(clock[3] ? hour % 12 + (clock[3] === "p" ? 12 : 0) : hour).padStart(2, "0") + ":" + (clock[2] ?? "00") : undefined;
-  const name = /(?:^|\b)(?:a nombre de|me llamo|mi nombre es|soy)\s+([\p{L}][\p{L} '-]{1,58})(?=$|[.,!?;\n])/iu.exec(text)?.[1].trim();
+  const rawName = /(?:^|\b)(?:a nombre de|nombre de|me llamo|mi nombre es|soy)\s+([\p{L}][\p{L} '-]{1,58})(?=$|[.,!?;\n])/iu.exec(text)?.[1];
+  const name = rawName && cleanCapturedCustomerName(rawName);
   return {
-    ...(serviceIds.length && { serviceIds }),
+    ...(serviceIds.length && { serviceIds, pendingService: false }), ...(pendingService && { serviceIds: [], pendingService: true }), ...(notes && { notes }),
     ...(barber ? { barberId: barber.id } : anyBarber ? { barberId: null } : {}),
     ...(date && { date }),
     ...(time && { time }),

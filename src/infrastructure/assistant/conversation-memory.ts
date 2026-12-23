@@ -7,6 +7,8 @@ export interface BookingDraft {
   date?: string;
   time?: string;
   customerName?: string;
+  pendingService?: boolean;
+  notes?: string;
 }
 
 export interface BookingOffer {
@@ -16,6 +18,8 @@ export interface BookingOffer {
   startTime: string;
   expectedBarberIds?: string[];
   expectedDurations?: number[];
+  pendingService?: boolean;
+  notes?: string;
   group?: Pick<GroupBookingInput, "area" | "mode" | "people">;
 }
 
