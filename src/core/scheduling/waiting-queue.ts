@@ -34,7 +34,7 @@ export function allocateProjectedQueue<T extends ProjectionEntry>(chairs: readon
   const projected: { entry: T; staffId: string; offsetMinutes: number; durationMinutes: number }[] = [];
   const assign = (entry: T, staffId: string) => {
     const offsetMinutes = totals.get(staffId)!;
-    const durationMinutes = turnDurationMinutes(entry.durationMinutes);
+    const durationMinutes = turnDurationMinutes(entry.durationMinutes, entry.area);
     projected.push({ entry, staffId, offsetMinutes, durationMinutes });
     totals.set(staffId, offsetMinutes + durationMinutes);
   };
@@ -45,7 +45,7 @@ export function allocateProjectedQueue<T extends ProjectionEntry>(chairs: readon
     if (entry.staffId) continue;
     const candidates = chairs.filter((chair) => chair.area === entry.area && chair.acceptsGeneral)
       .sort((a, b) => totals.get(a.id)! - totals.get(b.id)! || a.id.localeCompare(b.id));
-    const fits = candidates.find((chair) => totals.get(chair.id)! + turnDurationMinutes(entry.durationMinutes) <= (chair.closeAfterMinutes ?? Infinity));
+    const fits = candidates.find((chair) => totals.get(chair.id)! + turnDurationMinutes(entry.durationMinutes, entry.area) <= (chair.closeAfterMinutes ?? Infinity));
     if (!fits) overflow.add(entry.area);
     if (fits ?? candidates[0]) assign(entry, (fits ?? candidates[0]).id);
   }
@@ -56,7 +56,7 @@ export type StationCapacity = { area: StaffArea; projectedStart: Date; effective
 
 /** La cola general solo puede aceptar grupos que se puedan repartir completos entre sus sillas. */
 export function canAccommodateQueue(capacity: ReadonlyMap<string, StationCapacity>, input: Pick<QueueInput, "staffId" | "area" | "quantity">, durationMinutes: number): boolean {
-  const duration = turnDurationMinutes(durationMinutes) * 60_000;
+  const duration = turnDurationMinutes(durationMinutes, input.area) * 60_000;
   let spaces = 0;
   for (const [id, chair] of capacity) {
     if (chair.area !== input.area || (input.staffId && id !== input.staffId) || !chair.effectiveCloseTime) continue;
