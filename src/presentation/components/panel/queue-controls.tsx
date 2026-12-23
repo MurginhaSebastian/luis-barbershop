@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useId, useRef, useState } from "react";
+import { Trash2 } from "lucide-react";
 import type { WaitingEntry } from "@/core/scheduling/waiting-queue";
 import { turnDurationMinutes } from "@/core/scheduling/turn-duration";
 import type { StaffArea } from "@/core/entities/staff-access";
@@ -15,6 +16,7 @@ export function QueueControls({ area, staffId, entries, services, profiles = [],
 }) {
   const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null);
+  const removeDialog = useRef<HTMLDialogElement>(null);
   const title = useId();
   const [quantity, setQuantity] = useState(1);
   const [name, setName] = useState("");
@@ -23,6 +25,9 @@ export function QueueControls({ area, staffId, entries, services, profiles = [],
   const [busy, setBusy] = useState(false);
   const locked = useRef(false);
   const [error, setError] = useState("");
+  const [editingService, setEditingService] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<WaitingEntry | null>(null);
+  const [reason, setReason] = useState("");
   const sameArea = profiles.filter((p) => p.area === area);
   const duration = entries.reduce((sum, item) => sum + turnDurationMinutes(item.durationMinutes), 0);
   const control = "min-h-10 rounded-lg border border-dark-outline px-3 py-1 text-sm disabled:opacity-50";
@@ -36,6 +41,8 @@ export function QueueControls({ area, staffId, entries, services, profiles = [],
       const response = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(command) });
       if (!response.ok) throw new Error((await response.json()).error ?? "No se pudo registrar el cambio.");
       dialog.current?.close();
+      removeDialog.current?.close();
+      setEditingService(null);
       router.refresh();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "No se pudo registrar el cambio.");
@@ -56,7 +63,11 @@ export function QueueControls({ area, staffId, entries, services, profiles = [],
       {!!entries.length && <ul className="space-y-2">
         {entries.map((entry, index) => <li className="rounded-lg border border-dark-outline p-2" key={entry.id}>
           <p className="font-medium">{entry.name}</p>
-          <p className="text-xs text-dark-muted">{entry.isServicePendingDefinition ? "Por definir" : services.find((s) => s.id === entry.serviceId)?.name ?? "Servicio"} · {turnDurationMinutes(entry.durationMinutes)} min</p>
+          <button type="button" className="text-xs text-gold underline underline-offset-2" disabled={busy} onClick={() => { setError(""); setEditingService(editingService === entry.id ? null : entry.id); }}>{entry.isServicePendingDefinition ? "Por definir" : services.find((s) => s.id === entry.serviceId)?.name ?? "Servicio"} · {turnDurationMinutes(entry.durationMinutes)} min</button>
+          {editingService === entry.id && <div className="mt-2 flex flex-wrap gap-1" aria-label={`Servicio de ${entry.name}`}>
+            <button type="button" className={control} disabled={busy} onClick={() => void send({ action: "define-service", id: entry.id, serviceId: null })}>Por definir · {turnDurationMinutes()} min</button>
+            {services.map((service) => <button key={service.id} type="button" className={control} disabled={busy} onClick={() => void send({ action: "define-service", id: entry.id, serviceId: service.id })}>{service.name} · {turnDurationMinutes(service.durationMinutes)} min</button>)}
+          </div>}
           <div className="mt-1 flex flex-wrap gap-1">
             <button type="button" className={control} disabled={busy || index === 0}
               aria-label={`Subir ${entry.name}`} onClick={() => void send({ action: "up", id: entry.id })}>↑</button>
@@ -66,13 +77,20 @@ export function QueueControls({ area, staffId, entries, services, profiles = [],
               <option value="">Cola general</option>
               {sameArea.map((p) => <option key={p.staffId} value={p.staffId}>{p.name}</option>)}
             </select></label>}
-            {allowDelete && <button type="button" disabled={busy} className={control + " ml-auto text-red-200"} onClick={() => {
-              if (window.confirm(`¿Quitar a ${entry.name} de la espera?`)) void send({ action: "remove", id: entry.id });
-            }}>Eliminar</button>}
+            {allowDelete && <button type="button" disabled={busy} className={control + " ml-auto inline-flex items-center gap-1 text-red-200"} onClick={() => { setRemoving(entry); setReason(""); setError(""); removeDialog.current?.showModal(); }}><Trash2 className="size-4" aria-hidden />Eliminar</button>}
           </div>
         </li>)}
       </ul>}
       {error && <p role="alert" className="text-sm text-red-200">{error}</p>}
+      <dialog ref={removeDialog} aria-label="Eliminar turno en espera" className="m-auto w-[min(94vw,28rem)] rounded-xl border border-dark-outline bg-dark-elevated p-5 text-on-dark-elevated backdrop:bg-black/70">
+        <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); if (removing) void send({ action: "remove", id: removing.id, reason: reason.trim() || undefined }); }}>
+          <h3 className="font-headline text-lg">¿Quitar a {removing?.name} de la espera?</h3>
+          <div className="flex flex-wrap gap-2">{["Se fue sin esperar", "Registrado por error", "Otro"].map((value) => <button key={value} type="button" aria-pressed={reason === value} className={control + (reason === value ? " border-gold text-gold" : "")} onClick={() => setReason(value)}>{value}</button>)}</div>
+          <label className="grid gap-1 text-sm">Motivo (opcional)<input className={control} value={reason} onChange={(event) => setReason(event.target.value)} maxLength={200} /></label>
+          {error && <p role="alert" className="text-sm text-red-200">{error}</p>}
+          <div className="flex justify-end gap-2"><button type="button" className={control} onClick={() => removeDialog.current?.close()}>Cancelar</button><button type="submit" className={control + " text-red-200"} disabled={busy}>Confirmar eliminación</button></div>
+        </form>
+      </dialog>
       <dialog ref={dialog} aria-labelledby={title} className="m-auto w-[min(94vw,30rem)] rounded-xl border border-dark-outline bg-dark-elevated p-5 text-on-dark-elevated backdrop:bg-black/70">
         <form className="space-y-3" onSubmit={(event) => {
           event.preventDefault();

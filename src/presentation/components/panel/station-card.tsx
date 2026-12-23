@@ -157,9 +157,11 @@ export function StationCard({ day, asOf, staff, waiting = [], capacityStopped = 
               </div>
             </div>
           )}
-          {canFinish && <button type="button" className={actionClass} disabled={busy}
-            onClick={() => live.isServicePendingDefinition ? finishDialog.current?.showModal() : void operate({ action: "finish", staffId, appointmentId: live.id })}>✓ Terminar corte</button>}
-          {canFinish && <CutCorrection appointment={live} canVoid={canVoid} />}
+          {canFinish && <div className="flex items-center gap-2">
+            <button type="button" className={actionClass + " min-w-0 flex-1"} disabled={busy}
+              onClick={() => live.isServicePendingDefinition ? finishDialog.current?.showModal() : void operate({ action: "finish", staffId, appointmentId: live.id })}>✓ Terminar corte</button>
+            <CutCorrection appointment={live} canVoid={canVoid} />
+          </div>}
           {canFinish && live.isServicePendingDefinition && <dialog ref={finishDialog} aria-label="Definir servicio y terminar" className="m-auto w-[min(94vw,28rem)] rounded-xl border border-dark-outline bg-dark-elevated p-5 text-on-dark-elevated backdrop:bg-black/70">
             <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); if (serviceId) void operate({ action: "finish", staffId, appointmentId: live.id, serviceId }); }}>
               <h3 className="font-headline text-lg">Definir servicio y terminar</h3>
