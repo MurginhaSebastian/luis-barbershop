@@ -13,8 +13,9 @@ import { STATUS } from "@/presentation/components/panel/appointment-status";
 import { getDb } from "@/infrastructure/db/client";
 import { DrizzleCapacityRepository } from "@/infrastructure/db/repositories/capacity-repository";
 import { CapacityControls } from "@/presentation/components/panel/capacity-controls";
-import { shopDayRange } from "@/core/scheduling/availability";
 import { DrizzleQueueRepository } from "@/infrastructure/db/repositories/queue-repository";
+import { DrizzleOwnerAlertRepository } from "@/infrastructure/db/repositories/owner-alert-repository";
+import { OwnerAlerts } from "@/presentation/components/panel/owner-alerts";
 import { projectStationCapacity } from "@/infrastructure/db/repositories/queue-projection";
 import { QueueControls } from "@/presentation/components/panel/queue-controls";
 import { StationCard } from "@/presentation/components/panel/station-card";
@@ -95,7 +96,7 @@ async function OwnerStations({ owner, now, params }: {
   const { listActiveStations, getStationDay } = getUseCases();
   const queue = new DrizzleQueueRepository(getDb());
   const capacity = new DrizzleCapacityRepository(getDb());
-  const [profiles, waiting, globalCapacity, queueAlerts, projectedCapacity] = await Promise.all([listActiveStations(), queue.list(), capacity.upcoming(null, now), queue.ownerAlerts(owner, shopDayRange(shopDateOf(now)).start), projectStationCapacity(getDb(), now)]);
+  const [profiles, waiting, globalCapacity, alerts, projectedCapacity] = await Promise.all([listActiveStations(), queue.list(), capacity.upcoming(null, now), new DrizzleOwnerAlertRepository(getDb()).list(owner), projectStationCapacity(getDb(), now)]);
   const restrictions = new Map(await Promise.all(profiles.map(async (profile) => [profile.staffId, await capacity.upcoming(profile.staffId, now)] as const)));
   const days = (await Promise.all(profiles.map((profile) => getStationDay.execute(owner, profile, now))))
     .filter((day) => day !== null);
@@ -112,7 +113,7 @@ async function OwnerStations({ owner, now, params }: {
     <div className="space-y-6 rounded-2xl bg-dark-canvas p-4 text-on-dark-canvas sm:p-6">
       <h2 className="font-heading text-4xl">Estaciones de hoy</h2>
       <div className="flex flex-wrap items-center gap-3"><span className="text-sm">{globalCapacity.some((r) => r.startsAt <= now) ? "Cupo lleno en el local" : "Nuevos cortes del local"}</span><CapacityControls staffId={null} paused={globalCapacity.length > 0} /></div>
-      {queueAlerts.length > 0 && <section aria-label="Alertas de espera" className="space-y-1 rounded-lg border border-amber-500/50 p-3 text-amber-200"><h3 className="font-semibold">Esperas anuladas por el equipo</h3>{queueAlerts.map((entry) => <p key={entry.id} className="text-sm">{entry.name} · {entry.staffId ? labels.get(entry.staffId) : "Cola general"} · {entry.voidedReason || "Sin motivo"}</p>)}</section>}
+      <OwnerAlerts alerts={alerts} />
       <section aria-label="Estaciones" className="grid gap-4 md:grid-cols-2">
         {columns.map(([slug, label]) => {
           const day = days.find(({ profile }) => profile.slug === slug);

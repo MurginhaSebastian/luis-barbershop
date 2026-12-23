@@ -141,7 +141,6 @@ export function StationCard({ day, asOf, staff, waiting = [], capacity, capacity
           <div>
             <p className="font-semibold">{activeName}</p>
             <p className="text-sm text-dark-muted">{live.services.join(" · ")}</p>
-            {!staff && live.errorReportedAt && <p className="text-sm text-amber-200">Error reportado{live.errorReportReason ? ` · ${live.errorReportReason}` : ""}</p>}
           </div>
           <div className="space-y-1">
             <progress aria-label="Tiempo transcurrido" max={estimate} value={Math.min(estimate, elapsed)}

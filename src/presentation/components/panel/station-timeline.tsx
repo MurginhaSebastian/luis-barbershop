@@ -26,10 +26,6 @@ export function StationTimeline({ appointments, staffNames, canVoid = Boolean(st
             <div className="flex flex-wrap items-center gap-2">
               <span className={cn("rounded-full border px-2 py-0.5 text-xs", status.badge)}>{status.short}</span>
               {appointment.status === "COMPLETED" && <CutCorrection appointment={appointment} canVoid={canVoid} />}
-              {staffNames && (appointment.errorReportedAt || appointment.ownerAlertAt) && <span className="rounded border border-amber-500 px-2 py-1 text-xs text-amber-200">{appointment.errorReportedAt ? "Error reportado" : "Anulación por personal"}{appointment.errorReportReason || appointment.voidedReason ? ` · ${appointment.errorReportReason || appointment.voidedReason}` : ""}</span>}
-              {staffNames && appointment.shortDurationFlag && (
-                <span className="rounded-full border border-gold/40 px-2 py-0.5 text-xs text-gold">Duración corta</span>
-              )}
             </div>
           </li>
         );
