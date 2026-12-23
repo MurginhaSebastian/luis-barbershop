@@ -1,0 +1,133 @@
+import { drizzle } from "drizzle-orm/node-postgres";
+import { migrate } from "drizzle-orm/node-postgres/migrator";
+import { sql } from "drizzle-orm";
+import { Client } from "pg";
+import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
+import { Appointment, AppointmentStatus } from "@/core/entities/appointment";
+import type { StaffSession } from "@/core/entities/staff-access";
+import { TimeSlot } from "@/core/entities/time-slot";
+import { addDays, shopDateOf, shopInstant } from "@/core/scheduling/availability";
+import type { Db } from "../client";
+import * as schema from "../schema";
+import { DrizzleAppointmentRepository } from "./appointment-repository";
+import { DrizzleQueueRepository } from "./queue-repository";
+import { DrizzleStationRepository } from "./station-repository";
+import { projectStationCapacity } from "./queue-projection";
+
+try { process.loadEnvFile(); } catch {}
+const baseUrl = process.env.DATABASE_URL;
+if (baseUrl && !["localhost", "127.0.0.1", "[::1]"].includes(new URL(baseUrl).hostname)) throw new Error("Las pruebas requieren PostgreSQL local.");
+const database = "barbershop_operations_test";
+const owner = "00000000-0000-4000-8000-000000000001";
+const barber = "00000000-0000-4000-8000-000000000002";
+const spa = "00000000-0000-4000-8000-000000000003";
+const classic = "00000000-0000-4000-8000-000000000004";
+const longer = "00000000-0000-4000-8000-000000000005";
+const actor: StaffSession = { staffId: owner, role: "OWNER", tokenVersion: 1 };
+const day = "2026-12-22";
+let db: Db;
+
+beforeAll(async () => {
+  if (!baseUrl) return;
+  const admin = new Client({ connectionString: baseUrl });
+  await admin.connect();
+  const { rowCount } = await admin.query("SELECT 1 FROM pg_database WHERE datname = $1", [database]);
+  if (!rowCount) await admin.query(`CREATE DATABASE ${database}`);
+  await admin.end();
+  const url = new URL(baseUrl);
+  url.pathname = `/${database}`;
+  db = drizzle(url.toString(), { schema });
+  await migrate(db, { migrationsFolder: "src/infrastructure/db/migrations" });
+  await db.execute(sql`TRUNCATE barbers, services, business_hours, daily_turns CASCADE`);
+  await db.insert(schema.barbers).values([
+    { id: owner, name: "Dueño", isOwner: true, active: true },
+    { id: barber, name: "Barbero", active: true },
+    { id: spa, name: "SPA", active: true, areas: ["spa"] },
+  ]);
+  await db.insert(schema.services).values([
+    { id: classic, name: "Clásico", durationMinutes: 30, priceCents: 3000 },
+    { id: longer, name: "Degradado + Barba", durationMinutes: 80, priceCents: 4500 },
+  ]);
+  await db.insert(schema.businessHours).values(Array.from({ length: 7 }, (_, weekday) => ({ weekday, openMinute: 600, closeMinute: 1260 })));
+});
+
+beforeEach(async () => {
+  if (db) await db.execute(sql`TRUNCATE capacity_restrictions, waiting_queue, appointments, daily_turns, customers, schedule_blocks, staff_weekly_hours CASCADE`);
+});
+
+afterAll(async () => { await db?.$client.end(); });
+
+test.skipIf(!baseUrl)("cierre efectivo limita la cola y el al paso pero conserva los turnos existentes", async () => {
+  const queue = new DrizzleQueueRepository(db);
+  const stations = new DrizzleStationRepository(db);
+  const start = shopInstant(day, 18 * 60);
+  expect(await stations.operate(actor, { action: "walk-in", staffId: barber, serviceId: classic }, () => start)).toBe("ok");
+  const input = { area: "BARBERIA" as const, staffId: barber, quantity: 1 };
+  expect(await queue.add(actor, { ...input, quantity: 3 }, start)).toBe("ok");
+  const capacity = await projectStationCapacity(db, start);
+  expect(capacity.get(barber)?.effectiveCloseTime).toEqual(shopInstant(day, 21 * 60));
+  expect(capacity.get(barber)?.projectedStart).toEqual(shopInstant(day, 21 * 60));
+  expect(await queue.add(actor, input, start)).toBe("no-time");
+  const first = (await queue.list())[0];
+  expect(await queue.change(actor, first.id, { action: "define-service", serviceId: longer }, start)).toBe("no-time");
+  const [live] = await db.select().from(schema.appointments);
+  const finishedAt = shopInstant(day, 20 * 60 + 40);
+  expect(await stations.operate(actor, { action: "finish", staffId: barber, appointmentId: live.id }, () => finishedAt)).toBe("ok");
+  expect(await stations.operate(actor, { action: "walk-in", staffId: barber }, () => finishedAt)).toBe("no-time");
+  expect(await stations.operate(actor, { action: "seat-queue", staffId: barber }, () => finishedAt)).toBe("ok");
+});
+
+test.skipIf(!baseUrl)("la numeración es consecutiva, independiente por área, estable al mover y sentar y no se reutiliza", async () => {
+  const queue = new DrizzleQueueRepository(db);
+  const stations = new DrizzleStationRepository(db);
+  const start = shopInstant(day, 10 * 60);
+  expect(await Promise.all([
+    queue.add(actor, { area: "BARBERIA", staffId: owner, quantity: 2 }, start),
+    queue.add(actor, { area: "BARBERIA", staffId: barber, quantity: 1 }, start),
+    queue.add(actor, { area: "SPA", staffId: spa, quantity: 1 }, start),
+  ])).toEqual(["ok", "ok", "ok"]);
+  const entries = await queue.list();
+  expect(entries.filter((entry) => entry.area === "BARBERIA").map((entry) => entry.dailyTurnNumber).sort()).toEqual([1, 2, 3]);
+  expect(entries.find((entry) => entry.area === "SPA")?.dailyTurnNumber).toBe(1);
+  const first = entries.find((entry) => entry.staffId === owner)!;
+  const other = entries.find((entry) => entry.staffId === barber)!;
+  expect(await queue.change(actor, other.id, { action: "move", staffId: owner }, start)).toBe("ok");
+  expect((await queue.list()).find((entry) => entry.id === other.id)?.dailyTurnNumber).toBe(other.dailyTurnNumber);
+  const next = (await queue.list()).find((entry) => entry.staffId === owner)!;
+  expect(await stations.operate(actor, { action: "seat-queue", staffId: owner }, () => start)).toBe("ok");
+  const [seated] = await db.select().from(schema.appointments);
+  expect(seated).toMatchObject({ dailyTurnNumber: next.dailyTurnNumber, turnDate: day, customerName: `En atención · Turno #${next.dailyTurnNumber}` });
+  const pending = (await queue.list()).find((entry) => entry.id !== first.id && entry.area === "BARBERIA")!;
+  expect(await queue.change(actor, pending.id, { action: "remove" }, start)).toBe("ok");
+  expect(await queue.add(actor, { area: "BARBERIA", staffId: barber, quantity: 1 }, start)).toBe("ok");
+  expect((await queue.list()).some((entry) => entry.dailyTurnNumber === 4)).toBe(true);
+  expect(await queue.add(actor, { area: "SPA", staffId: spa, quantity: 1 }, shopInstant(addDays(day, 1), 600))).toBe("ok");
+  expect((await queue.list()).some((entry) => entry.area === "SPA" && entry.turnDate === addDays(day, 1) && entry.dailyTurnNumber === 1)).toBe(true);
+});
+
+test.skipIf(!baseUrl)("un servicio nuevo recalcula la espera y la distribución general usa solo capacidad real del área", async () => {
+  const queue = new DrizzleQueueRepository(db);
+  const start = shopInstant(day, 18 * 60 + 30);
+  expect(await queue.add(actor, { area: "BARBERIA", staffId: barber, quantity: 1 }, start)).toBe("ok");
+  const first = (await queue.list())[0];
+  expect(await queue.change(actor, first.id, { action: "define-service", serviceId: longer }, start)).toBe("ok");
+  expect((await queue.list())[0]).toMatchObject({ durationMinutes: 80, serviceId: longer, isServicePendingDefinition: false });
+  expect(await queue.add(actor, { area: "BARBERIA", staffId: null, quantity: 4 }, start)).toBe("ok");
+  expect(await queue.add(actor, { area: "BARBERIA", staffId: null, quantity: 1 }, start)).toBe("no-time");
+});
+
+test.skipIf(!baseUrl)("la reserva transaccional individual y grupal no puede continuar después del cierre", async () => {
+  const repository = new DrizzleAppointmentRepository(db);
+  const date = addDays(shopDateOf(new Date()), 3);
+  const customer = { id: crypto.randomUUID(), name: "Familia", phone: null };
+  const member = (minute: number, groupId?: string) => Appointment.restore({
+    id: crypto.randomUUID(), barberId: barber, customerId: customer.id, customerName: customer.name,
+    slot: TimeSlot.ofMinutes(shopInstant(date, minute), 45), status: AppointmentStatus.CONFIRMED,
+    source: "PANEL", groupId, services: [], products: [], isServicePendingDefinition: true,
+  });
+  const groupId = crypto.randomUUID();
+  await expect(repository.saveMany([{ appointment: member(1215, groupId) }, { appointment: member(1260, groupId) }], customer)).rejects.toThrow();
+  await expect(repository.saveMany([{ appointment: member(1240) }], customer)).rejects.toThrow();
+  expect(await db.select().from(schema.appointments)).toHaveLength(0);
+  expect(await repository.saveMany([{ appointment: member(1215) }], customer)).toHaveLength(1);
+});

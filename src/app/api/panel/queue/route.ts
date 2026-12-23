@@ -11,6 +11,7 @@ const input = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("up"), id: z.uuid() }),
   z.strictObject({ action: z.literal("down"), id: z.uuid() }),
   z.strictObject({ action: z.literal("move"), id: z.uuid(), staffId: z.uuid().nullable() }),
+  z.strictObject({ action: z.literal("define-service"), id: z.uuid(), serviceId: z.uuid().nullable() }),
 ]);
 
 export async function POST(request: Request) {
