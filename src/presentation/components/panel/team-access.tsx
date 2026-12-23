@@ -13,7 +13,7 @@ type Profile = {
   id: string; name: string; role: StaffRole; area: StaffArea; isActive: boolean;
   pinStatus: "Activo" | "Sin PIN" | "Bloqueado"; pinChanged: string | null;
   areas: StaffArea[]; upcoming: number; absenceId: string | null;
-  allowStaffVoidActiveCut?: boolean; allowStaffDeleteWaiting?: boolean; capacityPaused?: boolean;
+  allowStaffVoidActiveCut?: boolean; allowStaffDeleteWaiting?: boolean; capacityPaused?: boolean; globalPaused?: boolean;
   station: string; links: ReturnType<typeof stationLinks>;
 };
 
@@ -60,7 +60,7 @@ export function TeamAccess({ profiles, ownerId }: { profiles: Profile[]; ownerId
               <PinForm profile={profile} ownPin={profile.id === ownerId} ownerHasPin={ownerHasPin} />
             </details>
             {profile.role === "STAFF" && <PermissionControls profile={profile} />}
-            {profile.isActive && <AbsenceControls staffId={profile.id} name={profile.name} absenceId={profile.absenceId} paused={profile.capacityPaused} expanded />}
+            {profile.isActive && <AbsenceControls staffId={profile.id} name={profile.name} absenceId={profile.absenceId} paused={profile.capacityPaused} globalPaused={profile.globalPaused} expanded />}
             <StationShare links={profile.links} name={profile.name} />
           </li>
         ))}

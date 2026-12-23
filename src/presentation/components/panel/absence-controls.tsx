@@ -114,7 +114,7 @@ export function AbsenceForm({ professionals, today, initialStaff, quick, keepOpe
   </div>;
 }
 
-export function AbsenceControls({ staffId, name, absenceId, paused = false }: { staffId: string; name: string; absenceId: string | null; paused?: boolean }) {
+export function AbsenceControls({ staffId, name, absenceId, paused = false, expanded = false, globalPaused = false }: { staffId: string; name: string; absenceId: string | null; paused?: boolean; expanded?: boolean; globalPaused?: boolean }) {
   const router = useRouter();
   const [mode, setMode] = useState<"quick" | "permit" | null>(null);
   const [error, setError] = useState("");
@@ -126,17 +126,23 @@ export function AbsenceControls({ staffId, name, absenceId, paused = false }: { 
     catch (e) { setError(e instanceof Error ? e.message : "No se pudo reactivar."); }
     finally { setBusy(false); }
   }
+  const controls = <div className="flex flex-wrap gap-2 py-2">
+    {absenceId ? <button type="button" className={button} disabled={busy} onClick={() => void reactivate()}>Reactivar hoy</button>
+      : <button type="button" className={button} onClick={() => setMode("quick")}>Marcar ausente hoy</button>}
+    <button type="button" className={button} onClick={() => setMode("permit")}>Programar permiso</button>
+    <CapacityControls staffId={globalPaused ? null : staffId} paused={paused} />
+  </div>;
   return <div className="space-y-2">
-    <details>
+    {expanded ? <section aria-label="Disponibilidad y cupo de hoy" className="border-t border-border pt-3">
+      <h3 className="font-semibold">Disponibilidad y cupo de hoy</h3>
+      <p className="mt-2 text-sm font-semibold">{absenceId ? "Ausente hoy" : paused ? "Nuevos cortes pausados" : "Disponible hoy"}</p>
+      {globalPaused && <p className="text-sm text-muted-foreground">Todo el local tiene los nuevos cortes pausados.</p>}
+      <p className="text-sm text-muted-foreground">Pausar nuevos cortes conserva las atenciones existentes. La ausencia bloquea la disponibilidad del profesional.</p>
+      {controls}
+    </section> : <details>
       <summary className="cursor-pointer text-sm font-semibold" aria-label={`Opciones de ausencia de ${name}`}>Opciones</summary>
-      <div className="flex flex-wrap gap-2 py-2">
-        {absenceId ? <button type="button" className={button} disabled={busy} onClick={() => void reactivate()}>Reactivar hoy</button>
-          : <button type="button" className={button} onClick={() => setMode("quick")}>Marcar ausente hoy</button>}
-        <button type="button" className={button} onClick={() => setMode("permit")}>Programar permiso</button>
-        <CapacityControls staffId={staffId} paused={paused} />
-      </div>
-    </details>
-
+      {controls}
+    </details>}
     {error && <p role="alert">{error}</p>}
     <FormDialog open={mode !== null} onClose={() => setMode(null)}>
       {mode && <AbsenceForm professionals={[{ id: staffId, name }]} initialStaff={staffId} today={shopDateOf(new Date())} quick={mode === "quick"} onClose={() => setMode(null)} />}

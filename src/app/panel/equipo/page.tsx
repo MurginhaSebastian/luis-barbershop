@@ -29,13 +29,14 @@ async function AccessProfiles() {
   const now = new Date();
   const number = getAssistantWhatsApp();
   const capacity = new DrizzleCapacityRepository(getDb());
+  const globalPaused = Boolean(await capacity.active(null, now));
   const absences = new DrizzleAbsenceRepository(getDb());
   return <TeamAccess ownerId={owner.staffId} profiles={await Promise.all(profiles.map(async (profile) => ({
     id: profile.staffId, name: profile.name, role: profile.role, area: profile.area, isActive: profile.isActive,
     areas: profile.areas.map((area) => area === "spa" ? "SPA" : "BARBERIA"),
     upcoming: profile.upcoming,
     allowStaffVoidActiveCut: profile.allowStaffVoidActiveCut, allowStaffDeleteWaiting: profile.allowStaffDeleteWaiting,
-    capacityPaused: (await capacity.upcoming(profile.staffId, now)).some((window) => window.staffId === profile.staffId),
+    capacityPaused: Boolean(await capacity.active(profile.staffId, now)), globalPaused,
     absenceId: await absences.absenceId(profile.staffId, now),
     station: profile.area === "SPA" ? "Salón Spa" : stationLabel(profile.slug, profile.area),
     links: stationLinks(number, profile),
