@@ -12,7 +12,8 @@ import { cn } from "@/presentation/lib/utils";
 import { AbsenceControls } from "./absence-controls";
 import { CutCorrection } from "./cut-correction";
 import { turnDurationMinutes } from "@/core/scheduling/turn-duration";
-import type { WaitingEntry } from "@/core/scheduling/waiting-queue";
+import type { StationCapacity, WaitingEntry } from "@/core/scheduling/waiting-queue";
+import { queueCapacityFeedback } from "@/presentation/lib/queue-capacity";
 
 const sourceLabels: Record<AppointmentSource, string> = {
   WHATSAPP: "WhatsApp", PANEL: "Panel", WALK_IN: "Al paso", LEGACY: "Canal sin registrar",
@@ -48,7 +49,7 @@ function StationIllustration({ profile, occupied }: { profile: StationProfile; o
   );
 }
 
-export function StationCard({ day, asOf, staff, waiting = [], capacityStopped = false, capacityStaffId, capacityScheduled = false }: { day: StationDay; asOf: number; staff?: boolean; waiting?: WaitingEntry[]; capacityStopped?: boolean; capacityStaffId?: string | null; capacityScheduled?: boolean }) {
+export function StationCard({ day, asOf, staff, waiting = [], capacity, capacityStopped = false, capacityStaffId, capacityScheduled = false }: { day: StationDay; asOf: number; staff?: boolean; waiting?: WaitingEntry[]; capacity: ReadonlyMap<string, StationCapacity>; capacityStopped?: boolean; capacityStaffId?: string | null; capacityScheduled?: boolean }) {
   const { profile, live, next, freeUntil, services, canOperate, isWithinBusinessHours, businessHoursMessage } = day;
   const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -109,6 +110,8 @@ export function StationCard({ day, asOf, staff, waiting = [], capacityStopped = 
   const staffId = profile.staffId;
   const canFinish = canOperate;
   const canVoid = !staff || Boolean(profile.allowStaffVoidActiveCut);
+  const baseFeedback = queueCapacityFeedback(capacity, { staffId, area: profile.area, quantity: 1 });
+  const walkInFeedback = queueCapacityFeedback(capacity, { staffId, area: profile.area, quantity: 1 }, services.find((service) => service.id === serviceId)?.durationMinutes);
   const activeName = live?.customerName.replace(/^En espera #(\d+)$/, "En atención · Turno #$1");
   const nextWaiting = waiting[0];
   const seatNext = () => nextWaiting && void operate({ action: "seat-queue", staffId, waitingId: nextWaiting.id });
@@ -181,7 +184,7 @@ export function StationCard({ day, asOf, staff, waiting = [], capacityStopped = 
         <>
           <p className="text-dark-muted">{nextWaiting ? `${waiting.length} en espera` : freeUntil ? `Libre hasta ${shopTime(freeUntil)}` : "Disponible"}</p>
           {canOperate && nextWaiting && <button type="button" className={actionClass} disabled={busy || !isWithinBusinessHours} onClick={seatNext}>Sentar siguiente · {nextWaiting.name}</button>}
-          {canOperate && <button type="button" className={nextWaiting ? "min-h-10 rounded-lg border border-dark-outline px-3 text-sm text-dark-muted disabled:opacity-50" : actionClass} disabled={busy || !isWithinBusinessHours || capacityStopped}
+          {canOperate && <button type="button" className={nextWaiting ? "min-h-10 rounded-lg border border-dark-outline px-3 text-sm text-dark-muted disabled:opacity-50" : actionClass} disabled={busy || !isWithinBusinessHours || capacityStopped || !baseFeedback.fits}
             onClick={openWalkIn}>
             {nextWaiting ? "Atender otro antes" : staff ? "⚡ Cliente al paso (Ahora)" : "+ Al paso"}
           </button>}
@@ -200,7 +203,7 @@ export function StationCard({ day, asOf, staff, waiting = [], capacityStopped = 
         className="m-auto max-h-[85dvh] w-[min(94vw,34rem)] overflow-y-auto rounded-xl border border-dark-outline bg-dark-elevated p-5 text-on-dark-elevated backdrop:bg-black/70">
         <form className="space-y-4" onSubmit={(event) => {
           event.preventDefault();
-          if (isWithinBusinessHours && !capacityStopped) void operate({ action: "walk-in", staffId, serviceId: serviceId || undefined, customerName: name });
+          if (isWithinBusinessHours && !capacityStopped && walkInFeedback.fits) void operate({ action: "walk-in", staffId, serviceId: serviceId || undefined, customerName: name });
         }}>
           <div className="flex items-center justify-between gap-3">
             <h3 id={titleId} className="font-headline text-xl">Cliente al paso</h3>
@@ -222,6 +225,7 @@ export function StationCard({ day, asOf, staff, waiting = [], capacityStopped = 
               ))}
             </div>
           </fieldset>
+          <p role="status" className={walkInFeedback.fits ? "text-sm text-dark-muted" : "text-sm text-red-200"}>{walkInFeedback.message}</p>
           <label className="block space-y-1 text-sm">
             <span>Nombre del cliente (opcional)</span>
             <input value={name} onChange={(event) => setName(event.target.value)} maxLength={60}
@@ -229,7 +233,7 @@ export function StationCard({ day, asOf, staff, waiting = [], capacityStopped = 
           </label>
           {error && <p role="alert" className="text-sm text-red-200">{error}</p>}
           {!isWithinBusinessHours && businessHoursMessage && <p className="text-xs text-dark-muted" role="status">{businessHoursMessage}</p>}
-          <button type="submit" className={actionClass} disabled={busy || !isWithinBusinessHours || capacityStopped}>⚡ Sentar en silla ahora</button>
+          <button type="submit" className={actionClass} disabled={busy || !isWithinBusinessHours || capacityStopped || !walkInFeedback.fits}>⚡ Sentar en silla ahora</button>
         </form>
       </dialog>}
     </article>

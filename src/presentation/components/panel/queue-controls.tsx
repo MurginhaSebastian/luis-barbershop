@@ -3,16 +3,17 @@
 import { useRouter } from "next/navigation";
 import { useId, useRef, useState } from "react";
 import { Trash2 } from "lucide-react";
-import type { WaitingEntry } from "@/core/scheduling/waiting-queue";
+import type { StationCapacity, WaitingEntry } from "@/core/scheduling/waiting-queue";
 import { turnDurationMinutes } from "@/core/scheduling/turn-duration";
 import type { StaffArea } from "@/core/entities/staff-access";
 import type { StationProfile } from "@/application/ports/repositories/station-repository";
+import { queueCapacityFeedback } from "@/presentation/lib/queue-capacity";
 
 type ServiceOption = { id: string; name: string; durationMinutes: number };
 
-export function QueueControls({ area, staffId, entries, services, profiles = [], enabled, owner = false, allowDelete = true }: {
+export function QueueControls({ area, staffId, entries, services, profiles = [], enabled, capacity, owner = false, allowDelete = true }: {
   area: StaffArea; staffId: string | null; entries: WaitingEntry[];
-  services: ServiceOption[]; profiles?: StationProfile[]; enabled: boolean; owner?: boolean; allowDelete?: boolean;
+  services: ServiceOption[]; profiles?: StationProfile[]; enabled: boolean; capacity: ReadonlyMap<string, StationCapacity>; owner?: boolean; allowDelete?: boolean;
 }) {
   const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -30,6 +31,8 @@ export function QueueControls({ area, staffId, entries, services, profiles = [],
   const [reason, setReason] = useState("");
   const sameArea = profiles.filter((p) => p.area === area);
   const duration = entries.reduce((sum, item) => sum + turnDurationMinutes(item.durationMinutes), 0);
+  const quickFeedback = queueCapacityFeedback(capacity, { staffId, area, quantity: 1 });
+  const modalFeedback = queueCapacityFeedback(capacity, { staffId: target || null, area, quantity }, services.find((service) => service.id === serviceId)?.durationMinutes);
   const control = "min-h-10 rounded-lg border border-dark-outline px-3 py-1 text-sm disabled:opacity-50";
 
   async function send(command: object, endpoint = "/api/panel/queue") {
@@ -56,10 +59,11 @@ export function QueueControls({ area, staffId, entries, services, profiles = [],
     <section className="space-y-2 border-t border-dark-outline pt-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm font-semibold">Esperando ({entries.length} · ~{duration} min)</p>
-        {staffId && <button type="button" disabled={!enabled || busy} className={control} onClick={() => void send({ action: "add", area, staffId, quantity: 1, serviceId: null })}>+1 en espera</button>}
+        {staffId && <button type="button" disabled={!enabled || busy || !quickFeedback.fits} className={control} onClick={() => void send({ action: "add", area, staffId, quantity: 1, serviceId: null })}>+1 en espera</button>}
         <button type="button" disabled={!enabled || busy} className={control}
           onClick={() => { setTarget(staffId ?? ""); setQuantity(1); setName(""); setServiceId(""); setError(""); dialog.current?.showModal(); }}>+ Varios</button>
       </div>
+      {staffId && enabled && !quickFeedback.fits && <p className="text-xs text-dark-muted">Sin tiempo antes del cierre{quickFeedback.close ? ` (${quickFeedback.close})` : ""}</p>}
       {!!entries.length && <ul className="space-y-2">
         {entries.map((entry, index) => <li className="rounded-lg border border-dark-outline p-2" key={entry.id}>
           <p className="font-medium">{entry.name}</p>
@@ -94,7 +98,7 @@ export function QueueControls({ area, staffId, entries, services, profiles = [],
       <dialog ref={dialog} aria-labelledby={title} className="m-auto w-[min(94vw,30rem)] rounded-xl border border-dark-outline bg-dark-elevated p-5 text-on-dark-elevated backdrop:bg-black/70">
         <form className="space-y-3" onSubmit={(event) => {
           event.preventDefault();
-          void send({ action: "add", area, staffId: target || null, quantity, name, serviceId: serviceId || null });
+          if (modalFeedback.fits) void send({ action: "add", area, staffId: target || null, quantity, name, serviceId: serviceId || null });
         }}>
           <h3 id={title} className="font-headline text-xl">Agregar varios turnos</h3>
           <fieldset className="flex flex-wrap gap-2"><legend className="text-sm">Personas</legend>
@@ -105,6 +109,7 @@ export function QueueControls({ area, staffId, entries, services, profiles = [],
           <label className="grid gap-1 text-sm">Nombre (opcional)
             <input placeholder="Ej: Carlos, o Papá + 2 hijos" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} className={control} />
           </label>
+          <p role="status" className={modalFeedback.fits ? "text-sm text-dark-muted" : "text-sm text-red-200"}>{modalFeedback.message}</p>
           {owner && <label className="grid gap-1 text-sm">Silla
             <select value={target} onChange={(e) => setTarget(e.target.value)} className={control}>
               <option value="">Cola general</option>{sameArea.map((p) => <option key={p.staffId} value={p.staffId}>{p.name}</option>)}
@@ -119,7 +124,7 @@ export function QueueControls({ area, staffId, entries, services, profiles = [],
           {error && <p role="alert" className="text-sm text-red-200">{error}</p>}
           <div className="flex justify-end gap-2">
             <button type="button" className={control} onClick={() => dialog.current?.close()}>Cerrar</button>
-            <button type="submit" disabled={busy} className="min-h-11 rounded-lg bg-gold px-4 font-semibold text-black disabled:opacity-50">Agregar a espera</button>
+            <button type="submit" disabled={busy || !modalFeedback.fits} className="min-h-11 rounded-lg bg-gold px-4 font-semibold text-black disabled:opacity-50">Agregar a espera</button>
           </div>
         </form>
       </dialog>

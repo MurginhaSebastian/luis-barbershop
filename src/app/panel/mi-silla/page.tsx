@@ -9,6 +9,7 @@ import { EarlyClosure } from "@/presentation/components/panel/early-closure";
 import { getDb } from "@/infrastructure/db/client";
 import { DrizzleCapacityRepository } from "@/infrastructure/db/repositories/capacity-repository";
 import { DrizzleQueueRepository } from "@/infrastructure/db/repositories/queue-repository";
+import { projectStationCapacity } from "@/infrastructure/db/repositories/queue-projection";
 import { QueueControls } from "@/presentation/components/panel/queue-controls";
 import { StationCard } from "@/presentation/components/panel/station-card";
 import { StationShare } from "@/presentation/components/panel/station-share";
@@ -39,12 +40,13 @@ async function StaffDay({ searchParams }: Pick<PageProps<"/panel/mi-silla">, "se
   const date = z.iso.date().catch(today).parse(params.dia);
   const view = z.enum(["dia", "semana"]).catch("dia").parse(params.vista);
   const useCases = getUseCases();
-  const [day, calendar, closure, waiting, capacity] = await Promise.all([
+  const [day, calendar, closure, waiting, capacity, projectedCapacity] = await Promise.all([
     useCases.getStationDay.execute(account, profile, now),
     useCases.getAgenda.executePersonal(account, date, view),
     useCases.earlyClosure.status(now),
     new DrizzleQueueRepository(getDb()).list(),
     new DrizzleCapacityRepository(getDb()).active(staffId, now),
+    projectStationCapacity(getDb(), now),
   ]);
   if (!day) return null;
   return (
@@ -57,9 +59,9 @@ async function StaffDay({ searchParams }: Pick<PageProps<"/panel/mi-silla">, "se
         </p>
       </header>
       <EarlyClosure status={closure} />
-      <StationCard day={day} asOf={now.getTime()} staff capacityStopped={Boolean(capacity)} capacityStaffId={capacity?.staffId} waiting={[...waiting.filter((entry) => entry.staffId === staffId), ...waiting.filter((entry) => !entry.staffId && entry.area === area)]} />
+      <StationCard day={day} asOf={now.getTime()} staff capacity={projectedCapacity} capacityStopped={Boolean(capacity)} capacityStaffId={capacity?.staffId} waiting={[...waiting.filter((entry) => entry.staffId === staffId), ...waiting.filter((entry) => !entry.staffId && entry.area === area)]} />
       <QueueControls area={area} staffId={staffId} entries={waiting.filter((entry) => entry.staffId === staffId)}
-        services={day.services}
+        services={day.services} capacity={projectedCapacity}
         enabled={day.isWithinBusinessHours && !capacity} allowDelete={account.allowStaffDeleteWaiting ?? true} />
       <section aria-label="Mi calendario" className="min-w-0 rounded-lg bg-light-canvas p-2 text-on-light-card sm:p-3">
         <AgendaCalendar agenda={calendar} date={date} today={today} />

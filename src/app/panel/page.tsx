@@ -15,6 +15,7 @@ import { DrizzleCapacityRepository } from "@/infrastructure/db/repositories/capa
 import { CapacityControls } from "@/presentation/components/panel/capacity-controls";
 import { shopDayRange } from "@/core/scheduling/availability";
 import { DrizzleQueueRepository } from "@/infrastructure/db/repositories/queue-repository";
+import { projectStationCapacity } from "@/infrastructure/db/repositories/queue-projection";
 import { QueueControls } from "@/presentation/components/panel/queue-controls";
 import { StationCard } from "@/presentation/components/panel/station-card";
 import { StationShare } from "@/presentation/components/panel/station-share";
@@ -94,7 +95,7 @@ async function OwnerStations({ owner, now, params }: {
   const { listActiveStations, getStationDay } = getUseCases();
   const queue = new DrizzleQueueRepository(getDb());
   const capacity = new DrizzleCapacityRepository(getDb());
-  const [profiles, waiting, globalCapacity, queueAlerts] = await Promise.all([listActiveStations(), queue.list(), capacity.upcoming(null, now), queue.ownerAlerts(owner, shopDayRange(shopDateOf(now)).start)]);
+  const [profiles, waiting, globalCapacity, queueAlerts, projectedCapacity] = await Promise.all([listActiveStations(), queue.list(), capacity.upcoming(null, now), queue.ownerAlerts(owner, shopDayRange(shopDateOf(now)).start), projectStationCapacity(getDb(), now)]);
   const restrictions = new Map(await Promise.all(profiles.map(async (profile) => [profile.staffId, await capacity.upcoming(profile.staffId, now)] as const)));
   const days = (await Promise.all(profiles.map((profile) => getStationDay.execute(owner, profile, now))))
     .filter((day) => day !== null);
@@ -120,10 +121,10 @@ async function OwnerStations({ owner, now, params }: {
           const ownCapacity = windows.find((window) => window.staffId === day?.profile.staffId);
           return day ? (
             <div key={slug} className="space-y-2">
-              <StationCard day={day} asOf={now.getTime()} capacityStopped={Boolean(activeCapacity)} capacityStaffId={ownCapacity ? ownCapacity.staffId : null} capacityScheduled={Boolean(ownCapacity)} waiting={[...waiting.filter((entry) => entry.staffId === day.profile.staffId), ...waiting.filter((entry) => !entry.staffId && entry.area === day.profile.area)]} />
+              <StationCard day={day} asOf={now.getTime()} capacity={projectedCapacity} capacityStopped={Boolean(activeCapacity)} capacityStaffId={ownCapacity ? ownCapacity.staffId : null} capacityScheduled={Boolean(ownCapacity)} waiting={[...waiting.filter((entry) => entry.staffId === day.profile.staffId), ...waiting.filter((entry) => !entry.staffId && entry.area === day.profile.area)]} />
               <QueueControls area={day.profile.area} staffId={day.profile.staffId}
                 entries={waiting.filter((entry) => entry.staffId === day.profile.staffId)}
-                services={day.services} profiles={profiles} enabled={day.isWithinBusinessHours && !activeCapacity} owner />
+                services={day.services} profiles={profiles} capacity={projectedCapacity} enabled={day.isWithinBusinessHours && !activeCapacity} owner />
               <details className="rounded-lg border border-dark-outline p-2">
                 <summary className="cursor-pointer p-1 text-sm text-gold">Enlace y QR · {day.profile.name}</summary>
                 <StationShare links={stationLinks(number, day.profile)} name={day.profile.name} />
@@ -142,7 +143,7 @@ async function OwnerStations({ owner, now, params }: {
           <div key={area} className="rounded-xl border border-dark-outline p-4">
             <h3 className="font-headline text-lg">Cola general · {area === "BARBERIA" ? "Barbería" : "Spa"}</h3>
             <QueueControls area={area} staffId={null} entries={waiting.filter((entry) => !entry.staffId && entry.area === area)}
-              services={days.find((day) => day.profile.area === area)?.services ?? []} profiles={profiles}
+              services={days.find((day) => day.profile.area === area)?.services ?? []} profiles={profiles} capacity={projectedCapacity}
               enabled={days.some((day) => day.profile.area === area && day.isWithinBusinessHours && !(restrictions.get(day.profile.staffId) ?? []).some((r) => r.startsAt <= now))} owner />
           </div>
         ))}
