@@ -13,6 +13,13 @@ export interface Interval {
   end: string;
 }
 
+export type CalendarInterval = Interval & { actualStart?: string; actualEnd?: string };
+
+export function attendanceInterval(item: CalendarInterval): Interval {
+  return item.actualStart && item.actualEnd && Date.parse(item.actualEnd) > Date.parse(item.actualStart)
+    ? { start: item.actualStart, end: item.actualEnd } : { start: item.start, end: item.end };
+}
+
 /** Escala de la grilla del calendario: 1 px por minuto (60 px por hora). */
 export const CAL_PX_PER_MINUTE = 1;
 /** Alto mínimo de una cita en la grilla: área táctil de 24 px (WCAG 2.5.8). */
@@ -51,8 +58,8 @@ export interface Placed<T> {
 }
 
 /** Citas de UN día en la grilla: por su hora y en carriles lado a lado cuando se cruzan. Orden estable por inicio. */
-export function placeDay<T extends { start: string; end: string }>(items: readonly T[], grid: { startMinute: number }): Placed<T>[] {
-  const sorted = items.toSorted((a, b) => Date.parse(a.start) - Date.parse(b.start));
+export function placeDay<T extends CalendarInterval>(items: readonly T[], grid: { startMinute: number }): Placed<T>[] {
+  const sorted = items.map((item) => ({ item, ...attendanceInterval(item) })).sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
   const placed: Placed<T>[] = [];
   let group: Placed<T>[] = [];
   let laneEnds: number[] = [];
@@ -62,18 +69,24 @@ export function placeDay<T extends { start: string; end: string }>(items: readon
     group = [];
     laneEnds = [];
   };
-  for (const item of sorted) {
-    const [s, e] = [Date.parse(item.start), Date.parse(item.end)];
+  for (const { item, start, end } of sorted) {
+    const [s, e] = [Date.parse(start), Date.parse(end)];
     if (s >= groupEnd) close();
     let lane = laneEnds.findIndex((end) => end <= s);
     if (lane < 0) lane = laneEnds.length;
     laneEnds[lane] = e;
     groupEnd = group.length === 0 ? e : Math.max(groupEnd, e);
-    const p = { item, ...toGrid(item.start, item.end, grid), lane, lanes: 1 };
+    const p = { item, ...toGrid(start, end, grid), lane, lanes: 1 };
     group.push(p);
     placed.push(p);
   }
   close();
+  for (let index = 0; index < placed.length; index++) {
+    const current = placed[index];
+    if (!current.item.actualEnd) continue;
+    const next = sorted.slice(index + 1).find((candidate) => Date.parse(candidate.start) >= Date.parse(sorted[index].end));
+    if (next) current.height = Math.min(current.height, Math.max(1, toGrid(next.start, next.end, grid).top - current.top));
+  }
   return placed;
 }
 

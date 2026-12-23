@@ -32,6 +32,17 @@ describe("maquetación del calendario", () => {
     expect(lanes([item("a", "10:00", "11:00"), item("b", "10:30", "11:30"), item("c", "11:00", "12:00")])).toEqual([[0, 2], [1, 2], [0, 2]]);
     expect(lanes([item("a", "10:00", "10:30"), item("b", "11:00", "11:30")])).toEqual([[0, 1], [0, 1]]);
   });
+  test("las atenciones reales consecutivas no se distribuyen en paralelo ni se tapan si duran poco", () => {
+    const first = { ...item("a", "11:00", "11:50"), actualStart: at("11:02"), actualEnd: at("11:45") };
+    const second = { ...item("b", "11:45", "12:35"), actualStart: at("11:45"), actualEnd: at("11:56") };
+    const third = item("c", "11:56", "12:46");
+    const placed = placeDay([third, second, first], { startMinute: 600 });
+    expect(placed.map(({ lane, lanes, top, height }) => ({ lane, lanes, top, height }))).toEqual([
+      { lane: 0, lanes: 1, top: 62, height: 43 },
+      { lane: 0, lanes: 1, top: 105, height: 11 },
+      { lane: 0, lanes: 1, top: 116, height: 50 },
+    ]);
+  });
 });
 
 describe("freeGaps", () => {

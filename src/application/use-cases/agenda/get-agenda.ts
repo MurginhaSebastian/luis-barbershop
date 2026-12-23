@@ -16,6 +16,9 @@ export interface AgendaItem {
   id: string;
   start: string;
   end: string;
+  actualStart?: string;
+  actualEnd?: string;
+  notes?: string;
   status: AppointmentStatus;
   customerName: string;
   phone: string;
@@ -59,7 +62,7 @@ export interface Agenda {
 }
 
 export type AgendaView = "dia" | "semana" | "mes";
-export type PersonalCalendarItem = Pick<AgendaItem, "id" | "start" | "end" | "status" | "customerName" | "barberName" | "services" | "groupLabel">;
+export type PersonalCalendarItem = Pick<AgendaItem, "id" | "start" | "end" | "status" | "customerName" | "barberName" | "services" | "groupLabel" | "actualStart" | "actualEnd" | "notes">;
 export type CalendarAgenda = Pick<Agenda, "view" | "days" | "open" | "blocks" | "activeBarbers" | "waiting"> & { items: PersonalCalendarItem[] };
 
 /** Lunes (inclusive) de la semana de esa fecha. */
@@ -67,6 +70,13 @@ const mondayOf = (date: string) => addDays(date, -((shopWeekday(date) + 6) % 7))
 
 /** Una reserva de paso sin celular guarda un marcador interno único: en la agenda sale vacío. */
 const numericPhone = (phone: string | null | undefined) => (phone && /^\d+$/.test(phone) ? phone : "");
+
+function actualAttendance(appointment: Appointment): Pick<AgendaItem, "actualStart" | "actualEnd"> {
+  const start = appointment.startedAt ?? appointment.slot.start;
+  const end = appointment.completedAt;
+  return appointment.status === AppointmentStatus.COMPLETED && end && end > start
+    ? { actualStart: start.toISOString(), actualEnd: end.toISOString() } : {};
+}
 
 function visibleDays(date: string, view: AgendaView): string[] {
   if (view === "dia") return [date];
@@ -114,6 +124,7 @@ export class GetAgendaUseCase {
         .toSorted((a, b) => a.slot.start.getTime() - b.slot.start.getTime())
         .map((a) => ({
           id: a.id, start: a.slot.start.toISOString(), end: a.slot.end.toISOString(), status: a.status,
+          ...actualAttendance(a), ...(a.notes && { notes: a.notes }),
           customerName: a.customerName, barberName: actor.name, services: a.isServicePendingDefinition ? ["Por definir"] : a.services.map((line) => line.name),
           ...(a.groupId && { groupLabel: "Grupo" }),
         })),
@@ -156,6 +167,7 @@ export class GetAgendaUseCase {
           start: a.slot.start.toISOString(),
           end: a.slot.end.toISOString(),
           status: a.status,
+          ...actualAttendance(a), ...(a.notes && { notes: a.notes }),
           ...((a.status === AppointmentStatus.IN_PROGRESS || a.status === AppointmentStatus.COMPLETED) && { staffId: a.barberId, source: a.source }),
           customerName: a.customerName,
           phone: numericPhone(customers.find((c) => c.id === a.customerId)?.phone),

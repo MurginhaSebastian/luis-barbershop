@@ -5,6 +5,7 @@ import { useLayoutEffect, useRef } from "react";
 import type { AgendaItem } from "@/application/use-cases/agenda/get-agenda";
 import { formatLongDate, formatPrice, formatTime } from "@/presentation/lib/format";
 import { cn } from "@/presentation/lib/utils";
+import { attendanceInterval } from "@/presentation/lib/timeline";
 import { AppointmentActions, type ChangeStatusAction } from "./appointment-actions";
 import { CutCorrection } from "./cut-correction";
 import { STATUS } from "./appointment-status";
@@ -30,7 +31,8 @@ export function AppointmentDialog(props: { item?: AgendaItem; anchor?: HTMLEleme
     if (!id && dialog.open) dialog.close();
   }, [id, anchor]);
 
-  const minutes = item ? Math.round((Date.parse(item.end) - Date.parse(item.start)) / 60_000) : 0;
+  const interval = item ? attendanceInterval(item) : undefined;
+  const minutes = interval ? Math.max(1, Math.round((Date.parse(interval.end) - Date.parse(interval.start)) / 60_000)) : 0;
   const finished = item?.status !== "PENDING" && item?.status !== "CONFIRMED" && item?.status !== "AT_RISK";
 
   const close = () => {
@@ -70,7 +72,7 @@ export function AppointmentDialog(props: { item?: AgendaItem; anchor?: HTMLEleme
             {STATUS[item.status].label}
           </span>
           <p className="mt-3 first-letter:uppercase">
-            {formatLongDate(item.start)} · <span className="tabular-nums">{formatTime(item.start)} – {formatTime(item.end)}</span> ({minutes} min)
+            {formatLongDate(interval?.start ?? item.start)} · <span className="tabular-nums">{formatTime(interval?.start ?? item.start)} – {formatTime(interval?.end ?? item.end)}</span> ({minutes} min)
           </p>
           {item.groupLabel && <p className="text-sm text-light-muted">{item.groupLabel}</p>}
           {item.phone ? (
@@ -83,6 +85,7 @@ export function AppointmentDialog(props: { item?: AgendaItem; anchor?: HTMLEleme
           <p className="mt-1 text-body-md text-light-muted">
             {item.services.join(", ")} con {item.barberName} · <span className="font-semibold tabular-nums text-on-light-card">{item.priceOnSite ? "Por cotizar" : formatPrice(item.totalCents)}</span>
           </p>
+          {item.notes && <p className="mt-2 whitespace-pre-wrap text-body-md text-light-muted">Nota para el profesional: {item.notes}</p>}
           {item.products.length > 0 && <p className="text-body-md text-light-muted">Para llevar: {item.products.join(", ")}</p>}
           {item.status === "PENDING" && item.confirmBy && (
             <p className="mt-2 text-body-md text-light-muted">

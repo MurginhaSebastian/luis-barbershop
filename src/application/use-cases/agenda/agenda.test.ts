@@ -78,6 +78,16 @@ function makeRepos(appointments: Appointment[]) {
 }
 
 describe("GetAgendaUseCase", () => {
+  test("proyecta la atención real y sus notas sin cambiar el horario reservado", async () => {
+    const appointment = Appointment.restore({ ...book("atendida", "2026-11-02T16:00:00Z"),
+      status: AppointmentStatus.COMPLETED, startedAt: new Date("2026-11-02T16:02:00Z"), completedAt: new Date("2026-11-02T16:45:00Z"), notes: "Fade ondulado" });
+    const repos = makeRepos([appointment]);
+    const agenda = await new GetAgendaUseCase(repos).execute({ date: "2026-11-02" });
+    expect(agenda.items[0]).toMatchObject({ start: "2026-11-02T16:00:00.000Z", actualStart: "2026-11-02T16:02:00.000Z", actualEnd: "2026-11-02T16:45:00.000Z", notes: "Fade ondulado" });
+    const personal = await new GetAgendaUseCase({ ...repos, appointments: { ...repos.appointments, findByBarberInRange: async () => [appointment] } })
+      .executePersonal({ staffId: "b1", name: "Luis", role: "STAFF", tokenVersion: 1 }, "2026-11-02", "dia");
+    expect(personal.items[0]).toMatchObject({ actualEnd: "2026-11-02T16:45:00.000Z", notes: "Fade ondulado" });
+  });
   test("el calendario personal semanal consulta únicamente el staff de la sesión y excluye datos financieros y teléfonos", async () => {
     const own = book("mía", "2026-11-02T15:00:00Z", "b1");
     const other = book("ajena", "2026-11-03T15:00:00Z", "b2");

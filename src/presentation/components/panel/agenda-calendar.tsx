@@ -8,7 +8,7 @@ import type { AppointmentStatus } from "@/core/entities/appointment";
 import { shopDateOf } from "@/core/scheduling/availability";
 import { shiftPeriod, weeks } from "@/presentation/lib/days";
 import { formatDayParts, formatTime } from "@/presentation/lib/format";
-import { CAL_PX_PER_MINUTE, freeGaps, gridHours, isOperational, limaMinuteOfDay, placeDay, type Interval } from "@/presentation/lib/timeline";
+import { attendanceInterval, CAL_PX_PER_MINUTE, freeGaps, gridHours, isOperational, limaMinuteOfDay, placeDay, type Interval } from "@/presentation/lib/timeline";
 import { cn } from "@/presentation/lib/utils";
 import { STATUS } from "./appointment-status";
 
@@ -73,11 +73,14 @@ export function professionalInitials(name: string): string {
 
 function EventButton(props: { item: PersonalCalendarItem; onOpen?: Open; label?: boolean; detail?: boolean; compact?: boolean; className?: string; style?: CSSProperties }) {
   const { item } = props;
-  const time = formatTime(item.start);
+  const interval = attendanceInterval(item);
+  const time = formatTime(interval.start);
+  const actualMinutes = item.actualEnd ? Math.max(1, Math.round((Date.parse(interval.end) - Date.parse(interval.start)) / 60_000)) : null;
   const { short } = STATUS[item.status];
-  const label = `${time} ${item.customerName}, ${short} · ${item.barberName}`;
+  const label = `${time} ${item.customerName}, ${short} · ${item.barberName}${actualMinutes !== null ? ` · ${actualMinutes} min` : ""}`;
   const initial = professionalInitials(item.barberName);
-  const className = cn("flex min-h-6 min-w-0 items-start gap-1 overflow-hidden rounded-sm border px-0.5 py-0.5 text-left text-xs", !props.compact && "sm:px-1.5", LOOK[item.status], props.className);
+  const shortBlock = Boolean(props.style && actualMinutes !== null && Number(props.style.height) < 24);
+  const className = cn("flex min-h-6 min-w-0 items-start gap-1 overflow-hidden rounded-sm border px-0.5 py-0.5 text-left text-xs", !props.compact && "sm:px-1.5", LOOK[item.status], shortBlock && "min-h-0 py-0 text-[10px] leading-[10px]", props.className);
   const content = (
     <>
       {props.onOpen && <span aria-hidden title={item.barberName}
@@ -86,7 +89,7 @@ function EventButton(props: { item: PersonalCalendarItem; onOpen?: Open; label?:
       </span>}
       <span className="min-w-0 flex-1 font-bold">
         <span className="block truncate">
-          <span className="tabular-nums">{time}</span> {item.customerName} {item.groupLabel && <span className="font-normal">· {item.groupLabel}</span>}
+          <span className="tabular-nums">{time}</span> {item.customerName} {actualMinutes !== null && <span className="font-normal">· {actualMinutes} min</span>} {item.groupLabel && <span className="font-normal">· {item.groupLabel}</span>}
         </span>
         {props.detail && (
           <span aria-hidden className="block truncate font-normal">
@@ -107,7 +110,7 @@ function EventButton(props: { item: PersonalCalendarItem; onOpen?: Open; label?:
     : <div role="group" aria-label={label} style={props.style} className={className}>{content}</div>;
 }
 
-const dayOf = (item: PersonalCalendarItem) => shopDateOf(new Date(item.start));
+const dayOf = (item: PersonalCalendarItem) => shopDateOf(new Date(attendanceInterval(item).start));
 
 function TimeGrid(props: { agenda: CalendarAgenda; items: PersonalCalendarItem[]; barber: string | null; gapsFor: string | null; today: string; onOpen?: Open }) {
   const { agenda, items, today } = props;
@@ -125,7 +128,7 @@ function TimeGrid(props: { agenda: CalendarAgenda; items: PersonalCalendarItem[]
 
   // shortcut: los bloqueos no ensanchan la grilla (uno de todo el día la llevaría a 24 h); se recortan a ella.
   const waiting = (agenda.waiting ?? []).filter((item) => !props.barber || item.barberName === props.barber);
-  const grid = gridHours([...agenda.open, ...items, ...waiting]);
+  const grid = gridHours([...agenda.open, ...items.map(attendanceInterval), ...waiting]);
   const height = (grid.endMinute - grid.startMinute) * CAL_PX_PER_MINUTE;
   const hours = Array.from({ length: (grid.endMinute - grid.startMinute) / 60 + 1 }, (_, i) => grid.startMinute / 60 + i);
   const blocks = agenda.blocks.filter((b) => !props.barber || b.barberName === props.barber);
@@ -177,7 +180,7 @@ function TimeGrid(props: { agenda: CalendarAgenda; items: PersonalCalendarItem[]
             ? freeGaps(
                 agenda.open.filter((o) => o.date === d).map((o) => (isToday && now && o.start < now ? { ...o, start: now < o.end ? now : o.end } : o)),
                 [
-                  ...agenda.items.filter((i) => i.barberName === props.gapsFor && ["PENDING", "CONFIRMED", "IN_PROGRESS", "COMPLETED", "NO_SHOW"].includes(i.status)),
+                  ...agenda.items.filter((i) => i.barberName === props.gapsFor && ["PENDING", "CONFIRMED", "IN_PROGRESS", "COMPLETED", "NO_SHOW"].includes(i.status)).map(attendanceInterval),
                   ...agenda.blocks.filter((b) => b.barberName === props.gapsFor),
                   ...waiting.filter((item) => item.barberName === props.gapsFor),
                 ],
