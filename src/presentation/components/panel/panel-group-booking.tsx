@@ -2,16 +2,15 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { createPanelGroupAction, getPanelGroupSlotsAction } from "@/app/panel/reservar/actions";
 import { AREA_LABEL, CONSULTATION_CUT_ID, primaryArea, type Barber, type Service, type ServiceArea } from "@/core/entities/catalog";
 import { turnDurationMinutes } from "@/core/scheduling/turn-duration";
 import { formatTime } from "@/presentation/lib/format";
 
-type Plan = Awaited<ReturnType<typeof getPanelGroupSlotsAction>>["plans"][number];
+type Plan = { start: string; members: { staffId: string; name: string; duration: number; start: string; end: string }[] };
 const field = "min-h-11 w-full rounded-lg border border-border bg-card px-3 text-foreground";
 const button = "min-h-11 rounded-lg border border-border bg-card px-3 font-semibold disabled:opacity-50";
 
-export function PanelGroupBooking({ services, barbers, today, last }: { services: Service[]; barbers: Barber[]; today: string; last: string }) {
+export function PanelGroupBooking({ services, barbers, today, last, loadSlots, createAction }: { services: Service[]; barbers: Barber[]; today: string; last: string; loadSlots: (input: unknown) => Promise<{ plans: Plan[]; error?: string }>; createAction: (input: unknown) => Promise<{ ok?: boolean; error?: string }> }) {
   const [area, setArea] = useState<ServiceArea>("barberia");
   const [mode, setMode] = useState<"parallel" | "sequential">("sequential");
   const [people, setPeople] = useState<(string | null)[]>([null, null]);
@@ -32,7 +31,7 @@ export function PanelGroupBooking({ services, barbers, today, last }: { services
   async function consult() {
     setBusy(true); clearPlans();
     try {
-      const result = await getPanelGroupSlotsAction(query);
+      const result = await loadSlots(query);
       setPlans(result.plans);
       if (!result.plans.length) setMessage(result.error || "No hay horas para el grupo completo antes del cierre. Cambia el día o la modalidad.");
     } catch { setMessage("No se pudieron consultar las horas."); }
@@ -42,7 +41,7 @@ export function PanelGroupBooking({ services, barbers, today, last }: { services
     if (!selected) return;
     setBusy(true); setMessage("");
     try {
-      const result = await createPanelGroupAction({ ...query, name, phone: phone.replace(/\s|-/g, ""), start: selected.start, expectedBarberIds: selected.members.map((member) => member.staffId), expectedDurations: selected.members.map((member) => member.duration) });
+      const result = await createAction({ ...query, name, phone: phone.replace(/\s|-/g, ""), start: selected.start, expectedBarberIds: selected.members.map((member) => member.staffId), expectedDurations: selected.members.map((member) => member.duration) });
       if (result.error) setMessage(result.error);
       else { setSaved(true); setPlans([]); setSelected(null); }
     } catch { setMessage("No se pudo guardar el grupo."); }
@@ -57,7 +56,7 @@ export function PanelGroupBooking({ services, barbers, today, last }: { services
         <label>Modalidad<select className={field} value={mode} onChange={(event) => { setMode(event.target.value as typeof mode); clearPlans(); }}><option value="sequential">Seguidas con un profesional</option><option value="parallel">En paralelo</option></select></label>
         <label>Personas<select className={field} value={people.length} onChange={(event) => { setPeople(Array.from({ length: Number(event.target.value) }, (_, index) => people[index] ?? null)); clearPlans(); }}>{[2, 3, 4, 5].map((count) => <option key={count}>{count}</option>)}</select></label>
         <label>Profesional {mode === "parallel" ? "preferido" : ""}<select className={field} value={barberId ?? ""} onChange={(event) => { setBarberId(event.target.value || null); clearPlans(); }}><option value="">Cualquiera disponible</option>{professionals.map((professional) => <option key={professional.id} value={professional.id}>{professional.name}</option>)}</select></label>
-        {people.map((serviceId, index) => <label key={index}>Servicio persona {index + 1}<select className={field} value={serviceId ?? ""} onChange={(event) => { setPeople(people.map((id, i) => i === index ? event.target.value || null : id)); clearPlans(); }}><option value="">Por definir · 45 min</option>{catalog.map((service) => <option key={service.id} value={service.id}>{service.name} · {turnDurationMinutes(service.durationMinutes)} min</option>)}</select></label>)}
+        {people.map((serviceId, index) => <label key={index}>Servicio persona {index + 1}<select className={field} value={serviceId ?? ""} onChange={(event) => { setPeople(people.map((id, i) => i === index ? event.target.value || null : id)); clearPlans(); }}><option value="">Por definir · {turnDurationMinutes()} min</option>{catalog.map((service) => <option key={service.id} value={service.id}>{service.name} · {turnDurationMinutes(service.durationMinutes)} min</option>)}</select></label>)}
         <label>Día<input className={field} type="date" min={today} max={last} value={date} onChange={(event) => { setDate(event.target.value); clearPlans(); }} /></label>
       </fieldset>
       <button type="button" className={button} disabled={busy || !date} onClick={() => void consult()}>{busy ? "Consultando…" : "Consultar horarios del grupo"}</button>

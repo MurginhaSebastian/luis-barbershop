@@ -86,7 +86,7 @@ export async function withE2eDatabase<T>(work: (client: Client) => Promise<T>): 
 /** Deja la agenda vacía; el catálogo se conserva. */
 export function resetBookings(): Promise<void> {
   return withE2eDatabase(async (client) => {
-    await client.query("TRUNCATE capacity_restrictions, waiting_queue, appointments, daily_turns, customers, schedule_blocks CASCADE");
+    await client.query("TRUNCATE owner_alert_reviews, capacity_restrictions, waiting_queue, appointments, daily_turns, customers, schedule_blocks CASCADE");
   });
 }
 

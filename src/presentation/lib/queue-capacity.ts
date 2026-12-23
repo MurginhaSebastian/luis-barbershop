@@ -5,17 +5,18 @@ import { shopTime } from "@/application/shop-time";
 export function queueCapacityFeedback(capacity: ReadonlyMap<string, StationCapacity>, input: Pick<QueueInput, "staffId" | "area" | "quantity">, durationMinutes?: number) {
   const duration = turnDurationMinutes(durationMinutes) * 60_000;
   const chairs = [...capacity].filter(([id, chair]) => chair.area === input.area && (!input.staffId || id === input.staffId) && chair.effectiveCloseTime)
-    .map(([, chair]) => ({ start: chair.projectedStart.getTime(), close: chair.effectiveCloseTime!.getTime() }));
-  const available = chairs.reduce((sum, chair) => sum + Math.max(0, Math.floor((chair.close - chair.start) / 60_000)), 0);
+    .map(([, chair]) => ({ start: chair.projectedStart.getTime(), close: chair.effectiveCloseTime!.getTime(), end: (chair.availableUntil ?? chair.effectiveCloseTime)!.getTime(), overflow: chair.generalOverflow }));
+  const available = chairs.reduce((sum, chair) => sum + Math.max(0, Math.floor((chair.end - chair.start) / 60_000)), 0);
   const fits = canAccommodateQueue(capacity, input, durationMinutes ?? turnDurationMinutes());
   const close = chairs.length ? shopTime(new Date(Math.max(...chairs.map((chair) => chair.close)))) : null;
   let end = 0;
   if (fits) {
     for (let index = 0; index < input.quantity; index++) {
-      const chair = chairs.sort((a, b) => a.start - b.start).find((item) => item.start + duration <= item.close)!;
+      const chair = chairs.sort((a, b) => a.start - b.start).find((item) => item.start + duration <= item.end)!;
       chair.start += duration;
       end = Math.max(end, chair.start);
     }
   }
-  return { fits, close, message: fits ? `Terminaría ~${shopTime(new Date(end))} · Cierra ${close}` : `Solo quedan ${available} min disponibles${close ? ` antes del cierre (${close})` : ""}.` };
+  const priorBooking = chairs.some((chair) => chair.end < chair.close);
+  return { fits, close, priorBooking, message: fits ? `Terminaría ~${shopTime(new Date(end))} · Cierra ${close}` : chairs.some((chair) => chair.overflow) ? "Hay esperas pendientes que exceden la capacidad disponible." : `Solo quedan ${available} min disponibles${priorBooking ? " antes de las citas agendadas" : ""}${close ? ` · Cierra ${close}` : ""}.` };
 }

@@ -35,7 +35,7 @@ export function CutCorrection({ appointment, canVoid, light = false }: { appoint
         <p>{appointment.customerName}</p>
         {canVoid && appointment.source !== "WALK_IN" && <p className="rounded border border-amber-500/50 p-2 text-amber-200">Esta atención proviene de una cita agendada. Se anulará la cita y se liberará su horario.</p>}
         {!canVoid && <div className="flex flex-wrap gap-2">{["Me equivoqué de cliente", "Turno duplicado", "Servicio incorrecto", "Otro"].map((value) => <button key={value} type="button" aria-pressed={quickReason === value} className={`min-h-10 rounded-lg border px-3 text-sm ${quickReason === value ? "border-gold text-gold" : "border-dark-outline"}`} onClick={() => setQuickReason(value)}>{value}</button>)}</div>}
-        <label className="block text-sm">Motivo (opcional)<textarea maxLength={200} value={reason} onChange={(event) => setReason(event.target.value)} className="mt-1 block w-full rounded-lg border border-dark-outline bg-dark-canvas p-2" /></label>
+        <label className="block text-sm">{canVoid ? "Motivo (opcional)" : "Nota (opcional)"}<textarea maxLength={200} value={reason} onChange={(event) => setReason(event.target.value)} className="mt-1 block w-full rounded-lg border border-dark-outline bg-dark-canvas p-2" /></label>
         {status && <p role="alert">{status}</p>}
         <div className="flex justify-end gap-2"><button type="button" onClick={() => dialog.current?.close()} className="min-h-10 px-3">Cancelar</button><button type="submit" disabled={busy} className="min-h-10 rounded-lg bg-gold px-3 font-semibold text-black">{canVoid ? "Confirmar anulación" : "Enviar reporte"}</button></div>
       </form>

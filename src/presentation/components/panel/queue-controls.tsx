@@ -60,10 +60,10 @@ export function QueueControls({ area, staffId, entries, services, profiles = [],
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm font-semibold">Esperando ({entries.length} · ~{duration} min)</p>
         {staffId && <button type="button" disabled={!enabled || busy || !quickFeedback.fits} className={control} onClick={() => void send({ action: "add", area, staffId, quantity: 1, serviceId: null })}>+1 en espera</button>}
-        <button type="button" disabled={!enabled || busy} className={control}
+        <button type="button" disabled={!enabled || busy || (!owner && !quickFeedback.fits)} className={control}
           onClick={() => { setTarget(staffId ?? ""); setQuantity(1); setName(""); setServiceId(""); setError(""); dialog.current?.showModal(); }}>+ Varios</button>
       </div>
-      {staffId && enabled && !quickFeedback.fits && <p className="text-xs text-dark-muted">Sin tiempo antes del cierre{quickFeedback.close ? ` (${quickFeedback.close})` : ""}</p>}
+      {staffId && enabled && !quickFeedback.fits && <p className="text-xs text-dark-muted">{quickFeedback.priorBooking ? quickFeedback.message : `Sin tiempo antes del cierre${quickFeedback.close ? ` (${quickFeedback.close})` : ""}`}</p>}
       {!!entries.length && <ul className="space-y-2">
         {entries.map((entry, index) => <li className="rounded-lg border border-dark-outline p-2" key={entry.id}>
           <p className="font-medium">{entry.name}</p>

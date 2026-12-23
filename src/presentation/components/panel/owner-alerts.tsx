@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { shopTime } from "@/application/shop-time";
-import type { OwnerAlert, OwnerAlertKind } from "@/infrastructure/db/repositories/owner-alert-repository";
+import type { OwnerAlert, OwnerAlertKind } from "@/application/ports/repositories/owner-alert-repository";
 
 const categories: { title: string; kinds: OwnerAlertKind[] }[] = [
   { title: "Reportes de error en cortes", kinds: ["report"] },

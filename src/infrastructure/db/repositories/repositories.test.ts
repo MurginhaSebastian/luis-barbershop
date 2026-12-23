@@ -118,6 +118,7 @@ describe.skipIf(!baseUrl)("repositorios Drizzle (Postgres)", () => {
     const owner = { staffId: OTHER_BARBER, role: "OWNER", tokenVersion: 1 } as const;
     const staff = { staffId: BARBER, role: "STAFF", tokenVersion: 1 } as const;
     await db.insert(schema.barbers).values({ id: OTHER_BARBER, name: "Owner", isOwner: true });
+    await deps.schedule.saveBusinessHours(1, [{ openMinute: 600, closeMinute: 780 }]);
     const station = new DrizzleStationRepository(db);
     const queue = new DrizzleQueueRepository(db);
     const now = utc("15:00");
@@ -505,6 +506,8 @@ describe.skipIf(!baseUrl)("repositorios Drizzle (Postgres)", () => {
     const booked = await book(utc("15:00"));
     const second = await book(utc("16:00"), "900000002");
     const start = new Date(Date.now() + 7 * 86400_000);
+    start.setUTCHours(15, 0, 0, 0);
+    for (let weekday = 0; weekday < 7; weekday++) await deps.schedule.saveBusinessHours(weekday, [{ openMinute: 600, closeMinute: 900 }]);
     const repository = new DrizzleAppointmentRepository(db);
     const original = Appointment.restore({ ...booked, slot: TimeSlot.ofMinutes(start, 30) });
     const occupied = TimeSlot.ofMinutes(new Date(start.getTime() + 3600_000), 30);
@@ -952,6 +955,8 @@ describe.skipIf(!baseUrl)("repositorios Drizzle (Postgres)", () => {
       });
       expect(await statuses()).toEqual([]);
       await deps.schedule.removeBlock(personalBlock);
+      expect(await station.operate(actor, turn, () => now)).toBe("no-time");
+      await deps.schedule.saveBusinessHours(1, [{ openMinute: 600, closeMinute: 675 }]);
       expect(await station.operate(actor, turn, () => now)).toBe("ok");
       const [live] = await db.select().from(schema.appointments);
       await deps.schedule.saveBusinessHours(1, []);

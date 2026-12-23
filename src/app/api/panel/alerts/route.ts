@@ -2,7 +2,8 @@ import { z } from "zod";
 import { getPanelSession } from "@/app/panel/session";
 import { isPanelOrigin } from "@/app/panel/origin";
 import { getDb } from "@/infrastructure/db/client";
-import { DrizzleOwnerAlertRepository, OWNER_ALERT_KINDS } from "@/infrastructure/db/repositories/owner-alert-repository";
+import { DrizzleOwnerAlertRepository } from "@/infrastructure/db/repositories/owner-alert-repository";
+import { OWNER_ALERT_KINDS } from "@/application/ports/repositories/owner-alert-repository";
 
 const commandSchema = z.strictObject({ kind: z.enum(OWNER_ALERT_KINDS), subjectId: z.uuid(), eventAt: z.iso.datetime() });
 

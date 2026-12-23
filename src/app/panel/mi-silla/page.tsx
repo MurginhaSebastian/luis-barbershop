@@ -49,6 +49,7 @@ async function StaffDay({ searchParams }: Pick<PageProps<"/panel/mi-silla">, "se
     projectStationCapacity(getDb(), now),
   ]);
   if (!day) return null;
+  const ownCapacity = new Map([...projectedCapacity].filter(([id]) => id === staffId));
   return (
     <div className="space-y-5 rounded-2xl bg-dark-canvas p-4 text-on-dark-canvas sm:p-6">
       <header>
@@ -59,9 +60,9 @@ async function StaffDay({ searchParams }: Pick<PageProps<"/panel/mi-silla">, "se
         </p>
       </header>
       <EarlyClosure status={closure} />
-      <StationCard day={day} asOf={now.getTime()} staff capacity={projectedCapacity} capacityStopped={Boolean(capacity)} capacityStaffId={capacity?.staffId} waiting={[...waiting.filter((entry) => entry.staffId === staffId), ...waiting.filter((entry) => !entry.staffId && entry.area === area)]} />
+      <StationCard day={day} asOf={now.getTime()} staff capacity={ownCapacity} capacityStopped={Boolean(capacity)} capacityStaffId={capacity?.staffId} waiting={[...waiting.filter((entry) => entry.staffId === staffId), ...waiting.filter((entry) => !entry.staffId && entry.area === area)]} />
       <QueueControls area={area} staffId={staffId} entries={waiting.filter((entry) => entry.staffId === staffId)}
-        services={day.services} capacity={projectedCapacity}
+        services={day.services} capacity={ownCapacity}
         enabled={day.isWithinBusinessHours && !capacity} allowDelete={account.allowStaffDeleteWaiting ?? true} />
       <section aria-label="Mi calendario" className="min-w-0 rounded-lg bg-light-canvas p-2 text-on-light-card sm:p-3">
         <AgendaCalendar agenda={calendar} date={date} today={today} />

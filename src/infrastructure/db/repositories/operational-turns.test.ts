@@ -12,6 +12,7 @@ import * as schema from "../schema";
 import { DrizzleAppointmentRepository } from "./appointment-repository";
 import { DrizzleQueueRepository } from "./queue-repository";
 import { DrizzleStationRepository } from "./station-repository";
+import { DrizzleOwnerAlertRepository } from "./owner-alert-repository";
 import { projectStationCapacity } from "./queue-projection";
 
 try { process.loadEnvFile(); } catch {}
@@ -52,7 +53,7 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-  if (db) await db.execute(sql`TRUNCATE capacity_restrictions, waiting_queue, appointments, daily_turns, customers, schedule_blocks, staff_weekly_hours CASCADE`);
+  if (db) await db.execute(sql`TRUNCATE owner_alert_reviews, capacity_restrictions, waiting_queue, appointments, daily_turns, customers, schedule_blocks, staff_weekly_hours CASCADE`);
 });
 
 afterAll(async () => { await db?.$client.end(); });
@@ -130,4 +131,36 @@ test.skipIf(!baseUrl)("la reserva transaccional individual y grupal no puede con
   await expect(repository.saveMany([{ appointment: member(1240) }], customer)).rejects.toThrow();
   expect(await db.select().from(schema.appointments)).toHaveLength(0);
   expect(await repository.saveMany([{ appointment: member(1215) }], customer)).toHaveLength(1);
+});
+
+test.skipIf(!baseUrl)("una cita anterior al cierre reduce la capacidad de espera sin desplazarla", async () => {
+  const queue = new DrizzleQueueRepository(db);
+  const now = shopInstant(day, 18 * 60);
+  const customer = { id: crypto.randomUUID(), name: "Reserva confirmada", phone: null };
+  await db.insert(schema.customers).values(customer);
+  await db.insert(schema.appointments).values({ id: crypto.randomUUID(), customerId: customer.id, customerName: customer.name,
+    barberId: barber, startsAt: shopInstant(day, 19 * 60), endsAt: shopInstant(day, 19 * 60 + 45), status: "CONFIRMED", source: "PANEL" });
+  const input = { staffId: barber, area: "BARBERIA" as const, quantity: 1 };
+  expect(await queue.add(actor, input, now)).toBe("ok");
+  expect(await queue.add(actor, input, now)).toBe("no-time");
+  const projected = (await projectStationCapacity(db, now)).get(barber);
+  expect(projected?.effectiveCloseTime).toEqual(shopInstant(day, 21 * 60));
+  expect(projected?.availableUntil).toEqual(shopInstant(day, 19 * 60));
+});
+
+test.skipIf(!baseUrl)("la revisión de un reporte con precisión de PostgreSQL persiste y exige OWNER", async () => {
+  const stations = new DrizzleStationRepository(db);
+  const alerts = new DrizzleOwnerAlertRepository(db);
+  const staff: StaffSession = { staffId: barber, role: "STAFF", tokenVersion: 1 };
+  const now = shopInstant(day, 10 * 60);
+  expect(await stations.operate(staff, { action: "walk-in", staffId: barber }, () => now)).toBe("ok");
+  const [cut] = await db.select().from(schema.appointments);
+  expect(await stations.operate(staff, { action: "report-error", staffId: barber, appointmentId: cut.id, reason: "Duplicado" }, () => now)).toBe("ok");
+  await db.execute(sql`UPDATE appointments SET error_reported_at = TIMESTAMPTZ '2026-12-22 15:00:00.123456+00' WHERE id = ${cut.id}`);
+  const [alert] = await alerts.list(actor);
+  expect(alert).toMatchObject({ kind: "report", reason: "Duplicado", eventAt: new Date("2026-12-22T15:00:00.123Z") });
+  expect(await alerts.review(staff, alert.kind, alert.subjectId, alert.eventAt)).toBe(false);
+  expect(await alerts.review(actor, alert.kind, alert.subjectId, alert.eventAt)).toBe(true);
+  expect(await alerts.list(actor)).toEqual([]);
+  expect(await db.select().from(schema.ownerAlertReviews)).toHaveLength(1);
 });

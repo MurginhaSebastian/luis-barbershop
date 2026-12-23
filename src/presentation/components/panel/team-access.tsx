@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { pinLength, STAFF_AREA_LABEL, STAFF_AREAS, type StaffArea, type StaffRole } from "@/core/entities/staff-access";
 import { primaryButtonClass } from "@/presentation/components/booking/styles";
 import { AbsenceControls } from "./absence-controls";
+import { Switch } from "./hours-editor";
 import { StationShare } from "./station-share";
 import type { stationLinks } from "@/presentation/lib/station-links";
 import { cn } from "@/presentation/lib/utils";
@@ -91,14 +92,14 @@ function PermissionControls({ profile }: { profile: Profile }) {
   }
   return <section className="space-y-3 border-t border-border pt-3" aria-label="Permisos del profesional">
     <h3 className="font-semibold">Permisos del profesional</h3>
-    <label className="flex items-start justify-between gap-3">
-      <span><span className="block font-medium">Puede anular cortes en silla</span><span className="block text-sm text-muted-foreground">Apagado por defecto. Si está apagado, solo puede enviar un reporte a Luis.</span><span className="text-xs font-semibold">{values.allowStaffVoidActiveCut ? "Permitido" : "Solo reporta"}</span></span>
-      <input type="checkbox" role="switch" aria-label="Puede anular cortes en silla" checked={values.allowStaffVoidActiveCut} disabled={busy} onChange={(event) => void change("allowStaffVoidActiveCut", event.target.checked)} className="mt-1 size-5 accent-primary" />
-    </label>
-    <label className="flex items-start justify-between gap-3">
+    <div className="flex flex-wrap items-start justify-between gap-2">
+      <span className="min-w-0 flex-1"><span className="block font-medium">Puede anular cortes en silla</span><span className="block text-sm text-muted-foreground">Apagado por defecto. Si está apagado, solo puede enviar un reporte a Luis.</span></span>
+      <Switch label="Puede anular cortes en silla" checked={values.allowStaffVoidActiveCut} disabled={busy} on="Permitido" off="Solo reporta" onChange={(allowed) => void change("allowStaffVoidActiveCut", allowed)} />
+    </div>
+    <div className="flex flex-wrap items-start justify-between gap-2">
       <span><span className="block font-medium">Puede quitar clientes de la espera</span><span className="block text-sm text-muted-foreground">Encendido por defecto. Desactívalo para restringir bajas de la fila.</span></span>
-      <input type="checkbox" role="switch" aria-label="Puede quitar clientes de la espera" checked={values.allowStaffDeleteWaiting} disabled={busy} onChange={(event) => void change("allowStaffDeleteWaiting", event.target.checked)} className="mt-1 size-5 accent-primary" />
-    </label>
+      <Switch label="Puede quitar clientes de la espera" checked={values.allowStaffDeleteWaiting} disabled={busy} on="Permitido" off="Restringido" onChange={(allowed) => void change("allowStaffDeleteWaiting", allowed)} />
+    </div>
     {status && <p role="status" className="text-sm">{status}</p>}
   </section>;
 }

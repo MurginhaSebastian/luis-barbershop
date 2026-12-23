@@ -2,13 +2,14 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { z } from "zod";
 import { SERVICE_AREAS } from "@/core/entities/catalog";
+import { intersectHours } from "@/application/use-cases/agenda/effective-hours";
 import { bookingWindow, nextImmediateStart, shopDateOf, shopWeekday } from "@/core/scheduling/availability";
 import { getUseCases } from "@/infrastructure/container";
 import { PanelBooking, type PanelSlotsResult } from "@/presentation/components/panel/panel-booking";
 import { PanelGroupBooking } from "@/presentation/components/panel/panel-group-booking";
 import { daysBetween } from "@/presentation/lib/days";
 import { requirePanelSession } from "../session";
-import { createPanelAppointmentAction, getPanelSlotsAction } from "./actions";
+import { createPanelAppointmentAction, createPanelGroupAction, getPanelSlotsAction, getPanelGroupSlotsAction } from "./actions";
 
 export const metadata: Metadata = { title: "Reservar" };
 
@@ -31,7 +32,10 @@ async function Reservar({ searchParams }: Pick<PageProps<"/panel/reservar">, "se
   const last = shopDateOf(bookingWindow(now, 0).notAfter);
 
   const { services, barbers, weeklyHours } = await getCatalog.execute();
-  const professionalWeeks = await Promise.all(barbers.map(async (b) => await manageSchedule.getOwnWeeklyHours(b.id) ?? weeklyHours));
+  const professionalWeeks = await Promise.all(barbers.map(async (b) => {
+    const own = await manageSchedule.getOwnWeeklyHours(b.id);
+    return own ? weeklyHours.map((hours, day) => intersectHours(hours, own[day] ?? [])) : weeklyHours;
+  }));
   const closed = (date: string) => professionalWeeks.every((week) => !week[shopWeekday(date)]?.length);
   const days = daysBetween(today, last).map((date) => ({ date, closed: closed(date) }));
 
@@ -71,7 +75,7 @@ async function Reservar({ searchParams }: Pick<PageProps<"/panel/reservar">, "se
   }
 
   return (
-    <><PanelGroupBooking services={services} barbers={barbers} today={today} last={last} /><PanelBooking
+    <><PanelGroupBooking services={services} barbers={barbers} today={today} last={last} loadSlots={getPanelGroupSlotsAction} createAction={createPanelGroupAction} /><PanelBooking
       services={services}
       barbers={barbers}
       days={days}

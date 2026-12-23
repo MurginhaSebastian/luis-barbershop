@@ -182,7 +182,7 @@ export function StationCard({ day, asOf, staff, waiting = [], capacity, capacity
       ) : (
         <>
           <p className="text-dark-muted">{nextWaiting ? `${waiting.length} en espera` : freeUntil ? `Libre hasta ${shopTime(freeUntil)}` : "Disponible"}</p>
-          {canOperate && nextWaiting && <button type="button" className={actionClass} disabled={busy || !isWithinBusinessHours} onClick={seatNext}>Sentar siguiente · {nextWaiting.name}</button>}
+          {canOperate && nextWaiting && <button type="button" className={actionClass} disabled={busy} onClick={seatNext}>Sentar siguiente · {nextWaiting.name}</button>}
           {canOperate && <button type="button" className={nextWaiting ? "min-h-10 rounded-lg border border-dark-outline px-3 text-sm text-dark-muted disabled:opacity-50" : actionClass} disabled={busy || !isWithinBusinessHours || capacityStopped || !baseFeedback.fits}
             onClick={openWalkIn}>
             {nextWaiting ? "Atender otro antes" : staff ? "⚡ Cliente al paso (Ahora)" : "+ Al paso"}
@@ -195,7 +195,7 @@ export function StationCard({ day, asOf, staff, waiting = [], capacity, capacity
       {notice && !live && <p role="status" className="text-sm text-gold">{notice}</p>}
       {offerNext && !live && nextWaiting && <div className="space-y-2 rounded-lg border border-gold/40 p-3">
         <p className="text-sm">¿Sentar a {nextWaiting.name} ahora?</p>
-        <div className="flex gap-2"><button type="button" disabled={busy || !isWithinBusinessHours} className="min-h-10 rounded-lg border border-gold px-3 text-sm text-gold disabled:opacity-50" onClick={seatNext}>Sentar ahora</button><button type="button" className="min-h-10 px-3 text-sm" onClick={() => setOfferNext(false)}>Dejar libre</button></div>
+        <div className="flex gap-2"><button type="button" disabled={busy} className="min-h-10 rounded-lg border border-gold px-3 text-sm text-gold disabled:opacity-50" onClick={seatNext}>Sentar ahora</button><button type="button" className="min-h-10 px-3 text-sm" onClick={() => setOfferNext(false)}>Dejar libre</button></div>
       </div>}
       {error && !modalOpen && <p role="alert" className="text-sm text-red-200">{error}</p>}
       {canOperate && <dialog ref={dialog} aria-labelledby={titleId} onClose={() => { setModalOpen(false); setError(""); }}
