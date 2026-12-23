@@ -59,14 +59,48 @@ export function TeamAccess({ profiles, ownerId }: { profiles: Profile[]; ownerId
               <summary className={control}>{profile.pinStatus === "Sin PIN" ? "Asignar PIN" : profile.pinStatus === "Bloqueado" ? "Desbloquear con nuevo PIN" : "Cambiar PIN"}</summary>
               <PinForm profile={profile} ownPin={profile.id === ownerId} ownerHasPin={ownerHasPin} />
             </details>
-            {profile.absenceId && <span className="text-sm font-semibold">Ausente hoy</span>}
-            {profile.isActive && <AbsenceControls staffId={profile.id} name={profile.name} absenceId={profile.absenceId} paused={profile.capacityPaused} />}
+            {profile.role === "STAFF" && <PermissionControls profile={profile} />}
+            {profile.isActive && <AbsenceControls staffId={profile.id} name={profile.name} absenceId={profile.absenceId} paused={profile.capacityPaused} expanded />}
             <StationShare links={profile.links} name={profile.name} />
           </li>
         ))}
       </ul>
     </div>
   );
+}
+
+function PermissionControls({ profile }: { profile: Profile }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState("");
+  const [values, setValues] = useState({
+    allowStaffVoidActiveCut: profile.allowStaffVoidActiveCut ?? false,
+    allowStaffDeleteWaiting: profile.allowStaffDeleteWaiting ?? true,
+  });
+  async function change(permission: keyof typeof values, allowed: boolean) {
+    setBusy(true);
+    setStatus("");
+    try {
+      await submit({ type: "permission", id: profile.id, permission, allowed });
+      setValues((previous) => ({ ...previous, [permission]: allowed }));
+      setStatus("Permiso actualizado");
+      router.refresh();
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "No se pudo guardar el permiso.");
+    } finally { setBusy(false); }
+  }
+  return <section className="space-y-3 border-t border-border pt-3" aria-label="Permisos del profesional">
+    <h3 className="font-semibold">Permisos del profesional</h3>
+    <label className="flex items-start justify-between gap-3">
+      <span><span className="block font-medium">Puede anular cortes en silla</span><span className="block text-sm text-muted-foreground">Apagado por defecto. Si está apagado, solo puede enviar un reporte a Luis.</span><span className="text-xs font-semibold">{values.allowStaffVoidActiveCut ? "Permitido" : "Solo reporta"}</span></span>
+      <input type="checkbox" role="switch" aria-label="Puede anular cortes en silla" checked={values.allowStaffVoidActiveCut} disabled={busy} onChange={(event) => void change("allowStaffVoidActiveCut", event.target.checked)} className="mt-1 size-5 accent-primary" />
+    </label>
+    <label className="flex items-start justify-between gap-3">
+      <span><span className="block font-medium">Puede quitar clientes de la espera</span><span className="block text-sm text-muted-foreground">Encendido por defecto. Desactívalo para restringir bajas de la fila.</span></span>
+      <input type="checkbox" role="switch" aria-label="Puede quitar clientes de la espera" checked={values.allowStaffDeleteWaiting} disabled={busy} onChange={(event) => void change("allowStaffDeleteWaiting", event.target.checked)} className="mt-1 size-5 accent-primary" />
+    </label>
+    {status && <p role="status" className="text-sm">{status}</p>}
+  </section>;
 }
 
 function ProfileForm({ profile }: { profile?: Profile }) {
@@ -85,7 +119,7 @@ function ProfileForm({ profile }: { profile?: Profile }) {
     setPending(true);
     setStatus("");
     try {
-      await submit({ type: "profile", id: profile?.id, name: fields.get("name"), area: areas[0], areas, isActive: profile?.role === "OWNER" || fields.has("active"), ...(profile?.role !== "OWNER" && { allowStaffVoidActiveCut: fields.has("allowStaffVoidActiveCut"), allowStaffDeleteWaiting: fields.has("allowStaffDeleteWaiting") }) });
+      await submit({ type: "profile", id: profile?.id, name: fields.get("name"), area: areas[0], areas, isActive: profile?.role === "OWNER" || fields.has("active") });
       if (!profile) form.reset();
       setStatus("Perfil guardado.");
       router.refresh();
@@ -107,7 +141,6 @@ function ProfileForm({ profile }: { profile?: Profile }) {
           </label>)}
         </fieldset>
         {profile?.role !== "OWNER" && <label className="flex min-h-11 items-center gap-2"><input type="checkbox" name="active" defaultChecked={profile?.isActive ?? true} />Perfil activo</label>}
-        {profile?.role !== "OWNER" && <div className="space-y-2 sm:col-span-2"><p className="font-semibold">Permisos operativos</p><label className="flex min-h-11 items-center gap-2"><input type="checkbox" name="allowStaffVoidActiveCut" defaultChecked={profile?.allowStaffVoidActiveCut ?? false} />Permitir anular cortes activos o completados</label><label className="flex min-h-11 items-center gap-2"><input type="checkbox" name="allowStaffDeleteWaiting" defaultChecked={profile?.allowStaffDeleteWaiting ?? true} />Permitir eliminar turnos en espera</label></div>}
       </fieldset>
       <button className={primaryButtonClass} disabled={pending} type="submit">{pending ? "Guardando…" : "Guardar perfil"}</button>
       {status && <p role="status" className="text-sm">{status}</p>}
