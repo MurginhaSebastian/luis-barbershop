@@ -14,6 +14,8 @@ import { waitingQueue } from "../queue-schema";
 import { turnDurationMinutes } from "@/core/scheduling/turn-duration";
 import { activeCapacityRestriction } from "./capacity-repository";
 import { lockWaitingQueue, nextWaiting } from "./queue-repository";
+import { canAccommodateQueue } from "@/core/scheduling/waiting-queue";
+import { projectStationCapacity } from "./queue-projection";
 
 type Transaction = Parameters<Parameters<Db["transaction"]>[0]>[0];
 const stationFields = {
@@ -108,8 +110,6 @@ export class DrizzleStationRepository implements IStationRepository {
           await lockWaitingQueue(tx);
           const entry = await nextWaiting(tx, station.id, station.area);
           if (!entry || (command.waitingId && command.waitingId !== entry.id)) return "conflict";
-          const hours = await loadBusinessHoursStatus(scheduleQueries(tx), station.id, now);
-          if (!hours.isWithinBusinessHours) return "conflict";
           const start = new Date(Math.floor(now.getTime() / MINUTE_MS) * MINUTE_MS);
           const slot = TimeSlot.ofMinutes(start, turnDurationMinutes(entry.durationMinutes));
           const [overlap] = await tx.select({ id: appointments.id }).from(appointments)
@@ -157,6 +157,8 @@ export class DrizzleStationRepository implements IStationRepository {
       .where(and(eq(services.id, command.serviceId), eq(services.active, true),
         eq(services.area, station.area === "SPA" ? "spa" : "barberia"))).for("share") : [];
     if (command.serviceId && !service) return "not-found";
+    await lockWaitingQueue(tx);
+    if (!canAccommodateQueue(await projectStationCapacity(tx, now), { staffId: station.id, area: station.area, quantity: 1 }, turnDurationMinutes(service?.durationMinutes))) return "no-time";
     const start = new Date(Math.floor(now.getTime() / MINUTE_MS) * MINUTE_MS);
     const slot = TimeSlot.ofMinutes(start, turnDurationMinutes(service?.durationMinutes));
     const [conflict] = await tx.select({ id: appointments.id }).from(appointments)

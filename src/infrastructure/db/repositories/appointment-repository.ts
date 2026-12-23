@@ -13,6 +13,7 @@ import { appointmentProducts, appointments, appointmentServices, barbers, bookin
 import { scheduleQueries } from "./schedule-repository";
 import { findCapacityBlocks } from "./capacity-repository";
 import { queueConflict } from "./queue-projection";
+import { findEffectiveHours } from "@/application/use-cases/agenda/effective-hours";
 
 type Transaction = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
@@ -46,9 +47,9 @@ async function liveConflict(tx: Pick<Db, "select">, barberId: string, slot: Time
 async function scheduleConflict(tx: Pick<Db, "select" | "execute">, barberId: string, slot: TimeSlot): Promise<boolean> {
   await tx.execute(sql`LOCK TABLE business_hours, staff_weekly_hours, schedule_blocks IN SHARE MODE`);
   if ((await scheduleQueries(tx).findBlocks(barberId, slot)).length > 0) return true;
-  const week = await scheduleQueries(tx).findOwnWeeklyHours!(barberId);
   const date = shopDateOf(slot.start);
-  return week !== null && !(week[shopWeekday(date)] ?? []).some(({ openMinute, closeMinute }) =>
+  const hours = await findEffectiveHours(scheduleQueries(tx), barberId, shopWeekday(date));
+  return !hours.some(({ openMinute, closeMinute }) =>
     slot.start >= shopInstant(date, openMinute) && slot.end <= shopInstant(date, closeMinute));
 }
 
@@ -234,10 +235,7 @@ export class DrizzleAppointmentRepository implements IAppointmentRepository {
             const target = TimeSlot.ofMinutes(new Date(Math.max(member.slot.start.getTime() + delta, staffEnds.get(member.barberId) ?? 0)), turnDurationMinutes(member.slot.durationMinutes));
             targets.set(member.id, target);
             staffEnds.set(member.barberId, target.end.getTime());
-            const schedule = scheduleQueries(tx);
-            const day = shopDateOf(target.start);
-            const hours = (await schedule.findOwnWeeklyHours!(member.barberId))?.[shopWeekday(day)] ?? await schedule.findBusinessHours(shopWeekday(day));
-            if (!hours.some((hour) => target.start >= shopInstant(day, hour.openMinute) && target.end <= shopInstant(day, hour.closeMinute)) || await scheduleConflict(tx, member.barberId, target) || (await findCapacityBlocks(tx, member.barberId, target)).length > 0 || await liveConflict(tx, member.barberId, target) || await queueConflict(tx, member.barberId, target, now)) throw new SlotUnavailableError();
+            if (await scheduleConflict(tx, member.barberId, target) || (await findCapacityBlocks(tx, member.barberId, target)).length > 0 || await liveConflict(tx, member.barberId, target) || await queueConflict(tx, member.barberId, target, now)) throw new SlotUnavailableError();
             const overlaps = await tx.select({ id: appointments.id }).from(appointments).where(and(eq(appointments.barberId, member.barberId), inArray(appointments.status, ["PENDING", "CONFIRMED", "AT_RISK"]), lt(appointments.startsAt, target.end), gt(appointments.endsAt, target.start)));
             if (overlaps.some((row) => !ids.includes(row.id))) throw new SlotUnavailableError();
           }
@@ -284,11 +282,6 @@ export class DrizzleAppointmentRepository implements IAppointmentRepository {
           if (appointment.groupId) {
             const [profile] = await tx.select().from(barbers).where(eq(barbers.id, appointment.barberId)).for("share");
             if (!profile?.active) throw new SlotUnavailableError();
-            const date = shopDateOf(appointment.slot.start);
-            const schedule = scheduleQueries(tx);
-            await tx.execute(sql`LOCK TABLE business_hours, staff_weekly_hours, schedule_blocks IN SHARE MODE`);
-            const hours = (await schedule.findOwnWeeklyHours!(appointment.barberId))?.[shopWeekday(date)] ?? await schedule.findBusinessHours(shopWeekday(date));
-            if (!hours.some((hour) => appointment.slot.start >= shopInstant(date, hour.openMinute) && appointment.slot.end <= shopInstant(date, hour.closeMinute))) throw new SlotUnavailableError();
           }
           await this.saveInTransaction(tx, appointment, displacing);
           saved.push(appointment);
