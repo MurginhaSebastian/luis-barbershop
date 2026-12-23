@@ -1,7 +1,6 @@
 import { CONSULTATION_CUT_ID, coversArea, primaryArea, type Service, type ServiceArea } from "@/core/entities/catalog";
 import type { TimeSlot } from "@/core/entities/time-slot";
 import { InvalidAppointmentError, NotFoundError } from "@/core/errors/domain-errors";
-import { turnDurationMinutes } from "@/core/scheduling/turn-duration";
 import { availableSlots, bookingWindow, shopDayRange, shopWeekday } from "@/core/scheduling/availability";
 import type { IAppointmentRepository } from "@/application/ports/repositories/appointment-repository";
 import type { IBarberRepository } from "@/application/ports/repositories/barber-repository";
@@ -56,7 +55,9 @@ export async function findFreeSlots(
     deps.findCapacityBlocks?.(barberId, range),
   ]);
   const busy = [...blocks, ...(capacityBlocks ?? []), ...(projectedQueue ? [projectedQueue] : []), ...appointments.flatMap((a) => a.occupiedSlot(now) ?? [])];
-  return availableSlots({ date, hours, busy, durationMinutes: turnDurationMinutes(durationMinutes), now, immediate: options?.immediate });
+  // The caller has already resolved the operational duration in the service area.
+  // Booking a short SPA service or moving a historical slot must not round it again.
+  return availableSlots({ date, hours, busy, durationMinutes, now, immediate: options?.immediate });
 }
 
 export interface BarberSlots {

@@ -43,8 +43,8 @@ export class BookFromPanelUseCase {
 
   async availableSlots(input: PanelSlotsInput): Promise<{ slots: TimeSlot[]; closed: boolean; alternatives?: SlotAlternatives }> {
     const services = await loadBookableServices(this.deps.services, input.serviceIds);
-    const duration = totalDuration(services);
     const area = bookingArea(services);
+    const duration = totalDuration(services, area);
     const byBarber = await findFreeSlotsByBarber(this.deps, input.barberId, input.date, duration, area, { immediate: true });
     const hours = await Promise.all(byBarber.map((b) => findEffectiveHours(this.deps.schedule, b.barberId, shopWeekday(input.date))));
     const closed = hours.every((day) => day.length === 0);
@@ -69,6 +69,8 @@ export class BookFromPanelUseCase {
 
   async execute(input: BookFromPanelInput): Promise<BookingResult & { barberName: string }> {
     const services = await loadBookableServices(this.deps.services, input.serviceIds);
+    const area = bookingArea(services);
+    const duration = totalDuration(services, area);
     const now = this.deps.now();
     const { notBefore, notAfter } = bookingWindow(now, 0);
     if (input.start < notBefore || input.start > notAfter) {
@@ -79,8 +81,8 @@ export class BookFromPanelUseCase {
       this.deps,
       input.barberId,
       shopDateOf(input.start),
-      totalDuration(services),
-      bookingArea(services),
+      duration,
+      area,
       { immediate: true },
     );
     const candidates = byBarber
@@ -96,7 +98,7 @@ export class BookFromPanelUseCase {
       priceCents: s.priceCents,
     }));
 
-    const slot = TimeSlot.ofMinutes(input.start, totalDuration(services));
+    const slot = TimeSlot.ofMinutes(input.start, duration);
     const options = await Promise.all(
       candidates.map(async ({ barberId, name, isOwner }) => ({
         barberId,
@@ -117,6 +119,7 @@ export class BookFromPanelUseCase {
         customerName: input.customer.name.trim(),
         start: input.start,
         services: lines,
+        area,
         products: [],
         source: "PANEL",
       });

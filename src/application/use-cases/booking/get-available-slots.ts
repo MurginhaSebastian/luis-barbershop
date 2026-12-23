@@ -32,15 +32,16 @@ export class GetAvailableSlotsUseCase {
 
   async execute(input: GetAvailableSlotsInput, now = this.deps.now()): Promise<TimeSlot[]> {
     const services = input.pendingService ? [] : await loadBookableServices(this.deps.services, input.serviceIds, input.allowConsultation);
-    const byBarber = await findFreeSlotsByBarber(this.deps, input.barberId, input.date, totalDuration(services), (input.pendingService ? "barberia" : bookingArea(services)), { now, primaryAreaOnly: true });
+    const area = input.pendingService ? "barberia" : bookingArea(services);
+    const byBarber = await findFreeSlotsByBarber(this.deps, input.barberId, input.date, totalDuration(services, area), area, { now, primaryAreaOnly: true });
     return unionSlots(byBarber);
   }
 
   /** Qué ofrecer cuando no quedan horas: otros barberos ese día y el próximo día con horas dentro de la ventana. */
   async alternatives(input: GetAvailableSlotsInput, now = this.deps.now()): Promise<SlotAlternatives> {
     const services = input.pendingService ? [] : await loadBookableServices(this.deps.services, input.serviceIds, input.allowConsultation);
-    const duration = totalDuration(services);
-    const area = (input.pendingService ? "barberia" : bookingArea(services));
+    const area = input.pendingService ? "barberia" : bookingArea(services);
+    const duration = totalDuration(services, area);
 
     let otherBarbers: SlotAlternatives["otherBarbers"] = [];
     if (input.barberId) {
