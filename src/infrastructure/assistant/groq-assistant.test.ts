@@ -115,7 +115,7 @@ const RESULTS: Record<string, ToolResult> = {
   consultar_huecos_dinamicos: { ok: true, data: { totalDurationMinutes: 30, slots: [{ startTime: "2026-11-17T17:00:00-05:00" }] } },
   reservar_cita: {
     ok: true,
-    data: { appointment: { when: "mar, 17 nov, 17:00", barberName: "Luis", services: ["Fade"] }, next: "Te escribiré 35 minutos antes.", customerName: "Sebastián", durationMinutes: 45, price: "S/ 35" },
+    data: { verifiedBooking: true, appointmentId: "a1", appointment: { id: "a1", when: "mar, 17 nov, 17:00", barberName: "Luis", services: ["Fade"] }, next: "Te escribiré 35 minutos antes.", customerName: "Sebastián", durationMinutes: 45, price: "S/ 35" },
     failedNotices: 1,
   },
 };
@@ -215,6 +215,26 @@ describe("memoria persistente", () => {
     };
     return { memory, draft: () => draft, pending: () => pending };
   }
+
+  test.each(["error de PostgreSQL", "éxito sin identificación"]) ("una reserva con %s informa el fallo en ese turno", async (kind) => {
+    const state = makeMemory();
+    const booking = { serviceIds: [FADE.id], customerName: "Carlos", startTime: "2026-11-17T17:00:00-05:00" };
+    await state.memory.savePending(ME, { kind: "BOOKING_OFFER", booking, allowConsultation: false }, NOW);
+    const t = makeAssistant([], undefined, undefined, undefined, undefined, undefined, state.memory);
+    if (kind === "error de PostgreSQL") t.executeTool.mockRejectedValueOnce(new Error("rollback"));
+    else t.executeTool.mockResolvedValueOnce({ ok: true, data: { appointment: { when: "mañana a las 5" } } });
+    await expect(t.assistant.handleMessage(message("Sí"))).resolves.toEqual({ kind: "answered" });
+    expect(t.sendText).toHaveBeenCalledExactlyOnceWith(ME, expect.stringContaining("No pude guardar ni comprobar tu cita"));
+    expect(t.fetchImpl).not.toHaveBeenCalled();
+    expect(state.pending()).toBeNull();
+  });
+
+  test("no transmite una confirmación inventada por el modelo", async () => {
+    const t = makeAssistant([groq({ content: "¡Listo! Tu cita quedó separada." })]);
+    await t.assistant.handleMessage(message("Quiero reservar mañana"));
+    expect(t.executeTool).not.toHaveBeenCalled();
+    expect(t.sendText).toHaveBeenCalledExactlyOnceWith(ME, expect.stringContaining("No pude guardar ni comprobar tu cita"));
+  });
 
   test.each([
     ["Hola, quiero reservar una cita con Keyler", "Keyler", "barberia", "Barbería"],
@@ -416,7 +436,7 @@ describe("conversaciones del local", () => {
     t.executeTool.mockResolvedValueOnce({ ok: false, error: "CONSULTATION_INVITE", message: CONSULTATION_INVITE })
       .mockResolvedValueOnce({ ok: false, error: "BOOKING_OFFER",
       message: "¿Confirmas esta reserva?\nServicio: Corte a consultar\nProfesional: primer profesional disponible\nFecha: 2026-11-17 a las 17:00\nNombre: Pedro",
-    }).mockResolvedValueOnce({ ok: true, data: { consultation: true, appointment: { when: "martes a las 17:00" } } });
+    }).mockResolvedValueOnce({ ok: true, data: { verifiedBooking: true, appointmentId: "a1", consultation: true, appointment: { id: "a1", when: "martes a las 17:00" } } });
     await t.assistant.handleMessage(message("No encuentro mi corte"));
     await t.assistant.handleMessage(message("Quiero reservar mañana a las 5 p. m."));
     expect(t.sendText).toHaveBeenLastCalledWith(ME, "¿Confirmas tu corte para el 2026-11-17 a las 17:00?");

@@ -48,6 +48,9 @@ const BOOK_CUT = /\b(?:reserv\w*|agend\w*|separ\w*|dame (?:una )?hora|quiero (?:
 const ASKS_FOR_SLOT = /\b(?:libres?|disponib\w*|desocupad\w*|cupos?|huecos?|hay (?:hora|espacio)|tienes? (?:hora|espacio))\b/u;
 const OTHER_SERVICE = /\b(?:barbas?|fade|taper|mullet|mohicano|tinte|platinado|mechas|lavado|cejas|pestanas|unas|manicure|pedicure|balayage|keratina|dama|spa)\b/u;
 const TEXT_BOOKING_CONFIRMATION = /¿(?:me )?confirmas\b|¿(?:te )?(?:reservo|separo|agendo)\b|¿confirmo (?:tu |la )?(?:cita|reserva)\b/iu;
+const BOOKING_FAILURE = "No pude guardar ni comprobar tu cita. Revisa otra vez el horario conmigo antes de venir.";
+/** Una afirmación de reserva es una operación del servidor, nunca una salida libre del modelo. */
+const CLAIMS_BOOKED = /\b(?:cita|reserva|turno|hora)\b[^\n.!?]{0,85}\b(?:quedo|esta|ha quedado|ya fue|fue)\s+(?:confirmad[oa]|separad[oa]|reservad[oa]|agendad[oa]|registrad[oa]|guardad[oa])\b|\b(?:te|he|hemos)\s+(?:reservado|separado|agendado|confirmado|registrado)\b|\b(?:quedo|queda|quedaron)\s+(?:confirmad[oa]s?|separad[oa]s?|reservad[oa]s?|agendad[oa]s?)\b/u;
 const EXPECTS_RESERVATION = /^(?:(?:ok|dale|listo|perfecto|gracias)[\s,.!]+)*(?:ahi estare|nos vemos a (?:esa|la) hora|ya quedamos)\b/u;
 
 const MUTATING = new Set(["reservar_cita", "confirmar_asistencia", "cancelar_cita"]);
@@ -92,6 +95,13 @@ export interface ConversationAssistantDeps {
 const pendingRetries = new Map<string, symbol>();
 
 type Mutation = { tool: string; data: unknown };
+
+function verifiedBooking(result: ToolResult): ToolResult {
+  if (!result.ok) return result;
+  const data = result.data as { verifiedBooking?: boolean; appointmentId?: string; appointmentIds?: string[] } | undefined;
+  if (data?.verifiedBooking && (data.appointmentId || (data.appointmentIds?.length && data.appointmentIds.every(Boolean)))) return result;
+  return { ok: false, error: "DOMAIN_ERROR", message: BOOKING_FAILURE };
+}
 
 /** Para los registros: solo los 3 últimos dígitos del celular. */
 const mask = (phone: string) => `…${phone.slice(-3)}`;
@@ -363,9 +373,9 @@ export class ConversationAssistant implements AiAssistantPort {
           return { reply: "Cambió el catálogo. ¿Qué servicio y profesional prefieres ahora?" };
         }
         if (await this.deps.pause.active(phone)) return null;
-        const result = await this.deps.tools.executeTool({ name: "reservar_cita", arguments: {
+        const result = await this.executeBooking({
           customerName, serviceIds: selected.map(([s]) => s.id), barberId: anyBarber ? null : matches[0].id, startTime: day + "T" + time + ":00-05:00",
-        } }, { ...context, ...(consultation && { allowConsultation: true }) });
+        }, { ...context, ...(consultation && { allowConsultation: true }) });
         return { mutated: result.ok, reply: result.ok ? afterMutation({ tool: "reservar_cita", data: result.data }) : result.message };
       }
       if (last?.role === "assistant" && /quedó (?:separada|confirmada|reprogramada|cancelada)/i.test(last.content)) return { reply: last.content };
@@ -400,10 +410,20 @@ export class ConversationAssistant implements AiAssistantPort {
         ? afterMutation({ tool: "cancelar_cita", data: result.data })
         : (result.data as { reply: string }).reply };
     }
-    const result = await this.deps.tools.executeTool({ name: "reservar_cita", arguments: action.booking }, {
+    const result = await this.executeBooking(action.booking, {
       ...context, ...(action.allowConsultation && { allowConsultation: true }),
     });
     return { mutated: result.ok, reply: result.ok ? afterMutation({ tool: "reservar_cita", data: result.data }) : result.message };
+  }
+
+  private async executeBooking(args: unknown, context: Parameters<BotToolExecutor["executeTool"]>[1]): Promise<ToolResult> {
+    try {
+      return verifiedBooking(await this.deps.tools.executeTool({ name: "reservar_cita", arguments: args }, context));
+    } catch (error) {
+      console.error("asistente de IA: no se pudo comprobar la reserva", { error: String(error), phone: mask(context.verifiedPhone) });
+      // Una transacción o su verificación fallida no puede producir un mensaje de éxito.
+      return { ok: false, error: "DOMAIN_ERROR", message: BOOKING_FAILURE };
+    }
   }
 
   private async hoursLine(): Promise<string> {
@@ -568,10 +588,13 @@ export class ConversationAssistant implements AiAssistantPort {
       if (await this.deps.pause.active(phone)) return "";
       const booking = { serviceIds: draft.serviceIds, barberId: draft.barberId, customerName: draft.customerName,
         startTime: `${draft.date ?? shopDateOf(now)}T${draft.time}:00-05:00` };
-      const result = await this.deps.tools.executeTool({ name: "reservar_cita", arguments: booking }, {
+      const result = await this.executeBooking(booking, {
         verifiedPhone: phone, now, prepareBooking: true, ...(allowConsultation && { allowConsultation }),
       });
       if (!result.ok) return result.error === "BOOKING_OFFER" ? this.bookingReply(result, history.length === 0) : result.message;
+      const mutation = { tool: "reservar_cita", data: result.data };
+      done.push(mutation);
+      return afterMutation(mutation);
     }
     const visibleDraft = draft && {
       ...draft,
@@ -599,6 +622,9 @@ export class ConversationAssistant implements AiAssistantPort {
       if (calls.length === 0 || !withTools) {
         const text = cleanModelText(answer.content ?? "");
         if (calls.length > 0 || !text || text.includes(HANDOFF_REPLY) || readProposalTurn(text).proposal) throw new ModelProviderError("sin respuesta en texto", true);
+        if (CLAIMS_BOOKED.test(normalizeText(text))) {
+          return rescueReply(looked) ?? BOOKING_FAILURE;
+        }
         if (!editing && !pending && TEXT_BOOKING_CONFIRMATION.test(text)) {
           if (round === 0) {
             messages.push({ role: "user", content: "Control del sistema: no hagas una confirmación en texto libre. Si sabes servicio, hora y nombre, llama a reservar_cita ahora. Si falta algo, pregunta solo por ese dato." });
@@ -645,6 +671,7 @@ export class ConversationAssistant implements AiAssistantPort {
             }
             return reply;
           }
+          if (call.function.name === "reservar_cita" && !result.ok && result.error === "DOMAIN_ERROR") return result.message;
           if (result.ok) (MUTATING.has(call.function.name) ? done : looked).push({ tool: call.function.name, data: result.data });
         }
         messages.push({ role: "tool", tool_call_id: call.id, name: call.function.name, content: JSON.stringify(aliases.encode(result)) });
@@ -701,7 +728,8 @@ export class ConversationAssistant implements AiAssistantPort {
       if (barberId && barberId !== preferredBarber) return { ok: false, error: "INVALID_ARGUMENTS", message: "El cliente todavía eligió al profesional original. Pregúntale qué profesional alternativo desea antes de cambiarlo." };
       decoded = { ...decoded, barberId: preferredBarber };
     }
-    const result = await this.deps.tools.executeTool({ name, arguments: decoded }, { verifiedPhone: phone, now, ...(allowConsultation && { allowConsultation }), ...(name === "reservar_cita" && { prepareBooking: true }), ...(name === "cancelar_cita" && { prepareCancellation: true }), ...(todayOnly && { todayOnly }) });
+    const context = { verifiedPhone: phone, now, ...(allowConsultation && { allowConsultation }), ...(name === "reservar_cita" && { prepareBooking: true }), ...(name === "cancelar_cita" && { prepareCancellation: true }), ...(todayOnly && { todayOnly }) };
+    const result = name === "reservar_cita" ? await this.executeBooking(decoded, context) : await this.deps.tools.executeTool({ name, arguments: decoded }, context);
     if (result.ok && name === "consultar_huecos_dinamicos" && this.deps.memory) {
       const { data } = BOT_TOOLS.consultar_huecos_dinamicos.schema.safeParse(decoded);
       if (data) await this.deps.memory.mergeDraft(phone, {
@@ -888,6 +916,7 @@ function rescueReply(looked: readonly Mutation[]): string | null {
 function afterMutation(mutation: Mutation): string {
   const group = mutation.data as { group?: unknown[]; reply?: string };
   if (group.group && group.reply) return group.reply;
+  if (mutation.tool === "reservar_cita" && group.reply) return group.reply;
   const data = mutation.data as {
     appointment?: { when?: string; barberName?: string; services?: string[] };
     next?: string;
