@@ -86,14 +86,14 @@ export async function withE2eDatabase<T>(work: (client: Client) => Promise<T>): 
 /** Deja la agenda vacía; el catálogo se conserva. */
 export function resetBookings(): Promise<void> {
   return withE2eDatabase(async (client) => {
-    await client.query("TRUNCATE capacity_restrictions, waiting_queue, appointments, customers, schedule_blocks CASCADE");
+    await client.query("TRUNCATE capacity_restrictions, waiting_queue, appointments, daily_turns, customers, schedule_blocks CASCADE");
   });
 }
 
 /** Vuelve al catálogo de ejemplo, para las pruebas que lo editan. */
 export function resetCatalog(): Promise<void> {
   return withE2eDatabase(async (client) => {
-    await client.query("TRUNCATE capacity_restrictions, waiting_queue, appointments, customers, schedule_blocks, services, products, barbers, business_hours, site_settings, push_subscriptions, booking_confirmations, panel_pin_attempts CASCADE");
+    await client.query("TRUNCATE capacity_restrictions, waiting_queue, appointments, daily_turns, customers, schedule_blocks, services, products, barbers, business_hours, site_settings, push_subscriptions, booking_confirmations, panel_pin_attempts CASCADE");
     await client.query(readFileSync("src/infrastructure/db/seed.sql", "utf8"));
     await client.query(readFileSync("src/infrastructure/db/migrations/0019_seed_staff_profiles.sql", "utf8"));
   });

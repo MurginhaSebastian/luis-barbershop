@@ -12,6 +12,8 @@ export interface WaitingEntry {
   durationMinutes: number;
   isServicePendingDefinition: boolean;
   createdAt: Date;
+  turnDate?: string | null;
+  dailyTurnNumber?: number | null;
 }
 
 export interface QueueInput {

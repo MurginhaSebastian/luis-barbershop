@@ -40,6 +40,8 @@ export interface StationAppointment extends Partial<StationAlert> {
   shortDurationFlag?: boolean;
   isServicePendingDefinition?: boolean;
   groupId?: string | null;
+  turnDate?: string | null;
+  dailyTurnNumber?: number | null;
 }
 
 export interface IStationRepository {

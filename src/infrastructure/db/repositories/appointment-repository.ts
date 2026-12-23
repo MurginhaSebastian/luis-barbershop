@@ -141,6 +141,8 @@ export class DrizzleAppointmentRepository implements IAppointmentRepository {
         startedAt: r.startedAt,
         groupId: r.groupId,
         isServicePendingDefinition: r.isServicePendingDefinition,
+        turnDate: r.turnDate,
+        dailyTurnNumber: r.dailyTurnNumber,
         services: serviceRows
           .filter((s) => s.appointmentId === r.id)
           .map(({ serviceId, name, durationMinutes, priceCents }) => ({ serviceId, name, durationMinutes, priceCents })),

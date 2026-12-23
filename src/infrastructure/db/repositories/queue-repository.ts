@@ -11,6 +11,7 @@ import { barbers, services } from "../schema";
 import { waitingQueue } from "../queue-schema";
 import { scheduleQueries } from "./schedule-repository";
 import { projectStationCapacity } from "./queue-projection";
+import { reserveDailyTurns } from "./daily-turn-repository";
 
 type Transaction = Parameters<Parameters<Db["transaction"]>[0]>[0];
 type QueryDb = Pick<Db, "select">;
@@ -39,16 +40,18 @@ export class DrizzleQueueRepository {
       const check = await this.validate(tx, actor, input, now);
       if (check.result !== "ok" || check.duration === undefined) return check.result;
       const groupId = crypto.randomUUID();
-      await tx.insert(waitingQueue).values(Array.from({ length: input.quantity }, (_, i) => ({
+      const turns = await reserveDailyTurns(tx, input.area, now, input.quantity);
+      await tx.insert(waitingQueue).values(turns.map((turn, i) => ({
+        ...turn,
         staffId: input.staffId,
-        area: input.area,
         groupId,
         name: input.name?.trim()
           ? input.name.trim() + (input.quantity > 1 ? ` (${i + 1}/${input.quantity})` : "")
-          : `En espera #${check.nextPosition! + i}`,
+          : `En espera #${turn.dailyTurnNumber}`,
         serviceId: input.serviceId || null,
         durationMinutes: check.duration!,
         isServicePendingDefinition: !input.serviceId,
+        createdAt: now,
       })));
       return "ok";
     });
@@ -92,7 +95,7 @@ export class DrizzleQueueRepository {
   }
 
   private async validate(db: QueryDb, actor: StaffSession, input: QueueInput, now: Date, existing = false, excludingWaitingId?: string):
-    Promise<{ result: StationResult; duration?: number; nextPosition?: number }> {
+    Promise<{ result: StationResult; duration?: number }> {
     if (!Number.isInteger(input.quantity) || input.quantity < 1 || input.quantity > 5 || (input.name?.length ?? 0) > 60)
       return { result: "conflict" };
     const [account] = await db.select().from(barbers).where(eq(barbers.id, actor.staffId));
@@ -112,9 +115,7 @@ export class DrizzleQueueRepository {
     if (input.serviceId && !service) return { result: "not-found" };
     const duration = turnDurationMinutes(service?.durationMinutes);
     if (!canAccommodateQueue(await projectStationCapacity(db, now, excludingWaitingId), input, duration)) return { result: "no-time" };
-    const rows = await db.select({ maximum: sql<number>`coalesce(max(${waitingQueue.position}), 0)` }).from(waitingQueue);
-    return { result: "ok", duration,
-      nextPosition: Number(rows[0].maximum) + 1 };
+    return { result: "ok", duration };
   }
 }
 

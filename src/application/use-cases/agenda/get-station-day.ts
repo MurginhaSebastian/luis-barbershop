@@ -43,6 +43,8 @@ export class GetStationDayUseCase {
       durationMinutes: a.isServicePendingDefinition ? a.slot.durationMinutes : totalDuration(a.services),
       isServicePendingDefinition: a.isServicePendingDefinition,
       groupId: a.groupId,
+      turnDate: a.turnDate,
+      dailyTurnNumber: a.dailyTurnNumber,
       ...(flags && { shortDurationFlag: flags.has(a.id) }),
       ...alerts?.get(a.id),
     });

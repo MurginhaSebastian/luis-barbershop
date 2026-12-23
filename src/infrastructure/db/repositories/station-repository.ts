@@ -16,6 +16,7 @@ import { activeCapacityRestriction } from "./capacity-repository";
 import { lockWaitingQueue, nextWaiting } from "./queue-repository";
 import { canAccommodateQueue } from "@/core/scheduling/waiting-queue";
 import { projectStationCapacity } from "./queue-projection";
+import { reserveDailyTurns } from "./daily-turn-repository";
 
 type Transaction = Parameters<Parameters<Db["transaction"]>[0]>[0];
 const stationFields = {
@@ -121,11 +122,15 @@ export class DrizzleStationRepository implements IStationRepository {
               eq(services.area, station.area === "SPA" ? "spa" : "barberia"))) : [];
           const customerId = crypto.randomUUID();
           const id = crypto.randomUUID();
-          const customerName = entry.name.replace(/^En espera #(\d+)$/, "En atención · Turno #$1");
+          const turn = entry.dailyTurnNumber === null || entry.turnDate === null
+            ? (await reserveDailyTurns(tx, entry.area, entry.createdAt, 1))[0]
+            : { turnDate: entry.turnDate, area: entry.area, dailyTurnNumber: entry.dailyTurnNumber };
+          const customerName = /^En espera #\d+$/.test(entry.name) ? `En atención · Turno #${turn.dailyTurnNumber}` : entry.name;
           await tx.insert(customers).values({ id: customerId, name: customerName, phone: null });
           await tx.insert(appointments).values({ id, barberId: station.id, customerId, customerName,
             startsAt: slot.start, endsAt: slot.end, status: "IN_PROGRESS", source: "WALK_IN", startedAt: now,
-            createdByStaffId: actor.staffId, groupId: entry.groupId, isServicePendingDefinition: !service });
+            createdByStaffId: actor.staffId, groupId: entry.groupId, isServicePendingDefinition: !service,
+            turnDate: turn.turnDate, turnArea: turn.area, dailyTurnNumber: turn.dailyTurnNumber, createdAt: now });
           if (service) await tx.insert(appointmentServices).values({ appointmentId: id, position: 0, serviceId: service.id,
             name: service.name, durationMinutes: service.durationMinutes, priceCents: service.priceCents });
           await tx.delete(waitingQueue).where(eq(waitingQueue.id, entry.id));
@@ -167,11 +172,13 @@ export class DrizzleStationRepository implements IStationRepository {
     if (conflict) return "conflict";
     const customerId = crypto.randomUUID();
     const id = crypto.randomUUID();
+    const [turn] = await reserveDailyTurns(tx, station.area, now, 1);
     const customerName = command.customerName?.trim() || "Cliente al paso";
     await tx.insert(customers).values({ id: customerId, name: customerName, phone: null });
     await tx.insert(appointments).values({
       id, barberId: station.id, customerId, customerName, startsAt: slot.start, endsAt: slot.end,
       status: "IN_PROGRESS", source: "WALK_IN", startedAt: now, createdByStaffId: actor.staffId, isServicePendingDefinition: !service,
+      turnDate: turn.turnDate, turnArea: turn.area, dailyTurnNumber: turn.dailyTurnNumber, createdAt: now,
     });
     if (service) await tx.insert(appointmentServices).values({
       appointmentId: id, position: 0, serviceId: service.id, name: service.name,

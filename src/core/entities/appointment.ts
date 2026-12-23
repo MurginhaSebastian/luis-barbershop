@@ -65,6 +65,8 @@ export interface AppointmentProps {
   startedAt?: Date | null;
   groupId?: string | null;
   isServicePendingDefinition?: boolean;
+  turnDate?: string | null;
+  dailyTurnNumber?: number | null;
 }
 
 export const APPOINTMENT_SOURCES = ["LEGACY", "WHATSAPP", "PANEL", "WALK_IN"] as const;
@@ -84,6 +86,8 @@ export class Appointment {
     readonly startedAt: Date | null,
     readonly groupId: string | null,
     readonly isServicePendingDefinition: boolean,
+    readonly turnDate: string | null,
+    readonly dailyTurnNumber: number | null,
   ) {}
 
   /**
@@ -117,7 +121,7 @@ export class Appointment {
   /** Reconstruye una cita ya persistida (uso de los repositorios). */
   static restore(p: AppointmentProps): Appointment {
     return new Appointment(p.id, p.barberId, p.customerId, p.customerName, p.slot, p.status, p.services, p.products,
-      p.source ?? "LEGACY", p.startedAt ?? null, p.groupId ?? null, p.isServicePendingDefinition ?? false);
+      p.source ?? "LEGACY", p.startedAt ?? null, p.groupId ?? null, p.isServicePendingDefinition ?? false, p.turnDate ?? null, p.dailyTurnNumber ?? null);
   }
 
   changeStatus(status: AppointmentStatus): Appointment {
