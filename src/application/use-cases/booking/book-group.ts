@@ -74,7 +74,7 @@ export class BookGroupUseCase {
       return {
         customerName: person.name?.trim() || (index === 0 ? customer.name.trim() : `${customer.name.trim()} · ${index + 1}`),
         serviceName: service?.name ?? "Por definir", service: service ?? null,
-        durationMinutes: turnDurationMinutes(service?.durationMinutes),
+        durationMinutes: turnDurationMinutes(service?.durationMinutes, area),
         isServicePendingDefinition: !service,
       };
     });

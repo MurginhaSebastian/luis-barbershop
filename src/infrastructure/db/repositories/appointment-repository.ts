@@ -4,7 +4,6 @@ import type { Customer } from "@/core/entities/customer";
 import { Appointment, AppointmentStatus, inChairSlot } from "@/core/entities/appointment";
 import { BORN_CONFIRMED_UNDER_MINUTES } from "@/core/scheduling/booking-policy";
 import { confirmationDeadline } from "@/core/entities/confirmation";
-import { turnDurationMinutes } from "@/core/scheduling/turn-duration";
 import { TimeSlot } from "@/core/entities/time-slot";
 import { NotFoundError, SlotUnavailableError } from "@/core/errors/domain-errors";
 import { bookingWindow, shopDateOf, shopInstant, shopWeekday } from "@/core/scheduling/availability";
@@ -237,7 +236,7 @@ export class DrizzleAppointmentRepository implements IAppointmentRepository {
           const targets = new Map<string, TimeSlot>();
           const staffEnds = new Map<string, number>();
           for (const member of [...members].sort((a, b) => a.slot.start.getTime() - b.slot.start.getTime())) {
-            const target = TimeSlot.ofMinutes(new Date(Math.max(member.slot.start.getTime() + delta, staffEnds.get(member.barberId) ?? 0)), turnDurationMinutes(member.slot.durationMinutes));
+            const target = TimeSlot.ofMinutes(new Date(Math.max(member.slot.start.getTime() + delta, staffEnds.get(member.barberId) ?? 0)), member.slot.durationMinutes);
             targets.set(member.id, target);
             staffEnds.set(member.barberId, target.end.getTime());
             if (await scheduleConflict(tx, member.barberId, target) || (await findCapacityBlocks(tx, member.barberId, target)).length > 0 || await liveConflict(tx, member.barberId, target) || await queueConflict(tx, member.barberId, target, now)) throw new SlotUnavailableError();
