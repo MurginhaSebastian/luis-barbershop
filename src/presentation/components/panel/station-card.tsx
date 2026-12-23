@@ -104,13 +104,14 @@ export function StationCard({ day, asOf, staff, waiting = [], capacity, capacity
     }
   }
 
-  const estimate = turnDurationMinutes(live?.durationMinutes);
+  const estimate = live?.durationMinutes ?? turnDurationMinutes(undefined, profile.area);
   const elapsed = live?.startedAt ? Math.max(0, (Math.max(clock, asOf) - live.startedAt.getTime()) / 60_000) : 0;
   const remaining = Math.max(0, Math.ceil(estimate - elapsed));
   const staffId = profile.staffId;
   const canFinish = canOperate;
   const canVoid = !staff || Boolean(profile.allowStaffVoidActiveCut);
   const baseFeedback = queueCapacityFeedback(capacity, { staffId, area: profile.area, quantity: 1 });
+  const allowsWalkIn = baseFeedback.fits || services.some((service) => queueCapacityFeedback(capacity, { staffId, area: profile.area, quantity: 1 }, service.durationMinutes).fits);
   const walkInFeedback = queueCapacityFeedback(capacity, { staffId, area: profile.area, quantity: 1 }, services.find((service) => service.id === serviceId)?.durationMinutes);
   const activeName = live?.customerName.replace(/^En espera #(\d+)$/, "En atención · Turno #$1");
   const nextWaiting = waiting[0];
@@ -141,6 +142,7 @@ export function StationCard({ day, asOf, staff, waiting = [], capacity, capacity
           <div>
             <p className="font-semibold">{activeName}</p>
             <p className="text-sm text-dark-muted">{live.services.join(" · ")}</p>
+            {live.notes && <p className="mt-1 break-words text-sm text-dark-muted">Observaciones: {live.notes}</p>}
           </div>
           <div className="space-y-1">
             <progress aria-label="Tiempo transcurrido" max={estimate} value={Math.min(estimate, elapsed)}
@@ -176,6 +178,7 @@ export function StationCard({ day, asOf, staff, waiting = [], capacity, capacity
       ) : next ? (
         <>
           <p>{next.customerName} • {shopTime(next.start)} <span className="text-sm text-dark-muted">({sourceLabels[next.source]})</span></p>
+          {next.notes && <p className="break-words text-sm text-dark-muted">Observaciones: {next.notes}</p>}
           {canOperate && <button type="button" className={actionClass} disabled={busy}
             onClick={() => void operate({ action: "seat", staffId, appointmentId: next.id })}>Sentar en silla</button>}
         </>
@@ -183,7 +186,7 @@ export function StationCard({ day, asOf, staff, waiting = [], capacity, capacity
         <>
           <p className="text-dark-muted">{nextWaiting ? `${waiting.length} en espera` : freeUntil ? `Libre hasta ${shopTime(freeUntil)}` : "Disponible"}</p>
           {canOperate && nextWaiting && <button type="button" className={actionClass} disabled={busy} onClick={seatNext}>Sentar siguiente · {nextWaiting.name}</button>}
-          {canOperate && <button type="button" className={nextWaiting ? "min-h-10 rounded-lg border border-dark-outline px-3 text-sm text-dark-muted disabled:opacity-50" : actionClass} disabled={busy || !isWithinBusinessHours || capacityStopped || !baseFeedback.fits}
+          {canOperate && <button type="button" className={nextWaiting ? "min-h-10 rounded-lg border border-dark-outline px-3 text-sm text-dark-muted disabled:opacity-50" : actionClass} disabled={busy || !isWithinBusinessHours || capacityStopped || !allowsWalkIn}
             onClick={openWalkIn}>
             {nextWaiting ? "Atender otro antes" : staff ? "⚡ Cliente al paso (Ahora)" : "+ Al paso"}
           </button>}
@@ -211,14 +214,14 @@ export function StationCard({ day, asOf, staff, waiting = [], capacity, capacity
           <fieldset className="space-y-2">
             <legend className="text-sm text-dark-muted">Servicio</legend>
             <div className="grid grid-cols-2 gap-2">
-              <label className="cursor-pointer"><input type="radio" name="service" value="" checked={!serviceId} onChange={() => setServiceId("")} className="peer sr-only" /><span className="flex min-h-16 flex-col justify-center rounded-lg border border-dark-outline px-3 py-2 peer-checked:border-gold peer-checked:bg-gold/10">Por definir (~{turnDurationMinutes()} min)</span></label>
+              <label className="cursor-pointer"><input type="radio" name="service" value="" checked={!serviceId} onChange={() => setServiceId("")} className="peer sr-only" /><span className="flex min-h-16 flex-col justify-center rounded-lg border border-dark-outline px-3 py-2 peer-checked:border-gold peer-checked:bg-gold/10">Por definir (~{turnDurationMinutes(undefined, profile.area)} min)</span></label>
               {services.map((service) => (
-                <label key={service.id} aria-label={`${service.name}, ${turnDurationMinutes(service.durationMinutes)} minutos`} className="cursor-pointer">
+                <label key={service.id} aria-label={`${service.name}, ${turnDurationMinutes(service.durationMinutes, profile.area)} minutos`} className="cursor-pointer">
                   <input type="radio" name="service" value={service.id} checked={serviceId === service.id}
                     onChange={() => setServiceId(service.id)} className="peer sr-only" />
                   <span className="flex min-h-16 flex-col justify-center rounded-lg border border-dark-outline px-3 py-2 peer-checked:border-gold peer-checked:bg-gold/10 peer-focus-visible:outline-2 peer-focus-visible:outline-gold">
                     <span>{service.name}</span>
-                    <span className="text-xs text-dark-muted">{turnDurationMinutes(service.durationMinutes)} min</span>
+                    <span className="text-xs text-dark-muted">{turnDurationMinutes(service.durationMinutes, profile.area)} min</span>
                   </span>
                 </label>
               ))}

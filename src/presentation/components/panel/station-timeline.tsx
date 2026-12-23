@@ -22,6 +22,7 @@ export function StationTimeline({ appointments, staffNames, canVoid = Boolean(st
               </p>
               <p className="font-semibold">{appointment.customerName}</p>
               <p className="text-sm text-dark-muted">{appointment.services.join(" · ")}</p>
+              {appointment.notes && <p className="break-words text-sm text-dark-muted">Observaciones: {appointment.notes}</p>}
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <span className={cn("rounded-full border px-2 py-0.5 text-xs", status.badge)}>{status.short}</span>

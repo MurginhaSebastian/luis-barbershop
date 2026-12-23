@@ -30,8 +30,9 @@ export function QueueControls({ area, staffId, entries, services, profiles = [],
   const [removing, setRemoving] = useState<WaitingEntry | null>(null);
   const [reason, setReason] = useState("");
   const sameArea = profiles.filter((p) => p.area === area);
-  const duration = entries.reduce((sum, item) => sum + turnDurationMinutes(item.durationMinutes), 0);
+  const duration = entries.reduce((sum, item) => sum + turnDurationMinutes(item.durationMinutes, item.area), 0);
   const quickFeedback = queueCapacityFeedback(capacity, { staffId, area, quantity: 1 });
+  const allowsGroupModal = quickFeedback.fits || services.some((service) => queueCapacityFeedback(capacity, { staffId, area, quantity: 1 }, service.durationMinutes).fits);
   const modalFeedback = queueCapacityFeedback(capacity, { staffId: target || null, area, quantity }, services.find((service) => service.id === serviceId)?.durationMinutes);
   const control = "min-h-10 rounded-lg border border-dark-outline px-3 py-1 text-sm disabled:opacity-50";
 
@@ -60,17 +61,17 @@ export function QueueControls({ area, staffId, entries, services, profiles = [],
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm font-semibold">Esperando ({entries.length} · ~{duration} min)</p>
         {staffId && <button type="button" disabled={!enabled || busy || !quickFeedback.fits} className={control} onClick={() => void send({ action: "add", area, staffId, quantity: 1, serviceId: null })}>+1 en espera</button>}
-        <button type="button" disabled={!enabled || busy || (!owner && !quickFeedback.fits)} className={control}
+        <button type="button" disabled={!enabled || busy || (!owner && !allowsGroupModal)} className={control}
           onClick={() => { setTarget(staffId ?? ""); setQuantity(1); setName(""); setServiceId(""); setError(""); dialog.current?.showModal(); }}>+ Varios</button>
       </div>
       {staffId && enabled && !quickFeedback.fits && <p className="text-xs text-dark-muted">{quickFeedback.priorBooking ? quickFeedback.message : `Sin tiempo antes del cierre${quickFeedback.close ? ` (${quickFeedback.close})` : ""}`}</p>}
       {!!entries.length && <ul className="space-y-2">
         {entries.map((entry, index) => <li className="rounded-lg border border-dark-outline p-2" key={entry.id}>
           <p className="font-medium">{entry.name}</p>
-          <button type="button" className="text-xs text-gold underline underline-offset-2" disabled={busy} onClick={() => { setError(""); setEditingService(editingService === entry.id ? null : entry.id); }}>{entry.isServicePendingDefinition ? "Por definir" : services.find((s) => s.id === entry.serviceId)?.name ?? "Servicio"} · {turnDurationMinutes(entry.durationMinutes)} min</button>
+          <button type="button" className="text-xs text-gold underline underline-offset-2" disabled={busy} onClick={() => { setError(""); setEditingService(editingService === entry.id ? null : entry.id); }}>{entry.isServicePendingDefinition ? "Por definir" : services.find((s) => s.id === entry.serviceId)?.name ?? "Servicio"} · {turnDurationMinutes(entry.durationMinutes, entry.area)} min</button>
           {editingService === entry.id && <div className="mt-2 flex flex-wrap gap-1" aria-label={`Servicio de ${entry.name}`}>
-            <button type="button" className={control} disabled={busy} onClick={() => void send({ action: "define-service", id: entry.id, serviceId: null })}>Por definir · {turnDurationMinutes()} min</button>
-            {services.map((service) => <button key={service.id} type="button" className={control} disabled={busy} onClick={() => void send({ action: "define-service", id: entry.id, serviceId: service.id })}>{service.name} · {turnDurationMinutes(service.durationMinutes)} min</button>)}
+            <button type="button" className={control} disabled={busy} onClick={() => void send({ action: "define-service", id: entry.id, serviceId: null })}>Por definir · {turnDurationMinutes(undefined, area)} min</button>
+            {services.map((service) => <button key={service.id} type="button" className={control} disabled={busy} onClick={() => void send({ action: "define-service", id: entry.id, serviceId: service.id })}>{service.name} · {turnDurationMinutes(service.durationMinutes, area)} min</button>)}
           </div>}
           <div className="mt-1 flex flex-wrap gap-1">
             <button type="button" className={control} disabled={busy || index === 0}
@@ -117,8 +118,8 @@ export function QueueControls({ area, staffId, entries, services, profiles = [],
           </label>}
           <label className="grid gap-1 text-sm">Servicio
             <select value={serviceId} onChange={(e) => setServiceId(e.target.value)} className={control}>
-              <option value="">Por definir (~{turnDurationMinutes()} min)</option>
-              {services.map((service) => <option key={service.id} value={service.id}>{service.name} · {turnDurationMinutes(service.durationMinutes)} min</option>)}
+              <option value="">Por definir (~{turnDurationMinutes(undefined, area)} min)</option>
+              {services.map((service) => <option key={service.id} value={service.id}>{service.name} · {turnDurationMinutes(service.durationMinutes, area)} min</option>)}
             </select>
           </label>
           {error && <p role="alert" className="text-sm text-red-200">{error}</p>}

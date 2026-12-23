@@ -3,11 +3,12 @@ import { turnDurationMinutes } from "@/core/scheduling/turn-duration";
 import { shopTime } from "@/application/shop-time";
 
 export function queueCapacityFeedback(capacity: ReadonlyMap<string, StationCapacity>, input: Pick<QueueInput, "staffId" | "area" | "quantity">, durationMinutes?: number) {
-  const duration = turnDurationMinutes(durationMinutes) * 60_000;
+  const minutes = turnDurationMinutes(durationMinutes, input.area);
+  const duration = minutes * 60_000;
   const chairs = [...capacity].filter(([id, chair]) => chair.area === input.area && (!input.staffId || id === input.staffId) && chair.effectiveCloseTime)
     .map(([, chair]) => ({ start: chair.projectedStart.getTime(), close: chair.effectiveCloseTime!.getTime(), end: (chair.availableUntil ?? chair.effectiveCloseTime)!.getTime(), overflow: chair.generalOverflow }));
   const available = chairs.reduce((sum, chair) => sum + Math.max(0, Math.floor((chair.end - chair.start) / 60_000)), 0);
-  const fits = canAccommodateQueue(capacity, input, durationMinutes ?? turnDurationMinutes());
+  const fits = canAccommodateQueue(capacity, input, minutes);
   const close = chairs.length ? shopTime(new Date(Math.max(...chairs.map((chair) => chair.close)))) : null;
   let end = 0;
   if (fits) {

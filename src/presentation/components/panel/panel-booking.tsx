@@ -91,7 +91,7 @@ export function PanelBooking(props: {
   const areaServices = props.services.filter((s) => (s.area ?? "barberia") === area);
   const areaBarbers = ownerLast(props.barbers.filter((b) => coversArea(b, area)));
   const chosenServices = props.services.filter((s) => serviceIds.includes(s.id));
-  const totalMinutes = chosenServices.length ? turnDurationMinutes(chosenServices.reduce((sum, s) => sum + s.durationMinutes, 0)) : 0;
+  const totalMinutes = chosenServices.length ? turnDurationMinutes(chosenServices.reduce((sum, s) => sum + s.durationMinutes, 0), area) : 0;
   const totalCents = chosenServices.reduce((sum, s) => sum + s.priceCents, 0);
   const chosenBarber = areaBarbers.find((b) => b.id === barberChoice);
   const dayButtonRef = useRef<HTMLButtonElement>(null);
@@ -306,7 +306,7 @@ export function PanelBooking(props: {
                     >
                       <span className="min-w-0">
                         <span className="block font-semibold wrap-anywhere">{s.name}</span>
-                        <span className="block text-xs text-light-muted tabular-nums">{s.durationMinutes} min</span>
+                        <span className="block text-xs text-light-muted tabular-nums">{turnDurationMinutes(s.durationMinutes, area)} min</span>
                       </span>
                       <span className="flex shrink-0 items-center gap-2">
                         <span className="text-sm font-semibold tabular-nums">{formatPrice(s.priceCents)}</span>
