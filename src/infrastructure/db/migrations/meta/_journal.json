@@ -197,6 +197,13 @@
       "when": 1797921585123,
       "tag": "0027_operational_floor_permissions_capacity",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1797987482292,
+      "tag": "0028_daily_turn_numbers",
+      "breakpoints": true
     }
   ]
 }

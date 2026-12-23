@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { bigserial, boolean, check, index, integer, jsonb, pgEnum, pgTable, primaryKey, smallint, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { bigserial, boolean, check, date, foreignKey, index, integer, jsonb, pgEnum, pgTable, primaryKey, smallint, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 import type { BookingDraft, PendingAction } from "@/infrastructure/assistant/conversation-memory";
 import type { IncomingMessage } from "@/application/ports/assistant";
@@ -23,6 +23,16 @@ export const appointmentSource = pgEnum("appointment_source", APPOINTMENT_SOURCE
 
 export const staffRole = pgEnum("staff_role", STAFF_ROLES);
 export const staffArea = pgEnum("staff_area", STAFF_AREAS);
+
+/** Reserva permanente de cada número diario para que nunca se recicle al sentar o anular. */
+export const dailyTurns = pgTable("daily_turns", {
+  turnDate: date("turn_date").notNull(),
+  area: staffArea().notNull(),
+  dailyTurnNumber: integer("daily_turn_number").notNull(),
+}, (t) => [
+  primaryKey({ columns: [t.turnDate, t.area, t.dailyTurnNumber] }),
+  check("daily_turn_positive_number", sql`${t.dailyTurnNumber} > 0`),
+]);
 
 export const panelPinAttempts = pgTable("panel_pin_attempts", {
   ipKey: text("ip_key").primaryKey(),
@@ -171,12 +181,18 @@ export const appointments = pgTable(
     shortDurationFlag: boolean("short_duration_flag").notNull().default(false),
     groupId: uuid("group_id"),
     isServicePendingDefinition: boolean("is_service_pending_definition").notNull().default(false),
+    turnDate: date("turn_date"),
+    turnArea: staffArea("turn_area"),
+    dailyTurnNumber: integer("daily_turn_number"),
   },
   (t) => [
     check("appointments_range", sql`${t.endsAt} > ${t.startsAt}`),
     index("appointments_barber_starts_idx").on(t.barberId, t.startsAt),
     index("appointments_group_idx").on(t.groupId),
     uniqueIndex("appointments_one_in_chair_idx").on(t.barberId).where(sql`${t.status} = 'IN_PROGRESS'`),
+    uniqueIndex("appointments_daily_turn_idx").on(t.turnDate, t.turnArea, t.dailyTurnNumber),
+    foreignKey({ name: "appointments_daily_turn_fk", columns: [t.turnDate, t.turnArea, t.dailyTurnNumber], foreignColumns: [dailyTurns.turnDate, dailyTurns.area, dailyTurns.dailyTurnNumber] }),
+    check("appointments_daily_turn_complete", sql`num_nonnulls(${t.turnDate}, ${t.turnArea}, ${t.dailyTurnNumber}) in (0, 3)`),
   ],
 );
 
