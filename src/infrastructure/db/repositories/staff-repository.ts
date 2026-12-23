@@ -75,6 +75,15 @@ export class DrizzleStaffRepository implements StaffPinRepository, StaffManageme
     });
   }
 
+  async savePermission(owner: StaffSession, id: string, permission: "allowStaffVoidActiveCut" | "allowStaffDeleteWaiting", allowed: boolean): Promise<boolean> {
+    return this.db.transaction(async (tx) => {
+      if (!await this.lockOwner(tx, owner)) return false;
+      const rows = await tx.update(barbers).set({ [permission]: allowed, updatedAt: new Date() })
+        .where(and(eq(barbers.id, id), eq(barbers.role, "STAFF"), realBarbers)).returning({ id: barbers.id });
+      return rows.length === 1;
+    });
+  }
+
   async resetPin(owner: StaffSession, id: string, role: StaffRole, hash: string, now: Date): Promise<boolean> {
     return this.db.transaction(async (tx) => {
       if (!await this.lockOwner(tx, owner)) return false;

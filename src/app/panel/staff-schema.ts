@@ -15,5 +15,6 @@ export const staffCommand = z.discriminatedUnion("type", [
     areas: z.array(z.enum(STAFF_AREAS)).min(1).max(STAFF_AREAS.length).optional(), isActive: z.boolean(), allowStaffVoidActiveCut: z.boolean().optional(), allowStaffDeleteWaiting: z.boolean().optional() }).strict()
     .refine((data) => !data.areas || (data.areas[0] === data.area && new Set(data.areas).size === data.areas.length),
       { message: "Elige al menos un área y un área principal válida." }),
+  z.object({ type: z.literal("permission"), id: z.uuid(), permission: z.enum(["allowStaffVoidActiveCut", "allowStaffDeleteWaiting"]), allowed: z.boolean() }).strict(),
   pinCommand,
 ]);
