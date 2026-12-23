@@ -304,3 +304,15 @@ export const assistantPauses = pgTable(
   },
   (t) => [check("assistant_pauses_reason", sql`${t.reason} IN ('luis', 'handoff')`)],
 );
+
+/** Una revisión pertenece a la versión concreta de la alerta, no borra su auditoría. */
+export const ownerAlertReviews = pgTable("owner_alert_reviews", {
+  kind: text().notNull(),
+  subjectId: uuid("subject_id").notNull(),
+  eventAt: instant("event_at").notNull(),
+  reviewedAt: instant("reviewed_at").notNull().defaultNow(),
+  reviewedByStaffId: uuid("reviewed_by_staff_id").notNull().references(() => barbers.id),
+}, (t) => [
+  primaryKey({ columns: [t.kind, t.subjectId, t.eventAt] }),
+  check("owner_alert_reviews_kind", sql`${t.kind} in ('report', 'waiting-void', 'cut-void', 'short-cut')`),
+]);
