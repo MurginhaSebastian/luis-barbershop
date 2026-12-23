@@ -27,6 +27,7 @@ export const BOT_TOOLS = {
       barberId,
       time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional().describe("Hora concreta solicitada en HH:mm, para priorizarla."),
       limit: z.union([z.literal(2), z.literal(3)]).optional().describe("Usa 2 si le da igual la hora o el profesional. Por defecto 3."),
+      otherProfessionals: z.boolean().optional().describe("Si pregunta por otro profesional, consulta alternativas aunque la hora original esté libre."),
       franja: z.enum(["manana", "tarde"]).optional().describe("Solo si el cliente pide la franja ('en la mañana', 'en la tarde', 'temprano'). 'Mañana' sola es el día siguiente: entonces no la pongas."),
     }),
   },
@@ -35,10 +36,12 @@ export const BOT_TOOLS = {
     schema: z.object({ group, barberId, date: z.iso.date().optional(), startTime: z.iso.datetime({ offset: true }).optional() }),
   },
   reservar_cita: {
-    description: "Prepara o reserva para quien escribe; usa group para 2 a 5 personas, con serviceIds vacío si no hay ningún servicio definido.",
+    description: "Prepara o reserva para quien escribe. Individual sin corte elegido: pendingService true y serviceIds []. Para varias personas usa group.",
     schema: z.object({
       customerName: z.string().trim().min(2).max(60),
       serviceIds: z.array(z.uuid()).max(5),
+      pendingService: z.boolean().optional().describe("Solo para una persona que expresamente quiere definir su corte después."),
+      notes: z.string().trim().min(1).max(500).optional().describe("Preferencia literal del cliente o aclaración del servicio pendiente, para el barbero."),
       group: group.optional(),
       expectedBarberIds: z.array(z.uuid()).max(5).optional(),
       expectedDurations: z.array(z.number().int().positive()).max(5).optional(),

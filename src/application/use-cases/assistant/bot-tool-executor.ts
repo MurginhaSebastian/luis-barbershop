@@ -8,9 +8,10 @@ import { isEarlyClosure } from "../agenda/early-closure";
 import { shopDateTime, shopIso, shopTime, whatsappHours } from "@/application/shop-time";
 import { type Appointment, AppointmentStatus, totalDuration } from "@/core/entities/appointment";
 import { turnDurationMinutes } from "@/core/scheduling/turn-duration";
-import { CONSULTATION_CUT_ID } from "@/core/entities/catalog";
+import { CONSULTATION_CUT_ID, primaryArea, type Barber } from "@/core/entities/catalog";
+import { bookingArea } from "@/core/catalog/rules";
 import { normalizePhone } from "@/core/entities/customer";
-import { shopDateOf } from "@/core/scheduling/availability";
+import { addDays, shopDateOf } from "@/core/scheduling/availability";
 import { AFTERNOON_FROM_HOUR, CUSTOMER_CANCEL_MIN_MINUTES } from "@/core/scheduling/booking-policy";
 import type { TimeSlot } from "@/core/entities/time-slot";
 import { DomainError } from "@/core/errors/domain-errors";
@@ -22,6 +23,7 @@ import type { GetAvailableSlotsUseCase } from "../booking/get-available-slots";
 import type { ManagePushUseCase } from "../push/manage-push";
 import { BOT_TOOLS, type BotToolName, isBotTool } from "./bot-tools";
 import { HANDOFF_REPLY } from "./quick-replies";
+import { cleanCapturedCustomerName } from "./booking-language";
 
 export interface ToolCall {
   name: string;
@@ -126,6 +128,7 @@ export class BotToolExecutor {
       return await this.run(call.name, parsed.data, context);
     } catch (error) {
       if (error instanceof DomainError) return fail("DOMAIN_ERROR", error.message);
+      if (call.name === "reservar_cita") return fail("DOMAIN_ERROR", "No pude guardar la reserva en este momento. No está confirmada; revisemos el horario antes de volver a intentar.");
       throw error;
     }
   }
@@ -158,7 +161,8 @@ export class BotToolExecutor {
         barberId, serviceIds: original.services.map((service) => service.serviceId), date: shopDateOf(start),
         ...(original.services.some((service) => service.serviceId === CONSULTATION_CUT_ID) && { allowConsultation: true }),
       }, now);
-      return slots.find((slot) => slot.start.getTime() === start.getTime() && slot.durationMinutes === turnDurationMinutes(original.slot.durationMinutes));
+      const barber = await this.deps.barbers.findById(barberId);
+      return slots.find((slot) => slot.start.getTime() === start.getTime() && slot.durationMinutes === turnDurationMinutes(original.slot.durationMinutes, barber ? primaryArea(barber) : "barberia"));
     } catch (error) {
       if (error instanceof DomainError) return undefined;
       throw error;
@@ -221,57 +225,81 @@ export class BotToolExecutor {
 
   /** Código si la cita nace pendiente y avisos por WhatsApp. */
   private async book(args: Args<"reservar_cita">, context: ToolContext): Promise<ToolResult> {
-    if (isGenericName(args.customerName)) return fail("CUSTOMER_NAME_REQUIRED", "Pregúntale su nombre antes de reservar.");
+    args = { ...args, customerName: cleanCapturedCustomerName(args.customerName) };
+    if (args.customerName.length < 2 || isGenericName(args.customerName)) return fail("CUSTOMER_NAME_REQUIRED", "Pregúntale su nombre antes de reservar.");
     if (args.group) return this.bookGroup(args, context);
+    if (!!args.pendingService !== (args.serviceIds.length === 0)) return fail("INVALID_ARGUMENTS", "Elige un servicio o confirma que lo definirá después.");
     const allowConsultation = context.allowConsultation ?? false;
     if (context.prepareBooking) {
       const start = new Date(args.startTime);
       const date = shopDateOf(start);
-      const [slots, services, barbers] = await Promise.all([
-        this.deps.availability.execute({ barberId: args.barberId ?? null, serviceIds: args.serviceIds, date, allowConsultation }, context.now),
-        loadBookableServices(this.deps.services, args.serviceIds, allowConsultation),
+      const [services, barbers] = await Promise.all([
+        args.pendingService ? Promise.resolve([]) : loadBookableServices(this.deps.services, args.serviceIds, allowConsultation),
         this.deps.barbers.findAllActive(),
       ]);
-      if (!slots.some((slot) => slot.start.getTime() === start.getTime() && start > context.now)) {
-        return fail("DOMAIN_ERROR", "Esa hora ya no está libre. Consulta los horarios cercanos.");
-      }
-      const barber = args.barberId ? barbers.find((b) => b.id === args.barberId)?.name : FIRST_AVAILABLE_BARBER;
-      if (!barber) return fail("DOMAIN_ERROR", "El profesional ya no está disponible.");
+      const area = bookingArea(services);
+      const candidates = barbers.filter((barber) => barber.active && primaryArea(barber) === area && (!args.barberId || barber.id === args.barberId));
+      const options = await Promise.all(candidates.map(async (barber) => ({ barber, slots: await this.deps.availability.execute({ barberId: barber.id, serviceIds: args.serviceIds, date, allowConsultation, pendingService: args.pendingService }, context.now) })));
+      const selected = options.filter(({ slots }) => slots.some((slot) => slot.start.getTime() === start.getTime() && start > context.now))
+        .sort((a, b) => Number(!!a.barber.isOwner) - Number(!!b.barber.isOwner) || b.slots.length - a.slots.length)[0];
+      if (!selected) return fail("DOMAIN_ERROR", "Esa hora ya no está libre. Consulta los horarios cercanos.");
+      const price = args.pendingService || services.some((service) => service.id === CONSULTATION_CUT_ID) ? "A definir según el corte" : formatPrice(services.reduce((sum, service) => sum + service.priceCents, 0));
       return fail("BOOKING_OFFER", [
         "¿Confirmas esta reserva?",
-        "Servicio: " + services.map((s) => s.name).join(" + "),
-        "Profesional: " + barber,
-        "Fecha: " + date + " a las " + whatsappHours(shopTime(start)),
-        "Nombre: " + args.customerName.replace(/\s+/g, " "),
-      ].join("\n"), { booking: args, allowConsultation });
+        "Servicio: " + (args.pendingService ? "Por definir" : services.map((s) => s.name).join(" + ")) + ` (${totalDuration(services, area)} min)`,
+        "Precio: " + price,
+        "Profesional: " + selected.barber.name,
+        "Fecha: " + bookingWhen(start, context.now),
+        "Nombre: " + args.customerName,
+        ...(args.notes ? ["Nota para el barbero: " + args.notes] : []),
+        "¿Sí o prefieres otro profesional?",
+      ].join("\n"), { booking: { ...args, barberId: selected.barber.id }, allowConsultation });
     }
-    const { appointment, displaced } = await this.deps.booking.execute({
+    const names = await this.deps.barbers.findAllActive();
+    const { appointment: created, displaced } = await this.deps.booking.execute({
       source: "WHATSAPP",
       barberId: args.barberId ?? null,
       serviceIds: args.serviceIds,
+      pendingService: args.pendingService,
+      notes: args.notes,
       ...(allowConsultation && { allowConsultation }),
       customer: { name: args.customerName, phone: context.verifiedPhone },
       start: new Date(args.startTime),
     });
+    const appointment = await this.persisted(created);
+    if (!appointment) return fail("DOMAIN_ERROR", "No pude verificar que se guardó la reserva. Revisaremos la agenda antes de intentar otra vez.");
     const failed = await notices([
       // Sin código, el ciclo de -35 / -15 min no la vería: quedaría pendiente para siempre.
       () => this.deps.confirmation.issue(appointment).then(() => ({ failed: 0 })),
       () => this.deps.push.notifyNewBooking(appointment),
       () => this.deps.confirmation.notifyReleased(displaced),
     ]);
-    const [view] = await this.views([appointment]);
+    const [view] = await this.views([appointment], names);
     const next =
       appointment.status === AppointmentStatus.CONFIRMED
         ? "Quedó confirmada: faltan menos de 2 horas."
         : "Te escribiré 35 minutos antes por WhatsApp para que la confirmes.";
     const consultation = appointment.services.some((service) => service.serviceId === CONSULTATION_CUT_ID);
-    const price = appointment.services.reduce((sum, s) => sum + s.priceCents, 0);
+    const price = appointment.isServicePendingDefinition ? "A definir según el corte" : formatPrice(appointment.totalCents);
+    const reply = consultation ? `Listo, te esperamos el ${bookingWhen(appointment.slot.start, context.now)}.`
+      : `¡Listo, ${appointment.customerName}! Tu cita de ${view.services.join(" + ")} con ${view.barberName} para ${bookingWhen(appointment.slot.start, context.now)} quedó separada. ${next}`;
     return done(
-      { appointment: view, next, customerName: appointment.customerName, ...(consultation
+      { appointment: view, appointmentId: appointment.id, verifiedBooking: true, reply, next, customerName: appointment.customerName, ...(consultation
         ? { consultation: true }
-        : { durationMinutes: totalDuration(appointment.services), price: `S/ ${(price / 100).toFixed(price % 100 ? 2 : 0)}` }) },
+        : { durationMinutes: appointment.slot.durationMinutes, price }) },
       failed,
     );
+  }
+
+  /** Confirma que la escritura devolvió una cita que realmente existe antes de anunciar éxito. */
+  private async persisted(expected: Appointment): Promise<Appointment | null> {
+    try {
+      const stored = await this.deps.appointments.findById(expected.id);
+      return stored && stored.customerId === expected.customerId && stored.barberId === expected.barberId &&
+        stored.slot.start.getTime() === expected.slot.start.getTime() && ACTIVE.includes(stored.status) ? stored : null;
+    } catch {
+      return null;
+    }
   }
 
   private groupInput(group: NonNullable<Args<"reservar_cita">["group"]>, args: { barberId?: string | null; startTime: string }, context: ToolContext, name: string): GroupBookingInput {
@@ -292,13 +320,16 @@ export class BotToolExecutor {
     const input = { ...this.groupInput(args.group, args, context, args.customerName), expectedBarberIds: args.expectedBarberIds, expectedDurations: args.expectedDurations };
     if (context.prepareBooking) {
       const members = await this.deps.groupBooking.preview(input);
-      const summary = members.map((member) => `${member.customerName}: ${member.serviceName} (${member.durationMinutes} min), ${shopDateTime(member.start)} con ${member.barberName}`).join("; ");
+      const summary = members.map((member) => `${member.customerName}: ${member.serviceName} (${member.durationMinutes} min, ${member.service ? formatPrice(member.service.priceCents) : "precio a definir"}), ${bookingWhen(member.start, context.now)} con ${member.barberName}`).join("; ");
       return fail("BOOKING_OFFER", `Puedo reservar ${members.length} turnos: ${summary}. ¿Confirmas?`, { booking: { ...args, expectedBarberIds: members.map((member) => member.barberId), expectedDurations: members.map((member) => member.durationMinutes) } });
     }
-    const { appointments, displaced } = await this.deps.groupBooking.execute(input);
+    const names = await this.deps.barbers.findAllActive();
+    const { appointments: created, displaced } = await this.deps.groupBooking.execute(input);
+    const appointments = (await Promise.all(created.map((appointment) => this.persisted(appointment)))).filter((appointment): appointment is Appointment => appointment !== null);
+    if (new Set(appointments.map((appointment) => appointment.id)).size !== args.group.people.length) return fail("DOMAIN_ERROR", "No pude verificar que se guardaron todos los turnos del grupo. Revisaremos la agenda antes de intentar otra vez.");
     const failed = await notices([...appointments.map((appointment) => () => this.deps.push.notifyNewBooking(appointment)), () => this.deps.confirmation.notifyReleased(displaced)]);
-    const views = await this.views(appointments);
-    return done({ group: views, customerName: args.customerName, reply: `¡Listo! Quedaron reservados los ${appointments.length} turnos: ${views.map((view) => `${view.when} con ${view.barberName}`).join("; ")}.` }, failed);
+    const views = await this.views(appointments, names);
+    return done({ group: views, appointmentIds: appointments.map((appointment) => appointment.id), verifiedBooking: true, customerName: args.customerName, reply: `¡Listo! Quedaron reservados los ${appointments.length} turnos: ${views.map((view) => `${view.when} con ${view.barberName}`).join("; ")}.` }, failed);
   }
 
   private async confirm(args: Args<"confirmar_asistencia">, context: ToolContext): Promise<ToolResult> {
@@ -431,6 +462,7 @@ export class BotToolExecutor {
       const slots = await this.deps.availability.execute({
         barberId: appointment.barberId,
         serviceIds: appointment.services.map((s) => s.serviceId),
+        pendingService: appointment.isServicePendingDefinition,
         date: shopDateOf(appointment.slot.start),
         ...(appointment.services.some((service) => service.serviceId === CONSULTATION_CUT_ID) && { allowConsultation: true }),
       }, now);
@@ -474,7 +506,7 @@ export class BotToolExecutor {
     };
     const requestedTimeAvailable = args.time ? slots.some((slot) => shopTime(slot.start) === args.time) : undefined;
     const base = { date: args.date, ...(args.barberId && { requestedBarberId: args.barberId }), ...(requestedTimeAvailable !== undefined && { requestedTimeAvailable }), ...(serviceIds.includes(CONSULTATION_CUT_ID) ? {} : { totalDurationMinutes: totalDuration(services) }), slots: options(slots) };
-    const requestedUnavailable = Boolean(args.barberId && args.time && !requestedTimeAvailable);
+    const requestedUnavailable = Boolean(args.barberId && (args.otherProfessionals || (args.time && !requestedTimeAvailable)));
     if (slots.length > 0 && !requestedUnavailable) return { ok: true, data: base };
     // Ese día sí hay horas, pero no en la franja pedida: se dicen aparte.
     if (all.length > 0 && !slots.length && !requestedUnavailable) return { ok: true, data: { ...base, noSlotsInFranja: true, otherSlots: options(all) } };
@@ -482,7 +514,7 @@ export class BotToolExecutor {
     const alt = await this.deps.availability.alternatives(slots.length ? { ...query, sameDayOnly: true } : query, context.now);
     const alternativesBarbers = alt.otherBarbers.length ? await this.deps.barbers.findByIds(alt.otherBarbers.map((b) => b.barberId)) : [];
     const owner = alternativesBarbers.find((b) => b.isOwner);
-    let remaining: number = limit - (slots.length > 0 ? 1 : 0);
+    let remaining: number = limit - (slots.length > 0 && !args.otherProfessionals ? 1 : 0);
     const otherBarbers = [];
     const ordered = typeof requested === "number" ? [...alt.otherBarbers].sort((a, b) =>
       Math.min(...a.slots.map((slot) => distance(slot, requested))) - Math.min(...b.slots.map((slot) => distance(slot, requested)))) : alt.otherBarbers;
@@ -510,23 +542,38 @@ export class BotToolExecutor {
     return upcoming.filter((a) => ACTIVE.includes(a.status)).toSorted((a, b) => a.slot.start.getTime() - b.slot.start.getTime());
   }
 
-  private async views(appointments: readonly Appointment[]) {
-    const barbers = await this.deps.barbers.findByIds([...new Set(appointments.map((a) => a.barberId))]);
+  private async views(appointments: readonly Appointment[], knownBarbers?: readonly Barber[]) {
+    const barbers = knownBarbers ?? await this.deps.barbers.findByIds([...new Set(appointments.map((a) => a.barberId))]);
     return appointments.map((a) => ({
       id: a.id,
+      barberId: a.barberId,
+      serviceIds: a.services.map((service) => service.serviceId),
       startTime: shopIso(a.slot.start),
       endTime: shopIso(a.slot.end),
       when: shopDateTime(a.slot.start),
+      createdAt: a.createdAt?.toISOString() ?? null,
       status: a.status,
       ...(a.groupId && { groupId: a.groupId }),
       barberName: barbers.find((b) => b.id === a.barberId)?.name ?? "",
       services: a.isServicePendingDefinition ? ["Por definir"] : a.services.map((s) => s.name),
+      pendingService: a.isServicePendingDefinition,
+      durationMinutes: a.slot.durationMinutes,
+      price: a.isServicePendingDefinition || a.services.some((service) => service.serviceId === CONSULTATION_CUT_ID) ? "A definir según el corte" : formatPrice(a.totalCents),
+      ...(a.notes && { notes: a.notes }),
     }));
   }
 }
 
 const slotView = (slot: TimeSlot) => ({ startTime: shopIso(slot.start), time: shopTime(slot.start) });
 const clockMinutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+const formatPrice = (cents: number) => `S/ ${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
+const dayText = new Intl.DateTimeFormat("es-PE", { weekday: "long", day: "numeric", month: "short", timeZone: "America/Lima" });
+function bookingWhen(start: Date, now: Date): string {
+  const localDate = shopDateOf(start);
+  const today = shopDateOf(now);
+  const relative = localDate === today ? "hoy " : localDate === addDays(today, 1) ? "mañana " : "";
+  return `${relative}${dayText.format(start)} a las ${whatsappHours(shopTime(start))}`;
+}
 
 /** Avisos tras la operación: un aviso fallido no la deshace; se cuentan para registrarlos. */
 async function notices(tasks: (() => Promise<{ failed: number }>)[]): Promise<number> {
