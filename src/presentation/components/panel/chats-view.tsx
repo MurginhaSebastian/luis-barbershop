@@ -15,7 +15,7 @@ const label = (t: ChatThread) => t.name ?? `+${t.phone}`;
 const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold-on-light";
 const CARD = "rounded-lg border border-light-outline bg-light-card text-on-light-card";
 const dayKey = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "America/Lima" });
-const awaitingReply = (t: ChatThread) => t.messages.at(-1)?.role === "user";
+const awaitingReply = (t: ChatThread) => Boolean(t.appointmentClaimAt) || t.messages.at(-1)?.role === "user";
 
 /** "Hoy 18:30", "Mañana 09:00" o "jueves 26 de noviembre 18:30", en hora de Lima. */
 function whenLabel(iso: string, now: Date) {
@@ -148,6 +148,7 @@ function ThreadLink({ thread: t, active }: { thread: ChatThread; active: boolean
       </span>
       <span className="mt-0.5 block truncate text-sm text-light-muted">{t.preview}</span>
       {t.pause && <span className="mt-1 inline-block rounded-sm border border-status-pending-border bg-status-pending-bg px-1.5 py-0.5 text-xs font-medium text-status-pending-text">Bot pausado</span>}
+      {t.appointmentClaimAt && <span className="mt-1 block text-xs font-semibold text-status-risk-text">Cliente indica cita previa no registrada</span>}
       {next && (
         <span className="mt-1.5 flex items-center justify-between gap-2 text-xs">
           <span className={cn("shrink-0 rounded-sm border px-1.5 py-0.5 font-medium", STATUS[next.status].badge)}>{STATUS[next.status].short}</span>
@@ -207,6 +208,7 @@ function Thread({ thread, now, setPause, address, mapsUrl }: { thread: ChatThrea
         </div>
         <p className="text-sm text-light-muted">+{thread.phone}</p>
       </header>
+      {thread.appointmentClaimAt && <p role="status" className="border-b border-status-risk-text bg-status-risk-bg px-4 py-3 text-sm text-status-risk-text">Cliente indica cita previa no registrada · {formatTime(thread.appointmentClaimAt)}. Revisar la conversación y la Agenda.</p>}
       <ol className="flex flex-col gap-2 bg-light-canvas p-4">
         {thread.messages.map((m, i) => (
           <li
