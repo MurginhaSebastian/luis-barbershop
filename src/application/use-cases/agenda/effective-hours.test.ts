@@ -19,3 +19,15 @@ test("el horario propio reemplaza toda la semana, incluyendo días de descanso; 
     expect(await loadBusinessHoursStatus(schedule, id, now)).toMatchObject({ isWithinBusinessHours: true });
   }
 });
+
+test("el cierre del local limita el turno propio y un bloqueo futuro limita la jornada actual", async () => {
+  const now = new Date("2026-11-02T22:00:00Z");
+  const { TimeSlot } = await import("@/core/entities/time-slot");
+  const schedule = {
+    findOwnWeeklyHours: async () => Array.from({ length: 7 }, () => [{ openMinute: 480, closeMinute: 1380 }]),
+    findBusinessHours: async () => [{ openMinute: 600, closeMinute: 1260 }],
+    findBlocks: async () => [TimeSlot.create(new Date("2026-11-03T00:30:00Z"), new Date("2026-11-03T02:00:00Z"))],
+  };
+  expect(await findEffectiveHours(schedule, "luis", 1)).toEqual([{ openMinute: 600, closeMinute: 1260 }]);
+  expect((await loadBusinessHoursStatus(schedule, "luis", now)).effectiveCloseTime).toEqual(new Date("2026-11-03T00:30:00Z"));
+});
