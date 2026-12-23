@@ -162,6 +162,7 @@ function TimeGrid(props: { agenda: CalendarAgenda; items: PersonalCalendarItem[]
             .map((o) => dayMinutes(d, o))
             .filter((m) => m !== null)
             .sort((a, b) => a[0] - b[0]);
+          const closingMinute = open.length ? Math.max(...open.map(([, end]) => end)) : null;
           // Lo que queda fuera de los tramos abiertos de ese día está cerrado.
           const closed: [number, number][] = [];
           let cursor = grid.startMinute;
@@ -219,7 +220,7 @@ function TimeGrid(props: { agenda: CalendarAgenda; items: PersonalCalendarItem[]
                   );
                 })}
                 {placeDay([...items.filter((i) => dayOf(i) === d), ...waiting.filter((i) => shopDateOf(new Date(i.start)) === d)], grid).map(({ item, top, height: h, lane, lanes }) => (
-                  "durationMinutes" in item ? <div key={item.id} role="group" aria-label={`En espera ${item.customerName} · ${item.barberName}`} className="absolute overflow-hidden rounded-sm border border-dashed border-amber-500 bg-amber-50 p-1 text-xs text-amber-950" style={{ top, height: h, left: `calc(${(lane / lanes) * 100}% + 1px)`, width: `calc(${100 / lanes}% - 2px)` }}>En espera · {item.customerName} · {item.barberName} (~{item.durationMinutes} min)</div> : <EventButton
+                  "durationMinutes" in item ? <div key={item.id} role="group" aria-label={`En espera ${item.customerName} · ${item.barberName}`} className="absolute z-10 overflow-hidden rounded-sm border border-dashed border-amber-500 bg-amber-50 p-1 text-xs text-amber-950" style={{ top, height: h, left: `calc(${(lane / lanes) * 100}% + 1px)`, width: `calc(${100 / lanes}% - 2px)` }}>En espera · {item.customerName} · {item.barberName} (~{item.durationMinutes} min)</div> : <EventButton
                     key={item.id}
                     item={item}
                     onOpen={props.onOpen}
@@ -227,11 +228,14 @@ function TimeGrid(props: { agenda: CalendarAgenda; items: PersonalCalendarItem[]
                     detail={agenda.view === "dia" && h >= 44}
                     compact={agenda.view !== "dia" || lanes > 1}
                     style={{ top, height: h, left: `calc(${(lane / lanes) * 100}% + 1px)`, width: `calc(${100 / lanes}% - 2px)` }}
-                    className="absolute"
+                    className="absolute z-10"
                   />
                 ))}
+                {closingMinute !== null && closingMinute >= grid.startMinute && closingMinute <= grid.endMinute && <div style={{ top: px(closingMinute) }} className="pointer-events-none absolute inset-x-0 z-0 border-t border-dashed border-light-muted">
+                  <span className="absolute right-1 -top-5 rounded bg-light-card px-1 text-[10px] font-semibold text-light-muted">Cierre {String(Math.floor(closingMinute / 60)).padStart(2, "0")}:{String(closingMinute % 60).padStart(2, "0")}</span>
+                </div>}
                 {isToday && nowMinute >= grid.startMinute && nowMinute <= grid.endMinute && (
-                  <div aria-hidden style={{ top: px(nowMinute) }} className="pointer-events-none absolute inset-x-0 z-10 h-0.5 bg-gold-on-light">
+                  <div aria-hidden style={{ top: px(nowMinute) }} className="pointer-events-none absolute inset-x-0 z-0 h-0.5 bg-gold-on-light">
                     <span className="absolute -top-[3px] -left-1 size-2 rounded-full bg-gold-on-light" />
                   </div>
                 )}
