@@ -1,4 +1,4 @@
-// Batería contra el modelo real de Groq (`npm run test:ia`). Gasta cupo de la clave: no es parte de `npm test`.
+// Batería contra Claude Haiku (`npm run test:ia`). Usa la clave de Anthropic; no forma parte de `npm test`.
 // Catálogo, nombres y contacto ficticios; el mundo de herramientas es un guion en memoria (no toca la base).
 import { afterAll, afterEach, describe, expect, test, vi } from "vitest";
 import type { MessageOutcome } from "@/application/ports/assistant";
@@ -6,17 +6,18 @@ import type { ConversationTurn } from "@/application/ports/repositories/conversa
 import type { ToolCall, ToolResult } from "@/application/use-cases/assistant/bot-tool-executor";
 import { OFFTOPIC_REPLY } from "@/application/use-cases/assistant/quick-replies";
 import { DEFAULT_SITE_SETTINGS } from "@/core/entities/site";
-import { DEFAULT_GROQ_MODEL, FALLBACK_GROQ_MODEL, GroqAssistant, RATE_LIMIT_REPLY } from "./groq-assistant";
+import { ConversationAssistant, RATE_LIMIT_REPLY } from "./conversation-assistant";
+import { AnthropicAssistant, DEFAULT_ANTHROPIC_MODEL } from "./anthropic-assistant";
 
 try {
   process.loadEnvFile();
 } catch {}
 
 const ME = "51900000001";
-const PAUSE_MS = 12_000; // el plan gratis limita por tokens/minuto
+const PAUSE_MS = 12_000; // Espacia las consultas al proveedor.
 const TUESDAY = new Date("2026-11-24T10:00:00-05:00");
 const SUNDAY_NIGHT = new Date("2026-11-29T23:00:00-05:00");
-// Ids con forma de uuid: Groq valida los argumentos contra el esquema.
+// Ids con forma de uuid compatibles con las herramientas.
 const uid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const LUIS = uid(103);
 const MATEO = uid(101);
@@ -30,9 +31,9 @@ const svc = (id: string, name: string, durationMinutes: number, price: number, a
 const FADE_ID = uid(SERVICE_IDS.indexOf("fade") + 1);
 const BARBA_ID = uid(SERVICE_IDS.indexOf("barba") + 1);
 const SERVICES = [
-  svc("clasico", "Clásico", 45, 25, "barberia"),
-  svc("fade", "Fade", 60, 35, "barberia"),
-  svc("mohicano", "Mohicano", 60, 35, "barberia"),
+  svc("clasico", "Clásico", 50, 25, "barberia"),
+  svc("fade", "Fade", 50, 35, "barberia"),
+  svc("mohicano", "Mohicano", 50, 35, "barberia"),
   svc("barba", "Perfilado de barba", 15, 15, "barberia"),
   svc("tinte-h", "Tinte de hombre", 80, 60, "barberia"),
   svc("mechas-corte", "Mechas con corte", 205, 150, "barberia"),
@@ -77,7 +78,8 @@ function scriptedWorld(mine: Mine, calls: Call[]) {
         };
       case "consultar_huecos_dinamicos": {
         const date = String(args.date);
-        const base = { date, totalDurationMinutes: 45 };
+        const selected = Array.isArray(args.serviceIds) ? SERVICES.filter((service) => (args.serviceIds as string[]).includes(service.id)) : [];
+        const base = { date, totalDurationMinutes: selected.length ? selected.reduce((sum, service) => sum + service.durationMinutes, 0) : 50 };
         if (args.barberId === LUIS && date === "2026-11-28") {
           return {
             ok: true,
@@ -99,7 +101,7 @@ function scriptedWorld(mine: Mine, calls: Call[]) {
       case "reservar_cita":
         return {
           ok: true,
-          data: { appointment: appointment("Mateo"), next: "Quedó pendiente: 35 minutos antes te escribiremos por WhatsApp para que confirmes." },
+          data: { verifiedBooking: true, appointmentId: uid(201), appointment: appointment("Mateo"), next: "Quedó pendiente: 35 minutos antes te escribiremos por WhatsApp para que confirmes." },
         };
       default:
         return { ok: false, error: "NO_ACTIVE_APPOINTMENTS", message: "Este número no tiene citas activas." };
@@ -109,11 +111,14 @@ function scriptedWorld(mine: Mine, calls: Call[]) {
 
 const stats = { tokens: 0, rate429: 0 };
 /** Cuenta tokens y conserva el cupo del bot desde el primer 429. */
-async function groqFetch(input: Parameters<typeof fetch>[0], init?: RequestInit): Promise<Response> {
+async function anthropicFetch(input: Parameters<typeof fetch>[0], init?: RequestInit): Promise<Response> {
   if (stats.rate429 > 0) return new Response("Cupo agotado durante la evaluación", { status: 429 });
   const res = await fetch(input, init);
   if (res.status === 429) stats.rate429++;
-  else if (res.ok) stats.tokens += (await res.clone().json().catch(() => null))?.usage?.total_tokens ?? 0;
+  else if (res.ok) {
+    const usage = (await res.clone().json().catch(() => null))?.usage;
+    stats.tokens += (usage?.input_tokens ?? 0) + (usage?.output_tokens ?? 0);
+  }
   return res;
 }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -139,10 +144,8 @@ async function run(s: Scenario): Promise<Run> {
   const sent: string[] = [];
   let fallbackUsed = false;
   const now = s.now ?? TUESDAY;
-  const assistant = new GroqAssistant({
-    apiKey: process.env.GROQ_API_KEY!,
-    model: process.env.AI_MODEL || DEFAULT_GROQ_MODEL,
-    fallbackModel: process.env.AI_FALLBACK_MODEL || FALLBACK_GROQ_MODEL,
+  const assistant = new ConversationAssistant({
+    startModelTurn: () => new AnthropicAssistant(process.env.ANTHROPIC_API_KEY!, process.env.ANTHROPIC_MODEL || DEFAULT_ANTHROPIC_MODEL, anthropicFetch),
     tools: { executeTool: scriptedWorld(s.mine ?? "none", calls) },
     conversations: {
       recent: async (_p: string, _since: Date, limit: number) => history.slice(-limit),
@@ -160,7 +163,6 @@ async function run(s: Scenario): Promise<Run> {
     customers: { findByPhone: async () => (s.known ? { id: "c1", name: s.known, phone: ME } : null) },
     fallback: { handleMessage: async (): Promise<MessageOutcome> => ((fallbackUsed = true), { kind: "no-code" }) },
     now: () => now,
-    fetchImpl: groqFetch,
     scheduleRetry: () => {},
   });
   const errors: string[] = [];
@@ -212,7 +214,10 @@ const forOwner = (date: string) => called("consultar_huecos_dinamicos", (a) => a
 const isOffTopic = exactly(OFFTOPIC_REPLY);
 /** Ofrece al menos `min` horas concretas y todas desde las 15:00. */
 const afternoonHours = (min: number) => (r: Run) => {
-  const hours = [...r.reply.matchAll(/\b(\d{1,2}):\d{2}\b/g)].map((m) => Number(m[1]));
+  const hours = [...r.reply.matchAll(/\b(\d{1,2}):\d{2}(?:\s*([ap])\.?\s*m\.?)?/gi)].map((m) => {
+    const hour = Number(m[1]);
+    return m[2] ? hour % 12 + (m[2].toLowerCase() === "p" ? 12 : 0) : hour;
+  });
   if (hours.length < min) return `ofreció ${hours.length} horas, esperaba al menos ${min}`;
   return hours.every((h) => h >= 15) ? null : `ofreció horas de la mañana: ${hours.join(", ")}`;
 };
@@ -334,9 +339,9 @@ const SCENARIOS: Scenario[] = [
     ),
   },
   {
-    name: "catálogo: ¿qué servicios tienen? manda el enlace sin listar precios",
+    name: "precios: ¿qué servicios tienen?",
     text: "¿qué servicios tienen?",
-    check: wrap(said(/dluissbarbershop\.com\/#servicios/), saidNot(/s\/\s*\d/)),
+    check: wrap(said(/clasico|fade|barba|manicure/), said(/s\/\s*\d/)),
   },
   // Conversaciones de WhatsApp reproducidas con mensajes separados y datos ficticios.
   {
@@ -399,22 +404,22 @@ afterAll(() => {
   );
 });
 
-describe.skipIf(!process.env.GROQ_API_KEY)("asistente de IA contra Groq real", () => {
+describe.skipIf(!process.env.ANTHROPIC_API_KEY)("asistente de IA contra Claude Haiku", () => {
   test.for(SCENARIOS)("$name", { timeout: 240_000 }, async (s, context) => {
     if (stats.rate429 > 0) context.skip();
     let r = await run(s);
-    // Un reintento por fallo transitorio mientras Groq no haya devuelto un 429.
+    // Un reintento por fallo transitorio mientras el proveedor no haya devuelto un 429.
     if (r.viaFallback && stats.rate429 === 0 && !s.priorMessages) {
       await sleep(25_000);
       r = await run(s);
     }
     if (stats.rate429 > 0) {
-      results.push([s.name, "cupo de Groq (429): evaluación detenida"]);
-      throw new Error("Groq devolvió 429. Se detiene la evaluación para conservar el cupo del bot.");
+      results.push([s.name, "cupo de Anthropic (429): evaluación detenida"]);
+      throw new Error("Anthropic devolvió 429. Se detiene la evaluación para conservar el cupo del bot.");
     }
     if (r.viaFallback) {
-      results.push([s.name, `sin respuesta de Groq (${r.why.slice(0, 700)})`]);
-      throw new Error(`Sin respuesta de Groq: ${r.why || r.reply}`);
+      results.push([s.name, `sin respuesta de Claude (${r.why.slice(0, 700)})`]);
+      throw new Error(`Sin respuesta de Claude: ${r.why || r.reply}`);
     }
     const failure = s.check(r);
     results.push([s.name, failure ? `fallo (${failure}) → "${r.reply.replace(/\s+/g, " ").slice(0, 160)}"` : `ok → "${r.reply.replace(/\s+/g, " ").slice(0, 400)}"`]);
