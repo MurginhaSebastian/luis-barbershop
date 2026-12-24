@@ -61,9 +61,9 @@ test("el prompt y la entrega excluyen el razonamiento interno", async () => {
 
 test("el prompt orienta al cliente indeciso y ofrece dos horas concretas", () => {
   const prompt = systemPrompt(undefined);
-  expect(prompt).toContain("oriéntalo en máximo una frase o sugiere reservar el servicio base");
-  expect(prompt).toContain("lo asesora en silla antes de empezar");
-  expect(prompt).toContain("Luego pregunta qué día y a qué hora quiere venir");
+  expect(prompt).toContain("reserva con pendingService=true y serviceIds=[]");
+  expect(prompt).toContain("elige el corte con el barbero");
+  expect(prompt).toContain("pide solo día, hora y nombre que falten");
   expect(prompt).toContain("el primer barbero disponible cuando no eligió uno, respetando la visibilidad del dueño");
   expect(prompt).toContain("Ofrece 2 horas concretas que devolvió la agenda");
   expect(prompt).toContain("confirma antes de reservar");
@@ -282,6 +282,39 @@ describe("memoria persistente", () => {
     expect(t.executeTool).toHaveBeenLastCalledWith({ name: "reservar_cita", arguments: expect.objectContaining({ ...booking, barberId: undefined }) }, { verifiedPhone: ME, now: NOW, prepareBooking: true });
     expect(t.sendText.mock.calls.at(-1)?.[1]).toContain("Profesional: Luis");
     expect(t.sendText.mock.calls.at(-1)?.[1]).not.toContain("2026-11-16");
+  });
+
+  test.each(["corte de siempre", "lo de siempre", "mi corte", "un corte", "quiero agendar", "aún no sé qué corte"])("%s usa un turno interno sin pedir el corte", async (request) => {
+    const state = makeMemory();
+    const t = makeAssistant([], undefined, undefined, undefined, undefined, undefined, state.memory);
+    await t.assistant.handleMessage(message(request));
+    expect(state.draft()).toMatchObject({ area: "barberia", pendingService: true, serviceIds: [] });
+    expect(t.sendText.mock.calls.at(-1)?.[1]).toMatch(/barba, diseño o combo/);
+    expect(t.sendText.mock.calls.at(-1)?.[1]).not.toMatch(/(?:50|45) min|por definir/i);
+    const booking = { serviceIds: [], pendingService: true, barberId: "b1", customerName: "Joel", startTime: "2026-11-17T16:00:00-05:00" };
+    t.executeTool.mockResolvedValueOnce({ ok: false, error: "BOOKING_OFFER", data: { booking }, message: "¿Confirmas el corte a elegir con tu barbero? Si buscas barba, diseño o combo, avísame porque toma más tiempo." });
+    await t.assistant.handleMessage(message("mañana a las 4, a nombre de Joel"));
+    expect(t.executeTool).toHaveBeenCalledWith({ name: "reservar_cita", arguments: expect.objectContaining({ serviceIds: [], pendingService: true, customerName: "Joel", startTime: booking.startTime }) }, expect.objectContaining({ prepareBooking: true }));
+    await t.assistant.handleMessage(message("confirmo reserva"));
+    expect(t.executeTool).toHaveBeenLastCalledWith({ name: "reservar_cita", arguments: booking }, expect.objectContaining({ verifiedPhone: ME }));
+  });
+
+  test("un turno genérico con Jessi exige servicio de Spa también si había borrador de barbería", async () => {
+    const state = makeMemory();
+    const t = makeAssistant([], [{ id: "b2", name: "Jessi", active: true, areas: ["spa"] }], undefined, undefined, undefined, undefined, state.memory);
+    await state.memory.mergeDraft(ME, { area: "barberia", pendingService: true, serviceIds: [] }, NOW);
+    await t.assistant.handleMessage(message("Quiero agendar con Jessi mañana a las 4"));
+    expect(state.draft()).toMatchObject({ area: "spa", pendingService: false });
+    expect(t.sendText.mock.calls.at(-1)?.[1]).toContain("¿Qué servicio de Spa deseas?");
+    expect(t.executeTool).not.toHaveBeenCalled();
+  });
+
+  test("el catálogo que recibe Haiku excluye las etiquetas internas", async () => {
+    const t = makeAssistant([groq({ content: "Fade S/ 35" })], undefined, [FADE, { ...FADE, id: "x", name: "Por definir" }, { ...FADE, id: "y", name: "Por cotizar" }]);
+    await t.assistant.handleMessage(message("¿Qué servicios tienen?"));
+    const catalog = t.bodies()[0].messages[0].content.split("\n").find((line: string) => line.startsWith("CATÁLOGO. Servicios:"));
+    expect(catalog).toContain("Fade");
+    expect(catalog).not.toMatch(/por definir|por cotizar/i);
   });
 
   test("Sebastián conserva el servicio, la hora y el nombre y confirma la propuesta con texto natural", async () => {

@@ -582,8 +582,8 @@ export class ConversationAssistant implements AiAssistantPort {
     const chosenBarber = barbers.find((barber) => barber.id === (patch.barberId ?? draft?.barberId));
     const area = patch.area ?? (chosenBarber && primaryArea(chosenBarber)) ?? draft?.area;
     const genericCut = !groupIntent && !editing && !CANCEL_INTENT.test(plain) && !ASKS_FOR_SLOT.test(plain) &&
-      !patch.serviceIds?.length && (GENERIC_CUT.test(plain) || PENDING_CUT.test(plain));
-    if (area === "spa" && (genericCut || patch.pendingService || draft?.pendingService)) {
+      !patch.serviceIds?.length && !/\b(?:cuanto|precio|duracion|cuesta|demora|no quiero|no necesito)\b/u.test(plain) && (GENERIC_CUT.test(plain) || PENDING_CUT.test(plain));
+    if (area === "spa" && (genericCut || patch.pendingService || draft?.pendingService || (!patch.serviceIds?.length && !draft?.serviceIds?.length && ASKS_FOR_SLOT.test(plain)))) {
       const spaPatch = { ...patch, area: "spa" as const, pendingService: false, ...(patch.serviceIds?.length ? {} : { serviceIds: [] }) };
       await memory?.mergeDraft(phone, spaPatch, now);
       if (!patch.serviceIds?.length) return `${history.length === 0 ? INTRO + "\n" : ""}¿Qué servicio de Spa deseas? Necesito saberlo para reservar.`;
@@ -889,7 +889,9 @@ export class ConversationAssistant implements AiAssistantPort {
     if (pending) await this.deps.memory?.savePending(phone, pending, now);
     try {
       const visible = (typeof reply === "string" ? readProposalTurn(reply).text : reply.text).replace(/\bpor definir\b/giu, "a elegir con el barbero").replace(/\bpor cotizar\b/giu, "precio según el servicio");
-      await this.deps.messaging.sendText(phone, conciseReply(visible));
+      const askedDuration = /\b(?:cuanto (?:dura|demora|tarda)|cuantos minutos|duracion)\b/u.test(normalizeText(text));
+      const publicText = askedDuration ? visible : visible.replace(/\s*\(\s*\d+\s*(?:minutos?|min)\.?\s*\)/giu, "").replace(/\b\d+\s*(?:minutos?|min)\b(?!\s+(?:antes|despues|después|de antelaci[oó]n))/giu, "").replace(/[ \t]{2,}/g, " ");
+      await this.deps.messaging.sendText(phone, conciseReply(publicText));
     } catch (error) {
       if (pending) await this.deps.memory?.clearPending(phone);
       await this.recordIncoming(phone, text, now);

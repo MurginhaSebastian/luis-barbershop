@@ -447,11 +447,11 @@ describe("reservar_cita", () => {
   test("una reserva individual Por definir exige aceptación, guarda nota y verifica la cita de 50 min", async () => {
     const args = { customerName: "Nombre de Thiago", serviceIds: [], pendingService: true, notes: "Está durmiendo, luego digo qué corte", barberId: null, startTime: shopIso(lima("11:00")) };
     const proposed = await call("reservar_cita", args, { ...me(), prepareBooking: true });
-    expect(proposed).toMatchObject({ ok: false, error: "BOOKING_OFFER", message: expect.stringContaining("Por definir (50 min)"), data: { booking: { barberId: LUIS, customerName: "Thiago", notes: args.notes } } });
+    expect(proposed).toMatchObject({ ok: false, error: "BOOKING_OFFER", message: expect.stringContaining("Elige el corte con tu barbero"), data: { booking: { barberId: LUIS, customerName: "Thiago", notes: args.notes } } });
     expect(w.appointments.size).toBe(0);
     if (proposed.ok) throw new Error("Propuesta inesperada");
     const result = await call("reservar_cita", (proposed.data as { booking: unknown }).booking);
-    expect(result).toMatchObject({ ok: true, data: { verifiedBooking: true, appointmentId: expect.any(String), appointment: { notes: args.notes, services: ["Por definir"], pendingService: true, durationMinutes: 50 } } });
+    expect(result).toMatchObject({ ok: true, data: { verifiedBooking: true, appointmentId: expect.any(String), appointment: { notes: args.notes, services: ["Corte a elegir con el barbero"], pendingService: true, durationMinutes: 50 } } });
     expect([...w.appointments.values()][0]).toMatchObject({ notes: args.notes, isServicePendingDefinition: true });
     expect(w.appointments.size).toBe(1);
   });
