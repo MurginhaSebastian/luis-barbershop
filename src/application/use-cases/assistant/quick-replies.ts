@@ -41,7 +41,7 @@ const OFFTOPIC =
 export function isNaturalAcknowledgement(text: string): boolean {
   const words = plain(text).replace(/[\p{P}\p{Extended_Pictographic}\uFE0F\u200D]/gu, " ").trim();
   if (!words) return /\p{Extended_Pictographic}/u.test(text);
-  return /^(?:ok(?:ay)?|vale|listo|gracias|genial|si|ya|confirmo|confirmado|de acuerdo|dale|bacan|perfecto)(?:\s+(?:ok(?:ay)?|vale|listo|gracias|genial|si|ya|confirmo|confirmado|de acuerdo|dale|bacan|perfecto))*$/u.test(words);
+  return /^(?:ok(?:ay)?|vale|listo|gracias|genial|si|ya|confirmo(?: reserva)?|confirmado|de acuerdo|dale|bacan|perfecto)(?:\s+(?:ok(?:ay)?|vale|listo|gracias|genial|si|ya|confirmo(?: reserva)?|confirmado|de acuerdo|dale|bacan|perfecto))*$/u.test(words);
 }
 
 export function isPromptInjection(text: string): boolean {

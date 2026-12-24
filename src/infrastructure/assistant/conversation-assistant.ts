@@ -348,7 +348,7 @@ export class ConversationAssistant implements AiAssistantPort {
   ): Promise<{ reply: string; mutated?: boolean } | null> {
     const plain = normalizeText(text);
     const context = { verifiedPhone: phone, now };
-    if (/^(?:(?:si|confirmo|confirmado|de acuerdo|ok|dale|bacan|👍)[\s.,!¡]*)+$/u.test(plain)) {
+    if (/^(?:(?:si|confirmo(?: reserva)?|confirmado|de acuerdo|ok|dale|bacan|👍)[\s.,!¡]*)+$/u.test(plain)) {
       if (await this.deps.pause.active(phone)) return null;
       if (this.deps.memory) {
         const action = await this.deps.memory.takePending(phone, now);
