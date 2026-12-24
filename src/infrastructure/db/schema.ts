@@ -317,3 +317,12 @@ export const ownerAlertReviews = pgTable("owner_alert_reviews", {
   primaryKey({ columns: [t.kind, t.subjectId, t.eventAt] }),
   check("owner_alert_reviews_kind", sql`${t.kind} in ('report', 'waiting-void', 'cut-void', 'short-cut')`),
 ]);
+
+export const ownerServiceAudits = pgTable("owner_service_audits", {
+  id: uuid().primaryKey().defaultRandom(),
+  actorId: uuid("actor_id").notNull().references(() => barbers.id),
+  serviceId: uuid("service_id").notNull(),
+  changedAt: instant("changed_at").notNull(),
+  before: jsonb(),
+  after: jsonb().notNull(),
+});

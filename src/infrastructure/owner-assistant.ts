@@ -1,3 +1,6 @@
+import { randomUUID } from "node:crypto";
+import { DrizzleOwnerServiceRepository } from "./db/repositories/owner-service-repository";
+import { formatPrice } from "@/presentation/lib/format";
 import { capacitySlot } from "@/core/scheduling/capacity";
 import { DrizzleCapacityRepository } from "./db/repositories/capacity-repository";
 import type { OwnerAction } from "@/application/use-cases/assistant/owner-action";
@@ -62,6 +65,7 @@ export function getOwnerAssistant(config: WhatsAppConfig & { ownerPhone: string 
   const capacity = new DrizzleCapacityRepository(db);
   const services = new DrizzleServiceRepository(db);
   const appointments = new DrizzleAppointmentRepository(db);
+  const serviceChanges = new DrizzleOwnerServiceRepository(db);
   const changes = new DrizzleOwnerAppointmentRepository(db);
   const customers = new DrizzleCustomerRepository(db);
   const processed = new DrizzleProcessedMessageRepository(db);
@@ -88,7 +92,7 @@ export function getOwnerAssistant(config: WhatsAppConfig & { ownerPhone: string 
     context: async (now) => {
       const actor = await ownerActor();
       const [stations, catalog, agenda, waiting, future] = await Promise.all([
-        staff.listActiveStations(), services.findAllActive(), cases.getAgenda.execute({ date: shopDateOf(now) }), queue.list(), upcoming(now),
+        staff.listActiveStations(), services.findAll(), cases.getAgenda.execute({ date: shopDateOf(now) }), queue.list(), upcoming(now),
       ]);
       const statuses = await Promise.all(stations.map(async (profile) => {
         const day = await cases.getStationDay.execute(actor, profile, now);
@@ -96,7 +100,7 @@ export function getOwnerAssistant(config: WhatsAppConfig & { ownerPhone: string 
       }));
       return JSON.stringify({
         now: localTime(now), date: shopDateOf(now), team: statuses,
-        services: catalog.map(({ id, name, area, durationMinutes }) => ({ id, name, area, durationMinutes })),
+        services: catalog.map(({ id, name, area, durationMinutes, priceCents, active }) => ({ id, name, area, durationMinutes, priceCents, active })),
         agenda: agenda.items.map(({ customerName, barberName, start, status, services }) => ({ customerName, barberName, start, status, services })),
         editableAppointments: future.map((appointment) => ({ id: appointment.id, groupId: appointment.groupId, customerName: appointment.customerName, barberId: appointment.barberId, start: appointment.slot.start.toISOString() })),
         waiting: waiting.map(({ name, staffId, area, durationMinutes }) => ({ name, staffId, area, durationMinutes })),
@@ -137,6 +141,19 @@ export function getOwnerAssistant(config: WhatsAppConfig & { ownerPhone: string 
         const slot = capacitySlot(action, now);
         return { action, expectedCapacityDate: shopDateOf(now), summary: `Entendí: pausar nuevos cortes · ${target} · ${localTime(slot.start)} a ${localTime(slot.end)}. Las citas y esperas existentes se mantienen.` };
       }
+      if (action.kind === "service") {
+        const catalog = await services.findAll();
+        const matches = catalog.filter((service) => (action.serviceId ? service.id === action.serviceId : normalize(service.name) === normalize(action.name)) && (!action.area || service.area === action.area));
+        if (action.operation === "update" && matches.length !== 1) throw new Error("Indica el servicio exacto y su área.");
+        if (action.operation === "create" && (!action.area || action.priceCents === undefined || action.durationMinutes === undefined)) throw new Error("Indica área, precio y duración.");
+        const before = action.operation === "update" ? matches[0] : null;
+        const after = { id: before?.id ?? randomUUID(), name: before?.name ?? action.name, area: before?.area ?? action.area!, priceCents: action.priceCents ?? before!.priceCents, durationMinutes: action.durationMinutes ?? before!.durationMinutes, active: action.active ?? before?.active ?? true };
+        const serviceChange = { before, after };
+        if (!await serviceChanges.change(actor, serviceChange, now, true)) throw new Error("El servicio cambió. Solicita otra propuesta.");
+        const describe = (service: typeof after) => `${service.name} · ${service.area} · ${formatPrice(service.priceCents)} · ${service.durationMinutes} min · ${service.active ? "Visible" : "Oculto"}`;
+        const warning = before && !after.active ? "\nLas citas existentes se mantienen; revisa las citas futuras." : "";
+        return { action, serviceChange, summary: `Antes → después:\n${before ? describe({ ...before, area: before.area ?? "barberia" }) : "Servicio nuevo"}\n→ ${describe(after)}${warning}` };
+      }
       if (action.kind === "appointment") {
         appointmentChange(action);
         const options = appointmentOptions(action, await upcoming(now));
@@ -166,7 +183,7 @@ export function getOwnerAssistant(config: WhatsAppConfig & { ownerPhone: string 
       const conflicts = affected.length ? "\nRequiere aviso manual: " + affected.map((item) => item.name + (item.alternatives.length ? " (alternativas: " + item.alternatives.map((a) => a.name).join(", ") + ")" : "")).join("; ") : "";
       return { action, summary: `Entendí: ${name} · ${action.reason} · ${action.quick ? "hoy" : action.from + " a " + action.to}${conflicts}`, acknowledgedIds: affected.map((item) => item.id) };
     },
-    execute: async ({ action, acknowledgedIds, expectedBarberIds, expectedDurations, expectedCapacityDate, appointmentSnapshots, choices }, now) => {
+    execute: async ({ action, acknowledgedIds, expectedBarberIds, expectedDurations, expectedCapacityDate, appointmentSnapshots, choices, serviceChange }, now) => {
       const actor = await ownerActor();
       if (choices) throw new Error("Elige primero una opción.");
       if (action.kind === "booking") {
@@ -185,6 +202,10 @@ export function getOwnerAssistant(config: WhatsAppConfig & { ownerPhone: string 
         if (expectedCapacityDate !== shopDateOf(now)) throw new Error("La propuesta correspondía a otro día. Solicita una nueva pausa.");
         await capacity.pause(action, now);
         return "Cupo lleno: nuevos cortes pausados.";
+      }
+      if (action.kind === "service") {
+        if (!serviceChange || !await serviceChanges.change(actor, serviceChange, now)) throw new Error("El servicio cambió. Solicita otra propuesta.");
+        return "Cambio de servicio registrado.";
       }
       if (action.kind === "appointment") {
         if (!appointmentSnapshots?.length || !await changes.change(actor, appointmentSnapshots, appointmentChange(action, action.wholeGroup ? action.groupId : undefined), now)) throw new Error("El horario ya no está disponible o las citas cambiaron. Solicita una nueva propuesta.");
