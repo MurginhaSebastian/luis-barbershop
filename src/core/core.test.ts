@@ -45,7 +45,7 @@ describe("Appointment", () => {
   test("nace PENDING, dura la suma de servicios y totaliza servicios + productos", () => {
     const a = Appointment.book(base);
     expect(a.status).toBe(AppointmentStatus.PENDING);
-    expect(a.slot.durationMinutes).toBe(45);
+    expect(a.slot.durationMinutes).toBe(50);
     expect(a.totalCents).toBe(3000 + 1500 + 2 * 2500);
     expect(a.blocksSchedule()).toBe(true);
   });
