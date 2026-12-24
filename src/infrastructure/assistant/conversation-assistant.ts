@@ -578,6 +578,17 @@ export class ConversationAssistant implements AiAssistantPort {
     ]);
     let draft = remembered?.draft;
     let pending = remembered?.pending;
+    const isMidnight = Number(shopTime(now).slice(0, 2)) < 5;
+    const relativeDate = /\b(?:hoy|manana)\b/u.test(plain) && patch.date;
+    if (!groupIntent && !editing && !pending && memory && isMidnight && relativeDate && draft?.date && draft.date !== patch.date && !draft.awaitingMidnightDate) {
+      const today = shopDateOf(now);
+      const humanDay = (date: string) => new Intl.DateTimeFormat("es-PE", { weekday: "long", day: "numeric", month: "short", timeZone: "America/Lima" }).format(shopInstant(date, 720));
+      const { date: _date, ...rest } = patch;
+      void _date;
+      await memory.mergeDraft(phone, { ...rest, awaitingMidnightDate: true }, now);
+      return `Como ya pasó medianoche, hoy es ${humanDay(today)}. ¿Lo quieres para hoy ${humanDay(today)} o mañana ${humanDay(addDays(today, 1))}?`;
+    }
+    if (relativeDate && draft?.awaitingMidnightDate) patch.awaitingMidnightDate = false;
     const style = resolveBarberStyle(text, services);
     if (!groupIntent && !editing && !patch.pendingService && style && "choices" in style) {
       if (Object.keys(patch).length) await memory?.mergeDraft(phone, patch, now);
@@ -664,7 +675,7 @@ export class ConversationAssistant implements AiAssistantPort {
     }
     const bookingIntent = !groupIntent && !editing && !CANCEL_INTENT.test(plain) && !ASKS_FOR_SLOT.test(plain) &&
       (patch.pendingService || !/\b(?:si|o|sino|no|quizas|tal vez)\b/u.test(plain)) &&
-      (!!patch.customerName || patch.pendingService || (Object.keys(patch).length > 0 && BOOK_CUT.test(plain)));
+      (!!patch.customerName || patch.pendingService || !!patch.time || !!patch.date || (Object.keys(patch).length > 0 && BOOK_CUT.test(plain)));
     if (memory && !pending && bookingIntent && (draft?.serviceIds?.length || draft?.pendingService) && draft.time && draft.customerName &&
       (draft.date || !/\b(?:proxim[oa]|semana)\b|\d{1,2}\/\d{1,2}/u.test(plain))) {
       if (await this.deps.pause.active(phone)) return "";
@@ -723,7 +734,7 @@ export class ConversationAssistant implements AiAssistantPort {
             messages.push({ role: "user", content: "Control del sistema: no hagas una confirmación en texto libre. Si sabes servicio, hora y nombre, llama a reservar_cita ahora. Si falta algo, pregunta solo por ese dato." });
             continue;
           }
-          const missing = [!draft?.serviceIds?.length && "el corte", !draft?.time && "la hora", !draft?.customerName && "tu nombre"].filter(Boolean);
+          const missing = [!draft?.pendingService && !draft?.serviceIds?.length && "el corte", !draft?.time && "la hora", !draft?.customerName && "tu nombre"].filter(Boolean);
           return missing.length ? `Para separar el turno me falta ${missing.join(", ")}.` : "Todavía no pude separar ese turno. ¿Te reviso otra hora?";
         }
         // WhatsApp marca la negrita con un solo asterisco.
@@ -930,6 +941,8 @@ function draftFromText(
   const style = resolveBarberStyle(text, services);
   if (!serviceIds.length && style && "service" in style) serviceIds = [style.service.id];
   const pendingService = PENDING_CUT.test(plain) && !serviceIds.length;
+  const explicitArea = /\b(?:barberia|caballero)\b/u.test(plain) ? "barberia" : /\b(?:spa|estilista)\b/u.test(plain) ? "spa" : undefined;
+  const area = explicitArea ?? (style && "service" in style ? style.service.area ?? "barberia" : undefined);
   const notes = pendingService || (style && "service" in style && /\b(?:taper|buzz cut|ondulado|desvanecido|degradado|low fade|mid fade|high fade)\b/u.test(plain)) ? text.trim().slice(0, 500) : undefined;
   const lines = plain.split("\n").map((line) => line.trim());
   const barber = barbers.find((item) => {
@@ -950,11 +963,13 @@ function draftFromText(
   const clock = /(?:^[ \t]*|\ba las? )([01]?\d|2[0-3])(?::([0-5]\d))?[ \t]*([ap])?\.?[ \t]*m?\.?(?=\s|[?!,;.]|$)/m.exec(plain) ??
     /\b([01]?\d|2[0-3])(?::([0-5]\d))?[ \t]*([ap])\.?[ \t]*m\b/u.exec(plain);
   const hour = clock ? Number(clock[1]) : -1;
-  const time = clock && (clock[3] ? hour >= 1 && hour <= 12 : hour === 0 || hour > 12 || clock[1].startsWith("0"))
-    ? String(clock[3] ? hour % 12 + (clock[3] === "p" ? 12 : 0) : hour).padStart(2, "0") + ":" + (clock[2] ?? "00") : undefined;
+  const morning = /\b(?:de la manana|en la manana|temprano|madrugada)\b/u.test(plain);
+  const time = clock && (clock[3] ? hour >= 1 && hour <= 12 : hour >= 0)
+    ? String(clock[3] ? hour % 12 + (clock[3] === "p" ? 12 : 0) : !morning && !clock[1].startsWith("0") && hour >= 1 && hour <= 7 ? hour + 12 : hour).padStart(2, "0") + ":" + (clock[2] ?? "00") : undefined;
   const rawName = /(?:^|\b)(?:a nombre de|nombre de|me llamo|mi nombre es|soy)\s+([\p{L}][\p{L} '-]{1,58})(?=$|[.,!?;\n])/iu.exec(text)?.[1];
   const name = rawName && cleanCapturedCustomerName(rawName);
   return {
+    ...(area && { area }),
     ...(serviceIds.length && { serviceIds, pendingService: false }), ...(pendingService && { serviceIds: [], pendingService: true }), ...(notes && { notes }),
     ...(barber ? { barberId: barber.id } : anyBarber ? { barberId: null } : {}),
     ...(date && { date }),

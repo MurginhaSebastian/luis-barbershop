@@ -1,7 +1,10 @@
 import type { GroupBookingInput } from "@/application/use-cases/booking/book-group";
 import type { AppointmentProposal } from "@/application/use-cases/assistant/bot-tool-executor";
+import type { ServiceArea } from "@/core/entities/catalog";
 
 export interface BookingDraft {
+  area?: ServiceArea;
+  awaitingMidnightDate?: boolean;
   serviceIds?: string[];
   barberId?: string | null;
   date?: string;
