@@ -186,7 +186,7 @@ describe("listar_catalogo_y_mis_citas", () => {
           {
             id: id(31),
             startTime: "2026-11-12T11:00:00-05:00",
-            endTime: "2026-11-12T11:50:00-05:00",
+            endTime: "2026-11-12T11:30:00-05:00",
             when: expect.stringContaining("11:00"),
             status: "PENDING",
             barberName: "Luis",
@@ -194,7 +194,7 @@ describe("listar_catalogo_y_mis_citas", () => {
             serviceIds: [CORTE],
             createdAt: "2026-11-01T00:00:00.000Z",
             pendingService: false,
-            durationMinutes: 50,
+            durationMinutes: 30,
             price: "S/ 30",
             services: ["Corte"],
           },
@@ -241,11 +241,11 @@ describe("consultar_huecos_dinamicos", () => {
   test("la duración es la suma de los servicios y las horas van en hora de Lima con su desfase", async () => {
     w.book(id(31), OTHER, lima("10:00"));
     const result = await call("consultar_huecos_dinamicos", { serviceIds: [CORTE, CEJAS], date: "2026-11-12", barberId: LUIS });
-    expect(result).toMatchObject({ ok: true, data: { date: "2026-11-12", totalDurationMinutes: 50 } });
+    expect(result).toMatchObject({ ok: true, data: { date: "2026-11-12", totalDurationMinutes: 45 } });
     const { slots } = (result as { data: { slots: { startTime: string; time: string }[] } }).data;
-    // 10:50 justo al terminar la cita de 10:00; devuelve hasta tres opciones.
-    expect(slots.map((s) => s.time)).toEqual(["10:50", "11:00", "11:30"]);
-    expect(slots[0].startTime).toBe("2026-11-12T10:50:00-05:00");
+    // 10:30 justo al terminar la cita de 10:00; devuelve hasta tres opciones.
+    expect(slots.map((s) => s.time)).toEqual(["10:30", "11:00", "11:30"]);
+    expect(slots[0].startTime).toBe("2026-11-12T10:30:00-05:00");
   });
 
   type FranjaData = { slots: { time: string }[]; noSlotsInFranja?: boolean; otherSlots?: { time: string }[] };
@@ -390,7 +390,7 @@ describe("aviso de que no podrá asistir hoy", () => {
     w.book(id(31), ME, lima("11:00"));
     w.book(id(32), ME, lima("12:00"));
     expect(await call("cancelar_cita", {}, { ...me(), todayOnly: true })).toMatchObject({
-      error: "MULTIPLE_APPOINTMENTS_FOUND", message: expect.stringContaining("11:00 a. m. o 12:00 p. m."),
+      error: "MULTIPLE_APPOINTMENTS_FOUND", message: expect.stringContaining("11:00 o 12:00"),
     });
     expect([statusOf(id(31)), statusOf(id(32))]).toEqual([AppointmentStatus.PENDING, AppointmentStatus.PENDING]);
   });
@@ -438,7 +438,7 @@ describe("reservar_cita", () => {
   test("preparar la confirmación muestra la hora local sin crear una cita", async () => {
     const args = { customerName: "Willy", serviceIds: [CORTE], barberId: LUIS, startTime: "2026-11-12T16:00:00Z" };
     const result = await call("reservar_cita", args, { ...me(), prepareBooking: true });
-    expect(result).toMatchObject({ ok: false, error: "BOOKING_OFFER", message: expect.stringContaining("hoy jueves, 12 nov. a las 11:00 a. m.") });
+    expect(result).toMatchObject({ ok: false, error: "BOOKING_OFFER", message: expect.stringContaining("hoy jueves, 12 nov. a las 11:00") });
     expect(JSON.stringify(result.ok ? "" : result.message)).not.toContain("2026-11-12");
     expect(result).toMatchObject({ message: expect.stringContaining("Precio: S/ 30") });
     expect(w.appointments.size).toBe(0);
@@ -591,7 +591,7 @@ describe("confirmar_asistencia", () => {
     const result = await call("confirmar_asistencia");
     expect(result).toMatchObject({ ok: false, error: "SLOT_ALREADY_TAKEN_BY_ANOTHER_CUSTOMER" });
     const { nextSlots } = (result as { data: { nextSlots: { time: string }[] } }).data;
-    expect(nextSlots.map((s) => s.time)).toEqual(["10:50", "11:00", "11:30"]);
+    expect(nextSlots.map((s) => s.time)).toEqual(["10:30", "11:00", "11:30"]);
   });
 
   test("sin nada que confirmar no dice que otro tomó su hora: NO_APPOINTMENTS_TO_CONFIRM", async () => {

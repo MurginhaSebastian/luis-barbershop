@@ -8,7 +8,7 @@ import type { ChangeStatusAction } from "./appointment-actions";
 import { PendingColumn } from "./pending-column";
 
 /** Calendario a la izquierda; a su lado, la cita elegida, lo que espera respuesta (de cualquier día) y los avisos (`extra`). */
-export function AgendaView(props: { agenda: Agenda; date: string; today: string; changeStatus: ChangeStatusAction; stations?: { staffId: string; name: string; area: string }[]; extra?: ReactNode }) {
+export function AgendaView(props: { agenda: Agenda; date: string; today: string; changeStatus: ChangeStatusAction; changeAgenda?: (input: unknown) => Promise<{ error?: string }>; stations?: { staffId: string; name: string; area: string }[]; extra?: ReactNode }) {
   const { agenda } = props;
   const [selected, setSelected] = useState<{ id: string; anchor?: HTMLElement } | null>(null);
   const open = (id: string, anchor?: HTMLElement) => setSelected({ id, anchor });
@@ -22,7 +22,7 @@ export function AgendaView(props: { agenda: Agenda; date: string; today: string;
       </section>
       <div className="flex min-w-0 flex-col gap-6 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto">
         {/* En escritorio la ficha es la tarjeta "Cita seleccionada" de esta columna; en el móvil, una hoja inferior. */}
-        <AppointmentDialog item={item} anchor={selected?.anchor} onClose={() => setSelected(null)} changeStatus={props.changeStatus} group={item?.groupId ? [...new Map([...agenda.items, ...agenda.pending].filter((member) => member.groupId === item.groupId).map((member) => [member.id, member])).values()] : []} onOpen={open} today={props.today} stations={props.stations} />
+        <AppointmentDialog item={item} anchor={selected?.anchor} onClose={() => setSelected(null)} changeStatus={props.changeStatus} group={item?.groupId ? [...new Map([...agenda.items, ...agenda.pending].filter((member) => member.groupId === item.groupId).map((member) => [member.id, member])).values()] : []} onOpen={open} today={props.today} stations={props.stations} changeAgenda={props.changeAgenda} />
         <aside aria-labelledby="pendientes" className="min-w-0">
           <PendingColumn items={agenda.pending} changeStatus={props.changeStatus} onOpen={open}>
             {props.extra}

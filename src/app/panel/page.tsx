@@ -23,7 +23,7 @@ import { StationShare } from "@/presentation/components/panel/station-share";
 import { StationTimeline } from "@/presentation/components/panel/station-timeline";
 import { stationLinks } from "@/presentation/lib/station-links";
 import type { StaffSession } from "@/core/entities/staff-access";
-import { changeStatusAction } from "./actions";
+import { changeStatusAction, changeAgendaAppointmentAction } from "./actions";
 import { sendTestPushAction, subscribePushAction, unsubscribePushAction } from "./push-actions";
 import { requireOwner } from "./session";
 
@@ -61,6 +61,7 @@ async function Panel({ searchParams }: Pick<PageProps<"/panel">, "searchParams">
         date={date}
         today={today}
         changeStatus={changeStatusAction}
+        changeAgenda={changeAgendaAppointmentAction}
         stations={stations.map(({ staffId, name, area }) => ({ staffId, name, area }))}
         extra={
           <PushToggle

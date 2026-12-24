@@ -1,6 +1,5 @@
 "use client";
 
-import { changeAgendaAppointmentAction } from "@/app/panel/actions";
 import { useRouter } from "next/navigation";
 import { X } from "lucide-react";
 import { useLayoutEffect, useRef, useState, useTransition } from "react";
@@ -18,7 +17,7 @@ const DESKTOP = "(min-width: 1024px)";
  * Ficha de una cita: un `<dialog>` nativo. En escritorio es no modal (`show()`) y ocupa su sitio en la columna derecha,
  * como "Cita seleccionada"; en el móvil es modal (`showModal()`, una hoja inferior con foco atrapado y fondo).
  */
-export function AppointmentDialog(props: { item?: AgendaItem; anchor?: HTMLElement; onClose: () => void; changeStatus: ChangeStatusAction; group?: AgendaItem[]; onOpen?: (id: string) => void; today?: string; stations?: { staffId: string; name: string; area: string }[] }) {
+export function AppointmentDialog(props: { item?: AgendaItem; anchor?: HTMLElement; onClose: () => void; changeStatus: ChangeStatusAction; group?: AgendaItem[]; onOpen?: (id: string) => void; today?: string; changeAgenda?: (input: unknown) => Promise<{ error?: string }>; stations?: { staffId: string; name: string; area: string }[] }) {
   const router = useRouter();
   const [error, setError] = useState<string>();
   const [pending, transition] = useTransition();
@@ -105,11 +104,11 @@ export function AppointmentDialog(props: { item?: AgendaItem; anchor?: HTMLEleme
           {!!props.group?.length && <section className="mt-3 rounded-sm border border-light-outline p-3">
             <p className="font-semibold">Total del grupo · {formatPrice(props.group.filter((member) => member.status !== "CANCELLED").reduce((sum, member) => sum + member.totalCents, 0))}{props.group.some((member) => member.priceOnSite) && " + por cotizar"}</p>
             <ul>{props.group.map((member) => <li key={member.id}><button type="button" className="underline text-sm" disabled={member.id === item.id} onClick={() => { setError(undefined); props.onOpen?.(member.id); }}>{member.groupLabel} · {member.customerName}</button></li>)}</ul>
-            {!finished && <button type="button" disabled={pending} className="mt-2 rounded border p-2 text-destructive" onClick={() => { if (window.confirm("¿Cancelar todo el grupo?")) transition(async () => setError((await changeAgendaAppointmentAction({ id: item.id, wholeGroup: true, start: null })).error)); }}>Cancelar todo el grupo</button>}
+            {!finished && <button type="button" disabled={pending} className="mt-2 rounded border p-2 text-destructive" onClick={() => { if (window.confirm("¿Cancelar todo el grupo?")) transition(async () => setError((await props.changeAgenda!({ id: item.id, wholeGroup: true, start: null })).error)); }}>Cancelar todo el grupo</button>}
           </section>}
           {!finished && item.staffId && props.today && <>
             {new Intl.DateTimeFormat("en-CA", { timeZone: "America/Lima", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(item.start)) === props.today && <button type="button" disabled={pending} className="mt-3 rounded border p-2" onClick={() => transition(async () => { const response = await fetch("/api/panel/stations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "seat", staffId: item.staffId, appointmentId: item.id }) }); const result = await response.json(); setError(result.error); if (response.ok) router.refresh(); })}>Sentar en silla</button>}
-            <details className="mt-3"><summary className="cursor-pointer underline">Editar / Reasignar</summary><form className="grid gap-2" onSubmit={(event) => { event.preventDefault(); const form = new FormData(event.currentTarget); const date = String(form.get("start")); const barberId = String(form.get("barberId")); if (date && window.confirm("¿Cambiar fecha y hora de la cita?")) transition(async () => setError((await changeAgendaAppointmentAction({ id: item.id, wholeGroup: false, start: date + ":00-05:00", barberId: barberId || undefined })).error)); }}><label>Nueva fecha y hora<input required name="start" type="datetime-local" className="block w-full border p-2" /></label><label>Profesional<select name="barberId" defaultValue={item.staffId} className="block w-full border p-2">{props.stations?.filter((station) => station.area === props.stations?.find((current) => current.staffId === item.staffId)?.area).map((station) => <option key={station.staffId} value={station.staffId}>{station.name}</option>)}</select></label><button type="submit" disabled={pending} className="rounded border p-2">Guardar cambio</button></form></details>
+            <details className="mt-3"><summary className="cursor-pointer underline">Editar / Reasignar</summary><form className="grid gap-2" onSubmit={(event) => { event.preventDefault(); const form = new FormData(event.currentTarget); const date = String(form.get("start")); const barberId = String(form.get("barberId")); if (date && window.confirm("¿Cambiar fecha y hora de la cita?")) transition(async () => setError((await props.changeAgenda!({ id: item.id, wholeGroup: false, start: date + ":00-05:00", barberId: barberId || undefined })).error)); }}><label>Nueva fecha y hora<input required name="start" type="datetime-local" className="block w-full border p-2" /></label><label>Profesional<select name="barberId" defaultValue={item.staffId} className="block w-full border p-2">{props.stations?.filter((station) => station.area === props.stations?.find((current) => current.staffId === item.staffId)?.area).map((station) => <option key={station.staffId} value={station.staffId}>{station.name}</option>)}</select></label><button type="submit" disabled={pending} className="rounded border p-2">Guardar cambio</button></form></details>
           </>}
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <AppointmentActions item={item} changeStatus={props.changeStatus} />

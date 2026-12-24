@@ -120,16 +120,16 @@ const reserve = (overrides: Partial<Parameters<CreateAppointmentUseCase["execute
 const book = async (overrides: Parameters<typeof reserve>[0] = {}) => (await reserve(overrides)).appointment;
 
 describe("GetAvailableSlotsUseCase", () => {
-  test("un servicio corto de barbería reserva 50 minutos y uno largo mantiene su duración", async () => {
+  test("un servicio corto de barbería conserva 15 minutos y uno largo mantiene su duración", async () => {
     repos.data.services.push({ id: "diseno", name: "Diseno", durationMinutes: 80, priceCents: 5000, active: true });
     const short = await getSlots.execute({ barberId: "b1", serviceIds: ["cejas"], date: DATE });
-    expect(short[0].durationMinutes).toBe(50);
+    expect(short[0].durationMinutes).toBe(15);
     const appointment = await book({ serviceIds: ["cejas"] });
-    expect(appointment.slot.durationMinutes).toBe(50);
+    expect(appointment.slot.durationMinutes).toBe(15);
     expect(appointment.services[0].durationMinutes).toBe(15);
     const long = await getSlots.execute({ barberId: "b1", serviceIds: ["diseno"], date: DATE });
     expect(long[0].durationMinutes).toBe(80);
-    expect(long[0].start).toEqual(appointment.slot.end);
+    expect(long[0].start).toEqual(utc("15:30"));
   });
 
   test("SPA conserva la duración real en disponibilidad y al crear la cita", async () => {
@@ -146,14 +146,14 @@ describe("GetAvailableSlotsUseCase", () => {
     expect(starts(slots)).toEqual(["15:00", "15:30", "16:00", "16:30", "17:00"]);
   });
 
-  test("tras una cita de 50 min (corte + cejas) la siguiente puede empezar justo al terminar", async () => {
+  test("tras una cita de 45 min se mantiene la grilla de horarios", async () => {
     const first = await book({ serviceIds: ["corte", "cejas"] });
-    expect(first.slot.end).toEqual(utc("15:50"));
+    expect(first.slot.end).toEqual(utc("15:45"));
     // El siguiente pide 75 min (corte + barba + cejas): a las 15:50 cabe, y a las 16:00 también.
     const slots = await getSlots.execute({ barberId: "b1", serviceIds: ["corte", "barba", "cejas"], date: DATE });
-    expect(starts(slots)).toEqual(["15:50", "16:00", "16:30"]);
-    const packed = await book({ serviceIds: ["corte", "barba", "cejas"], start: utc("15:50"), customer: { name: "Otro", phone: "900000002" } });
-    expect(packed.slot.end).toEqual(utc("17:05"));
+    expect(starts(slots)).toEqual(["16:00", "16:30"]);
+    const packed = await book({ serviceIds: ["corte", "barba", "cejas"], start: utc("16:00"), customer: { name: "Otro", phone: "900000002" } });
+    expect(packed.slot.end).toEqual(utc("17:15"));
   });
 
   test("las citas activas ocupan el hueco y las canceladas lo liberan", async () => {
@@ -164,17 +164,17 @@ describe("GetAvailableSlotsUseCase", () => {
 
     const slots = await getSlots.execute({ barberId: "b1", serviceIds: ["corte"], date: DATE });
     expect(taken.status).toBe(AppointmentStatus.PENDING);
-    expect(starts(slots)).toEqual(["16:20", "16:30", "17:00"]);
+    expect(starts(slots)).toEqual(["15:00", "16:00", "16:30", "17:00", "17:30"]);
     // La agenda de otro barbero no se ve afectada.
-    expect(await getSlots.execute({ barberId: "b2", serviceIds: ["corte"], date: DATE })).toHaveLength(5);
+    expect(await getSlots.execute({ barberId: "b2", serviceIds: ["corte"], date: DATE })).toHaveLength(6);
   });
 
   test("bloqueos del barbero y de toda la barbería", async () => {
     repos.data.blocks.push({ barberId: "b1", slot: TimeSlot.create(utc("15:00"), utc("16:00")) });
     repos.data.blocks.push({ barberId: null, slot: TimeSlot.create(utc("17:00"), utc("18:00")) });
 
-    expect(starts(await getSlots.execute({ barberId: "b1", serviceIds: ["corte"], date: DATE }))).toEqual(["16:00"]);
-    expect(starts(await getSlots.execute({ barberId: "b2", serviceIds: ["corte"], date: DATE }))).toEqual(["15:00", "15:30", "16:00"]);
+    expect(starts(await getSlots.execute({ barberId: "b1", serviceIds: ["corte"], date: DATE }))).toEqual(["16:00", "16:30"]);
+    expect(starts(await getSlots.execute({ barberId: "b2", serviceIds: ["corte"], date: DATE }))).toEqual(["15:00", "15:30", "16:00", "16:30"]);
   });
 
   test("día cerrado, barbero o servicio inexistente o inactivo", async () => {
@@ -227,7 +227,7 @@ describe("sin preferencia de barbero", () => {
     await book({ barberId: "b1", start: utc("16:00"), customer: { name: "Otro", phone: "900000003" } });
 
     const slots = await getSlots.execute({ barberId: null, serviceIds: ["corte"], date: DATE });
-    expect(starts(slots)).toEqual(["15:50", "16:00", "16:30", "16:50", "17:00"]);
+    expect(starts(slots)).toEqual(["15:30", "16:00", "16:30", "17:00", "17:30"]);
   });
 
   test("asigna al barbero con más huecos libres ese día", async () => {
@@ -397,14 +397,14 @@ describe("CreateAppointmentUseCase", () => {
 
   test("un celular no puede tener más de 2 citas activas", async () => {
     await book({ start: utc("15:00") });
-    const second = await book({ start: utc("15:50") });
-    await expect(book({ start: utc("16:40") })).rejects.toThrow(TooManyActiveAppointmentsError);
+    const second = await book({ start: utc("16:00") });
+    await expect(book({ start: utc("16:30") })).rejects.toThrow(TooManyActiveAppointmentsError);
 
     // Cancelar una libera el cupo; otro celular nunca se ve afectado.
     repos.data.appointments.splice(repos.data.appointments.indexOf(second), 1,
       Appointment.restore({ ...second, status: AppointmentStatus.CANCELLED }));
     await expect(book({ start: utc("16:00") })).resolves.toBeInstanceOf(Appointment);
-    await expect(book({ start: utc("16:50"), customer: { name: "Otro", phone: "900000002" } })).resolves.toBeInstanceOf(Appointment);
+    await expect(book({ start: utc("16:30"), customer: { name: "Otro", phone: "900000002" } })).resolves.toBeInstanceOf(Appointment);
   });
 
   test("producto inexistente", async () => {

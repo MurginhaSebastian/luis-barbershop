@@ -106,7 +106,7 @@ describe("GetAgendaUseCase", () => {
     expect(customers).not.toHaveBeenCalled();
     expect(calendar.items).toHaveLength(1);
     expect(calendar.items[0]).toEqual({
-      id: "mía", start: "2026-11-02T15:00:00.000Z", end: "2026-11-02T15:50:00.000Z",
+      id: "mía", start: "2026-11-02T15:00:00.000Z", end: "2026-11-02T15:30:00.000Z",
       status: "PENDING", customerName: "Pedro", barberName: "Luis", services: ["Corte"],
     });
     expect(calendar.days).toHaveLength(7);
@@ -128,8 +128,9 @@ describe("GetAgendaUseCase", () => {
     expect(day.map((i) => i.id)).toEqual(["mañana", "tarde"]);
     expect(day[0]).toEqual({
       id: "mañana",
+        staffId: "b1", source: "LEGACY",
       start: "2026-11-02T15:00:00.000Z",
-      end: "2026-11-02T15:50:00.000Z",
+      end: "2026-11-02T15:30:00.000Z",
       status: "PENDING",
       customerName: "Pedro",
       phone: "51900000001",

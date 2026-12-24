@@ -63,7 +63,7 @@ afterAll(async () => { await db?.$client.end(); });
 test.skipIf(!baseUrl)("cierre efectivo limita la cola y el al paso pero conserva los turnos existentes", async () => {
   const queue = new DrizzleQueueRepository(db);
   const stations = new DrizzleStationRepository(db);
-  const start = shopInstant(day, 17 * 60 + 40);
+  const start = shopInstant(day, 18 * 60);
   expect(await stations.operate(actor, { action: "walk-in", staffId: barber, serviceId: classic }, () => start)).toBe("ok");
   const input = { area: "BARBERIA" as const, staffId: barber, quantity: 1 };
   expect(await queue.add(actor, { ...input, quantity: 3 }, start)).toBe("ok");

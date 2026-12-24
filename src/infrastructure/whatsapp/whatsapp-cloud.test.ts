@@ -27,20 +27,20 @@ describe("WhatsAppCloudSender", () => {
   test("texto para clientes: medianoche, mediodía y horas de tarde", async () => {
     const { fetchImpl, sender: s } = sender();
     await s.sendText("51900000001", "00:00, 12:00, 17:00 o 21:00");
-    expect(sentBody(fetchImpl).text.body).toBe("12:00 a. m., 12:00 p. m., 5:00 p. m. o 9:00 p. m.");
+    expect(sentBody(fetchImpl).text.body).toBe("00:00, 12:00, 17:00 o 21:00");
   });
 
   test("normaliza sufijos contradictorios y deja estable una hora ya formateada", async () => {
     const { fetchImpl, sender: s } = sender();
     await s.sendText("51900000001", "14:00p.m., 14:30 o 2:30 p. m. | 00:00 AM y 12:00 am | 2026-11-16T14:00:00-05:00");
-    expect(sentBody(fetchImpl).text.body).toBe("2:00 p. m., 2:30 p. m. o 2:30 p. m. | 12:00 a. m. y 12:00 a. m. | 2026-11-16T14:00:00-05:00");
+    expect(sentBody(fetchImpl).text.body).toBe("14:00, 14:30 o 14:30 | 00:00 y 00:00 | 2026-11-16T14:00:00-05:00");
   });
 
   test("normaliza la hora en los parámetros del recordatorio", async () => {
     const { fetchImpl, sender: s } = sender();
     await s.sendTemplate("51900000001", "recordatorio_cita", ["Pedro", "14:30", "14:15p.m."]);
     expect(sentBody(fetchImpl).template.components[0].parameters.map((p: { text: string }) => p.text))
-      .toEqual(["Pedro", "2:30 p. m.", "2:15 p. m."]);
+      .toEqual(["Pedro", "14:30", "14:15"]);
   });
 
   test("plantilla: en el idioma con que se registró en Meta, con sus parámetros en orden", async () => {
@@ -49,7 +49,7 @@ describe("WhatsAppCloudSender", () => {
     expect(sentBody(fetchImpl).template).toEqual({
       name: "cita_vencida",
       language: { code: "es_PE" },
-      components: [{ type: "body", parameters: [{ type: "text", text: "Pedro" }, { type: "text", text: "lun 16 nov, 10:00 a. m." }] }],
+      components: [{ type: "body", parameters: [{ type: "text", text: "Pedro" }, { type: "text", text: "lun 16 nov, 10:00" }] }],
     });
   });
 

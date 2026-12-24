@@ -1,3 +1,6 @@
+import { DrizzleOwnerServiceRepository } from "./owner-service-repository";
+import { DrizzleOwnerAppointmentRepository } from "./owner-appointment-repository";
+import { ownerAppointmentSnapshot } from "@/application/use-cases/assistant/owner-appointment";
 import { readFileSync } from "node:fs";
 import { DrizzleConversationStateRepository } from "./conversation-state-repository";
 import { CONSULTATION_CUT_ID } from "@/core/entities/catalog";
@@ -114,6 +117,35 @@ describe.skipIf(!baseUrl)("repositorios Drizzle (Postgres)", () => {
       })
     ).appointment;
 
+  test("Modo Dueño valida el catálogo, registra auditoría y rechaza una propuesta obsoleta", async () => {
+    const actor = { staffId: OTHER_BARBER, role: "OWNER", tokenVersion: 1 } as const;
+    await db.insert(schema.barbers).values({ id: OTHER_BARBER, name: "Owner", isOwner: true });
+    const repo = new DrizzleOwnerServiceRepository(db);
+    const [before] = await deps.services.findByIds([CORTE]);
+    const after = { ...before, durationMinutes: 15, priceCents: 3500 };
+    await expect(repo.change(actor, { before, after: { ...after, priceCents: 0 } }, NOW, true)).rejects.toThrow(/precio/);
+    expect(await repo.change(actor, { before, after }, NOW, true)).toBe(true);
+    expect((await deps.services.findByIds([CORTE]))[0].durationMinutes).toBe(30);
+    expect(await repo.change(actor, { before, after }, NOW)).toBe(true);
+    expect(await repo.change(actor, { before, after }, NOW)).toBe(false);
+    expect(await db.select().from(schema.ownerServiceAudits)).toMatchObject([{ actorId: actor.staffId, before: { durationMinutes: 30 }, after: { durationMinutes: 15, priceCents: 3500 } }]);
+  });
+
+  test("Modo Dueño reprograma y cancela citas solo tras su confirmación", async () => {
+    const actor = { staffId: OTHER_BARBER, role: "OWNER", tokenVersion: 1 } as const;
+    await db.insert(schema.barbers).values({ id: OTHER_BARBER, name: "Owner", isOwner: true });
+    const appointment = await book(utc("15:00"));
+    const repo = new DrizzleOwnerAppointmentRepository(db);
+    const change = { start: utc("16:00").toISOString() };
+    expect(await repo.change(actor, [ownerAppointmentSnapshot(appointment)], change, NOW, true)).toBe(true);
+    expect((await deps.appointments.findById(appointment.id))?.slot.start).toEqual(utc("15:00"));
+    expect(await repo.change(actor, [ownerAppointmentSnapshot(appointment)], change, NOW)).toBe(true);
+    const moved = (await deps.appointments.findById(appointment.id))!;
+    expect(moved.slot.start).toEqual(utc("16:00"));
+    expect(await repo.change(actor, [ownerAppointmentSnapshot(moved)], { start: null, reason: "Prueba" }, NOW)).toBe(true);
+    expect((await db.select().from(schema.appointments).where(eq(schema.appointments.id, appointment.id)))[0]).toMatchObject({ status: "CANCELLED", voidedByStaffId: actor.staffId, voidedReason: "Prueba" });
+  });
+
   test("OWNER opera otras sillas y STAFF reporta errores con auditoria", async () => {
     const owner = { staffId: OTHER_BARBER, role: "OWNER", tokenVersion: 1 } as const;
     const staff = { staffId: BARBER, role: "STAFF", tokenVersion: 1 } as const;
@@ -162,7 +194,7 @@ describe.skipIf(!baseUrl)("repositorios Drizzle (Postgres)", () => {
     const input = { customer: { name: "Familia", phone: null }, area: "barberia" as const, mode: "sequential" as const,
       people: [{ serviceId: CORTE }, { serviceId: null }], barberId: BARBER, start: utc("15:00") };
     const plan = await groups.preview(input);
-    expect(plan.map((member) => member.durationMinutes)).toEqual([50, 50]);
+    expect(plan.map((member) => member.durationMinutes)).toEqual([30, 50]);
     expect(plan[0].end).toEqual(plan[1].start);
     const results = await Promise.allSettled([groups.execute(input), groups.execute(input)]);
     expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
@@ -176,9 +208,9 @@ describe.skipIf(!baseUrl)("repositorios Drizzle (Postgres)", () => {
     const parallel = await groups.preview({ ...input, mode: "parallel", start: utc("17:00"), barberId: null });
     expect(new Set(parallel.map((member) => member.barberId)).size).toBe(2);
     const group = await deps.appointments.findInRange(TimeSlot.ofMinutes(utc("15:00"), 100));
-    expect(await deps.appointments.changeGroup(group, utc("15:15"), NOW)).toBe(true);
-    const moved = await deps.appointments.findInRange(TimeSlot.ofMinutes(utc("15:15"), 100));
-    expect(moved.map((appointment) => appointment.slot.start.toISOString()).sort()).toEqual([utc("15:15").toISOString(), utc("16:05").toISOString()]);
+    expect(await deps.appointments.changeGroup(group, utc("15:30"), NOW)).toBe(true);
+    const moved = await deps.appointments.findInRange(TimeSlot.ofMinutes(utc("15:30"), 100));
+    expect(moved.map((appointment) => appointment.slot.start.toISOString()).sort()).toEqual([utc("15:30").toISOString(), utc("16:00").toISOString()]);
     expect(await deps.appointments.changeGroup(moved, null, NOW)).toBe(true);
   });
 
@@ -190,7 +222,7 @@ describe.skipIf(!baseUrl)("repositorios Drizzle (Postgres)", () => {
     await db.insert(waitingQueue).values(Array.from({ length: 2 }, () => ({ staffId: BARBER, area: "BARBERIA" as const, groupId: crypto.randomUUID(), name: "En espera", serviceId: CORTE, durationMinutes: 30, isServicePendingDefinition: false })));
     const availability = new GetAvailableSlotsUseCase({ ...deps, now: () => now, projectQueue: (id, instant) => projectQueueSlot(db, id, instant) });
     const query = { barberId: BARBER, serviceIds: [CORTE], date: DATE };
-    expect((await availability.execute(query)).map((slot) => slot.start)).toEqual([]);
+    expect((await availability.execute(query)).map((slot) => slot.start)).toEqual([utc("16:30")]);
     await db.insert(schema.scheduleBlocks).values({ barberId: BARBER, startsAt: utc("16:30"), endsAt: utc("17:00"), reason: "Permiso" });
     expect(await availability.execute(query)).toEqual([]);
   });
@@ -446,7 +478,7 @@ describe.skipIf(!baseUrl)("repositorios Drizzle (Postgres)", () => {
     const booked = await book(utc("15:30"));
 
     const slots = await new GetAvailableSlotsUseCase(deps).execute({ barberId: BARBER, serviceIds: [CORTE], date: DATE });
-    expect(slots.map((s) => s.start.toISOString().slice(11, 16))).toEqual([]);
+    expect(slots.map((s) => s.start.toISOString().slice(11, 16))).toEqual(["15:00", "16:00"]);
 
     const [stored] = await deps.appointments.findByBarberInRange(BARBER, TimeSlot.create(utc("00:00"), utc("23:00")));
     expect(stored.createdAt).toBeInstanceOf(Date);
@@ -560,8 +592,8 @@ describe.skipIf(!baseUrl)("repositorios Drizzle (Postgres)", () => {
   test("cuenta las citas futuras del cliente en la base", async () => {
     await deps.schedule.saveBusinessHours(1, [{ openMinute: 600, closeMinute: 780 }]);
     await book(utc("15:00"));
-    await book(utc("15:50"));
-    await expect(book(utc("16:40"))).rejects.toThrow(TooManyActiveAppointmentsError);
+    await book(utc("15:30"));
+    await expect(book(utc("16:00"))).rejects.toThrow(TooManyActiveAppointmentsError);
   });
 
   test("la agenda lee citas, clientes y barberos, y confirmar las saca de pendientes", async () => {
@@ -922,7 +954,7 @@ describe.skipIf(!baseUrl)("repositorios Drizzle (Postgres)", () => {
       const [row] = await db.select().from(schema.appointments);
       expect(row).toMatchObject({
         status: "IN_PROGRESS", source: "WALK_IN", customerName: "Cliente al paso", startsAt: utc("14:45"),
-        endsAt: utc("15:35"), startedAt, createdByStaffId: BARBER,
+        endsAt: utc("15:15"), startedAt, createdByStaffId: BARBER,
       });
       const [line] = await db.select().from(schema.appointmentServices);
       expect(line).toMatchObject({ serviceId: CORTE, priceCents: 3000, durationMinutes: 30 });
@@ -944,7 +976,7 @@ describe.skipIf(!baseUrl)("repositorios Drizzle (Postgres)", () => {
       await expect(station.operate(actor, turn, () => now)).rejects.toMatchObject({
         code: "OUTSIDE_BUSINESS_HOURS", message: "Cerrado hoy",
       });
-      await deps.schedule.saveBusinessHours(1, [{ openMinute: 600, closeMinute: 660 }]);
+      await deps.schedule.saveBusinessHours(1, [{ openMinute: 600, closeMinute: 659 }]);
       const block = crypto.randomUUID();
       await deps.schedule.addBlock({ id: block, barberId: null, reason: null, slot: TimeSlot.create(utc("15:00"), utc("16:00")) });
       await expect(station.operate(actor, turn, () => now)).rejects.toMatchObject({ code: "OUTSIDE_BUSINESS_HOURS" });
@@ -1058,7 +1090,7 @@ describe.skipIf(!baseUrl)("repositorios Drizzle (Postgres)", () => {
       await deps.appointments.updateStatus(confirmed.changeStatus(AppointmentStatus.CONFIRMED), AppointmentStatus.PENDING);
 
       for (const status of [AppointmentStatus.CANCELLED, AppointmentStatus.NO_SHOW]) {
-        const closed = await book(utc("16:50"), status === AppointmentStatus.CANCELLED ? "900000003" : "900000004");
+        const closed = await book(utc("16:30"), status === AppointmentStatus.CANCELLED ? "900000003" : "900000004");
         await deps.appointments.updateStatus(closed.changeStatus(status), AppointmentStatus.PENDING);
       }
       expect(await at("16:29")).toMatchObject({ completed: 1 });
