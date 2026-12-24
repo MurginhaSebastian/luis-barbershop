@@ -579,9 +579,15 @@ export class ConversationAssistant implements AiAssistantPort {
     let draft = remembered?.draft;
     let pending = remembered?.pending;
     const style = resolveBarberStyle(text, services);
-    if (!groupIntent && !editing && !patch.pendingService && style && "choices" in style && style.choices.length) {
-      const choices = style.choices.map((service) => `${service.name} (S/ ${service.priceCents / 100})`).join(" o ");
-      return `${history.length === 0 ? `${INTRO}\n` : ""}¿Prefieres ${choices}, o dejar el corte Por definir para elegirlo aquí?`;
+    if (!groupIntent && !editing && !patch.pendingService && style && "choices" in style) {
+      if (Object.keys(patch).length) await memory?.mergeDraft(phone, patch, now);
+      const missingFade = style.reason === "missing-fade";
+      const choices = style.choices.map((service) => missingFade ? `${service.name} (S/ ${service.priceCents / 100}, ${service.durationMinutes} min)` : service.name).join(" o ");
+      const intro = history.length === 0 ? `${INTRO}\n` : "";
+      if (missingFade) return `${intro}No tenemos Fade suelto ahorita.${choices ? ` Tengo ${choices}.` : ""} ¿Cuál prefieres, o dejamos el corte Por definir?`;
+      if (!choices) return `${intro}No entendí qué servicio buscas, ¿me lo dices de otra forma?`;
+      if (style.reason === "ambiguous") return `${intro}¿Quisiste decir ${choices}?`;
+      return `${intro}¿Prefieres ${choices}, o dejar el corte Por definir para elegirlo aquí?`;
     }
     if (CLAIMS_PRIOR_BOOKING.test(plain)) {
       const appointments = await this.activeAppointments(phone, now);
@@ -652,7 +658,7 @@ export class ConversationAssistant implements AiAssistantPort {
         draft = { ...draft, ...patch };
       }
     }
-    if (stationIntent) {
+    if (stationIntent && !patch.serviceIds?.length) {
       const reply = `Claro, con ${stationIntent.professional.name} en ${stationIntent.area === "spa" ? "Spa" : "Barbería"}. ¿Qué servicio buscas y para qué día?`;
       return history.length === 0 ? `${INTRO}\n${reply}` : reply;
     }
@@ -701,6 +707,16 @@ export class ConversationAssistant implements AiAssistantPort {
         if (calls.length > 0 || !text || text.includes(HANDOFF_REPLY) || readProposalTurn(text).proposal) throw new ModelProviderError("sin respuesta en texto", true);
         if (CLAIMS_BOOKED.test(normalizeText(text))) {
           return rescueReply(looked) ?? BOOKING_FAILURE;
+        }
+        // La consulta de disponibilidad no convierte el precio del catálogo en publicidad no solicitada.
+        const askedPrice = /\b(?:precio|cuanto cuesta|cuanto vale|cuanto demora|que servicios (?:hay|tienen)|tarifas)\b/u.test(plain);
+        if (!askedPrice && looked.some(({ tool }) => tool === "consultar_huecos_dinamicos") && (/S\s*\/|\d+\s*min\b/u.test(text) || text.length > 300)) {
+          const available = rescueReply(looked);
+          if (available) return available;
+        }
+        const knownService = (draft?.serviceIds?.length || patch.serviceIds?.length) && (style && "service" in style || patch.serviceIds?.length);
+        if (knownService && /(?:barber[ií]a\s+o\s+(?:el área de )?spa|spa\s+o\s+barber[ií]a)/iu.test(text)) {
+          return rescueReply(looked) ?? "¿Para qué día y hora quieres venir?";
         }
         if (!editing && !pending && TEXT_BOOKING_CONFIRMATION.test(text)) {
           if (round === 0) {
