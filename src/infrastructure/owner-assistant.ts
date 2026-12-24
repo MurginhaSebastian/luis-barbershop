@@ -7,7 +7,7 @@ import type { OwnerAction } from "@/application/use-cases/assistant/owner-action
 import { OwnerAssistant } from "@/application/use-cases/assistant/owner-assistant";
 import { SlotUnavailableError } from "@/core/errors/domain-errors";
 import { bookingWindow, shopDateOf, shopDayRange } from "@/core/scheduling/availability";
-import { shopTime } from "@/application/shop-time";
+import { shopDateTime, shopTime } from "@/application/shop-time";
 import { TimeSlot } from "@/core/entities/time-slot";
 import type { Appointment } from "@/core/entities/appointment";
 import type { StaffSession } from "@/core/entities/staff-access";
@@ -28,7 +28,7 @@ import { ownerAppointmentSnapshot, ownerAppointmentTargets, type OwnerAppointmen
 import { DrizzleCustomerRepository } from "./db/repositories/customer-repository";
 import type { getUseCases } from "./container";
 
-const localTime = (date: Date) => date.toLocaleString("es-PE", { timeZone: "America/Lima", dateStyle: "short", timeStyle: "short" });
+const localTime = shopDateTime;
 const bookInput = (action: Extract<OwnerAction, { kind: "booking" }>) => ({
   area: action.area, mode: action.mode, people: action.people,
   customer: { name: action.customerName, phone: action.customerPhone || null },

@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { resetCatalog, withE2eDatabase } from "./database";
 import { loginOwner, seedBotBooking } from "./helpers";
-import { addDays, shopDateOf } from "../src/core/scheduling/availability";
+import { addDays, shopDateOf, shopWeekday } from "../src/core/scheduling/availability";
 
 test.beforeEach(() => resetCatalog());
 test.afterEach(() => resetCatalog());
@@ -19,7 +19,8 @@ test("ausencia rápida y reactivación desde Equipo", async ({ page }) => {
 });
 
 test("permiso anticipado en rango advierte cita existente antes de confirmar", async ({ page }) => {
-  const date = addDays(shopDateOf(new Date()), 3);
+  const candidate = addDays(shopDateOf(new Date()), 3);
+  const date = shopWeekday(candidate) === 0 ? addDays(candidate, 1) : candidate;
   await seedBotBooking({ barber: "Keyler", name: "Cliente con permiso", date });
   await loginOwner(page);
   await page.goto("/panel/equipo");

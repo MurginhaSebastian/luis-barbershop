@@ -129,6 +129,13 @@ describe.skipIf(!baseUrl)("repositorios Drizzle (Postgres)", () => {
     expect(await repo.change(actor, { before, after }, NOW)).toBe(true);
     expect(await repo.change(actor, { before, after }, NOW)).toBe(false);
     expect(await db.select().from(schema.ownerServiceAudits)).toMatchObject([{ actorId: actor.staffId, before: { durationMinutes: 30 }, after: { durationMinutes: 15, priceCents: 3500 } }]);
+    const newService = { id: "20000000-0000-4000-8000-000000000099", name: "Corte escolar", area: "barberia" as const, durationMinutes: 45, priceCents: 2000, active: true };
+    expect(await repo.change(actor, { before: null, after: newService }, NOW)).toBe(true);
+    const [created] = await deps.services.findByIds([newService.id]);
+    expect(created).toMatchObject(newService);
+    expect(await repo.change(actor, { before: created, after: { ...created, active: false } }, NOW)).toBe(true);
+    expect((await deps.services.findAllActive()).some((service) => service.id === newService.id)).toBe(false);
+    await expect(repo.change(actor, { before: null, after: { ...newService, id: "20000000-0000-4000-8000-000000000098" } }, NOW, true)).rejects.toThrow(/mismo nombre|ese nombre/);
   });
 
   test("Modo Dueño reprograma y cancela citas solo tras su confirmación", async () => {

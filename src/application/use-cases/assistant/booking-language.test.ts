@@ -23,3 +23,15 @@ test("limpia prefijos accidentales de un nombre", () => {
   expect(cleanCapturedCustomerName("De Gabriel")).toBe("Gabriel");
   expect(cleanCapturedCustomerName("De la Cruz")).toBe("De la Cruz");
 });
+
+test("el degradado sin barba no asciende al combinado aunque Fade esté ausente", () => {
+  const combo = { ...catalog[2], name: "Degradado + Barba" };
+  const available = [catalog[0], combo, catalog[3]];
+  expect(resolveBarberStyle("Un taper mañana", available)).toEqual({ choices: [catalog[0], combo], reason: "missing-fade" });
+  expect(resolveBarberStyle("Degradado con barba", available)).toEqual({ service: combo, notes: "Degradado con barba" });
+});
+
+test("reconoce el perfilado de barba corto sin confundirlo con SPA", () => {
+  const beard = { ...catalog[0], id: "barba", name: "Perfilado de barba", durationMinutes: 15 };
+  expect(resolveBarberStyle("Perfílame la barba mañana", [...catalog, beard])).toEqual({ service: beard, notes: "Perfílame la barba mañana" });
+});

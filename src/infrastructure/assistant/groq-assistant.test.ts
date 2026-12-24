@@ -284,6 +284,21 @@ describe("memoria persistente", () => {
     expect(t.sendText.mock.calls.at(-1)?.[1]).not.toContain("2026-11-16");
   });
 
+  test("Sebastián conserva el servicio, la hora y el nombre y confirma la propuesta con texto natural", async () => {
+    const state = makeMemory();
+    const t = makeAssistant([groq({ content: "¿Para cuándo?" }), groq({ content: "¿A nombre de quién?" })], undefined, undefined, undefined, undefined, undefined, state.memory);
+    await t.assistant.handleMessage(message("retoque, desvanecido"));
+    await t.assistant.handleMessage(message("barberia y voy mañana a las 4"));
+    expect(state.draft()).toMatchObject({ area: "barberia", serviceIds: [FADE.id], date: "2026-11-17", time: "16:00" });
+    const booking = { serviceIds: [FADE.id], customerName: "sebastian", startTime: "2026-11-17T16:00:00-05:00", notes: "retoque, desvanecido", barberId: "b1" };
+    t.executeTool.mockResolvedValueOnce({ ok: false, error: "BOOKING_OFFER", data: { booking }, message: "¿Confirmas Fade mañana a las 16:00 con Luis?" });
+    await t.assistant.handleMessage(message("a nombre de sebastian"));
+    expect(state.pending()).toMatchObject({ kind: "BOOKING_OFFER", booking });
+    await t.assistant.handleMessage(message("confirmo reserva"));
+    expect(t.executeTool).toHaveBeenLastCalledWith({ name: "reservar_cita", arguments: booking }, expect.objectContaining({ verifiedPhone: ME }));
+    expect(state.pending()).toBeNull();
+  });
+
   test("el corte genérico ofrece opciones válidas y no reserva por el cliente", async () => {
     const t = makeAssistant([], undefined, [{ ...FADE, id: "s2", name: "Clásico", priceCents: 2500 }, FADE]);
     await t.assistant.handleMessage(message("Corte de barberia"));
