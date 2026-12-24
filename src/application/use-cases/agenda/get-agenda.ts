@@ -28,6 +28,7 @@ export interface AgendaItem {
   totalCents: number;
   priceOnSite?: true;
   groupLabel?: string;
+  groupId?: string;
   staffId?: string;
   source?: AppointmentSource;
   /** Si está pendiente de confirmar por WhatsApp: hasta cuándo (ISO). Después queda en riesgo. */
@@ -168,12 +169,12 @@ export class GetAgendaUseCase {
           end: a.slot.end.toISOString(),
           status: a.status,
           ...actualAttendance(a), ...(a.notes && { notes: a.notes }),
-          ...((a.status === AppointmentStatus.IN_PROGRESS || a.status === AppointmentStatus.COMPLETED) && { staffId: a.barberId, source: a.source }),
+          staffId: a.barberId, source: a.source,
           customerName: a.customerName,
           phone: numericPhone(customers.find((c) => c.id === a.customerId)?.phone),
           barberName: barbers.find((b) => b.id === a.barberId)?.name ?? "",
           services: a.isServicePendingDefinition ? ["Por definir"] : a.services.map((s) => s.name),
-          ...(a.groupId && { groupLabel: groupLabel(a) }),
+          ...(a.groupId && { groupId: a.groupId, groupLabel: groupLabel(a) }),
           ...(a.isServicePendingDefinition && { priceOnSite: true }),
           products: a.products.map((p) => `${p.quantity} × ${p.name}`),
           totalCents: a.totalCents,

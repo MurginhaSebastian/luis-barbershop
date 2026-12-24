@@ -51,7 +51,7 @@ async function Panel({ searchParams }: Pick<PageProps<"/panel">, "searchParams">
   }
   const date = z.iso.date().catch(today).parse(params.dia);
   const view = z.enum(["dia", "semana", "mes"]).catch("dia").parse(params.vista);
-  const agenda = await getUseCases().getAgenda.execute({ date, view });
+  const [agenda, stations] = await Promise.all([getUseCases().getAgenda.execute({ date, view }), getUseCases().listActiveStations()]);
   return (
     <>
       <EarlyClosure status={closure} owner />
@@ -61,6 +61,7 @@ async function Panel({ searchParams }: Pick<PageProps<"/panel">, "searchParams">
         date={date}
         today={today}
         changeStatus={changeStatusAction}
+        stations={stations.map(({ staffId, name, area }) => ({ staffId, name, area }))}
         extra={
           <PushToggle
             // Elemento de servidor que pasa por componentes cliente: al navegar sin recargar, React lo exige con key.

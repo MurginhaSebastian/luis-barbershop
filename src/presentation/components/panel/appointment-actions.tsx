@@ -69,7 +69,7 @@ export function AppointmentActions(props: { item: AgendaItem; changeStatus: Chan
           </>
         )}
         <button type="button" disabled={pending} className={cn(danger, "col-span-2")} onClick={cancel}>
-          Cancelar
+          {item.groupId ? "Cancelar solo esta" : "Cancelar"}
         </button>
       </div>
       {error && (

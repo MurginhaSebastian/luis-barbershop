@@ -1,5 +1,11 @@
 "use server";
 
+import { getDb } from "@/infrastructure/db/client";
+import { DrizzleAppointmentRepository } from "@/infrastructure/db/repositories/appointment-repository";
+import { DrizzleOwnerAppointmentRepository, OWNER_CHANGEABLE_STATUSES } from "@/infrastructure/db/repositories/owner-appointment-repository";
+import { ownerAppointmentSnapshot } from "@/application/use-cases/assistant/owner-appointment";
+import { TimeSlot } from "@/core/entities/time-slot";
+import { shopDateOf, shopDayRange, bookingWindow } from "@/core/scheduling/availability";
 import { createHash } from "node:crypto";
 import { refresh } from "next/cache";
 import { headers } from "next/headers";
@@ -12,7 +18,7 @@ import { verifyPassword } from "@/infrastructure/auth/password";
 import { getPanelConfig } from "@/infrastructure/auth/session";
 import { getUseCases } from "@/infrastructure/container";
 import type { LoginState } from "@/presentation/components/panel/login-form";
-import { endPanelSession, requirePanelSession, startPanelSession } from "./session";
+import { endPanelSession, requirePanelSession, requireOwner, startPanelSession } from "./session";
 import { isPanelOrigin } from "./origin";
 
 const MAX_PASSWORD_LENGTH = 200;
@@ -90,4 +96,21 @@ export async function logoutAction(): Promise<void> {
   if (!isPanelOrigin(await headers())) throw new Error("Origen del panel no autorizado.");
   await endPanelSession();
   redirect("/panel/entrar");
+}
+
+export async function changeAgendaAppointmentAction(input: unknown): Promise<{ error?: string }> {
+  await requirePanelSession({ mutation: true });
+  const actor = await requireOwner();
+  const parsed = z.object({ id: z.uuid(), wholeGroup: z.boolean(), start: z.iso.datetime({ offset: true }).nullable(), barberId: z.uuid().optional() }).safeParse(input);
+  if (!parsed.success) return { error: "Revisa los datos de la cita." };
+  const { id, wholeGroup, start, barberId } = parsed.data;
+  const now = new Date();
+  const repo = new DrizzleAppointmentRepository(getDb());
+  const item = await repo.findById(id);
+  if (!item || (wholeGroup && !item.groupId)) return { error: "No encontré la cita." };
+  const members = wholeGroup ? (await repo.findInRange(TimeSlot.create(shopDayRange(shopDateOf(now)).start, bookingWindow(now).notAfter))).filter((a) => a.groupId === item.groupId && OWNER_CHANGEABLE_STATUSES.some((status) => status === a.status)) : [item];
+  const changed = await new DrizzleOwnerAppointmentRepository(getDb()).change(actor, members.map(ownerAppointmentSnapshot), { start, barberId, groupId: wholeGroup ? item.groupId! : undefined }, now);
+  if (!changed) return { error: "La cita cambió o el horario no está disponible." };
+  refresh();
+  return {};
 }
