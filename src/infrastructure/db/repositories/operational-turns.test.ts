@@ -69,7 +69,7 @@ test.skipIf(!baseUrl)("cierre efectivo limita la cola y el al paso pero conserva
   expect(await queue.add(actor, { ...input, quantity: 3 }, start)).toBe("ok");
   const capacity = await projectStationCapacity(db, start);
   expect(capacity.get(barber)?.effectiveCloseTime).toEqual(shopInstant(day, 21 * 60));
-  expect(capacity.get(barber)?.projectedStart).toEqual(shopInstant(day, 21 * 60));
+  expect(capacity.get(barber)?.projectedStart).toEqual(shopInstant(day, 20 * 60 + 45));
   expect(await queue.add(actor, input, start)).toBe("no-time");
   const first = (await queue.list())[0];
   expect(await queue.change(actor, first.id, { action: "define-service", serviceId: longer }, start)).toBe("no-time");

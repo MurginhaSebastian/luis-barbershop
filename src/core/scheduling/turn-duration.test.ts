@@ -1,8 +1,8 @@
 import { expect, test } from "vitest";
 import { turnDurationMinutes } from "./turn-duration";
 
-test.each([undefined, null, 50])("barbería reserva 50 minutos con duración %s", (duration) => {
-  expect(turnDurationMinutes(duration, "BARBERIA")).toBe(50);
+test.each([undefined, null, 45])("barbería reserva 45 minutos con duración %s", (duration) => {
+  expect(turnDurationMinutes(duration, "BARBERIA")).toBe(45);
 });
 
 test("conserva las duraciones largas de barbería y reales de SPA", () => {
