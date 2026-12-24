@@ -230,6 +230,10 @@ export class BotToolExecutor {
     if (args.group) return this.bookGroup(args, context);
     if (!!args.pendingService !== (args.serviceIds.length === 0)) return fail("INVALID_ARGUMENTS", "Elige un servicio o confirma que lo definirá después.");
     const allowConsultation = context.allowConsultation ?? false;
+    if (args.pendingService && args.barberId) {
+      const barber = await this.deps.barbers.findById(args.barberId);
+      if (barber && primaryArea(barber) === "spa") return fail("INVALID_ARGUMENTS", "¿Qué servicio de Spa deseas? Necesito saberlo para reservar.");
+    }
     if (context.prepareBooking) {
       const start = new Date(args.startTime);
       const date = shopDateOf(start);
@@ -246,12 +250,12 @@ export class BotToolExecutor {
       const price = args.pendingService || services.some((service) => service.id === CONSULTATION_CUT_ID) ? "A definir según el corte" : formatPrice(services.reduce((sum, service) => sum + service.priceCents, 0));
       return fail("BOOKING_OFFER", [
         "¿Confirmas esta reserva?",
-        "Servicio: " + (args.pendingService ? "Por definir" : services.map((s) => s.name).join(" + ")) + ` (${totalDuration(services, area)} min)`,
+        "Servicio: " + (args.pendingService ? "Elige el corte con tu barbero" : services.map((s) => s.name).join(" + ")),
         "Precio: " + price,
         "Profesional: " + selected.barber.name,
         "Fecha: " + bookingWhen(start, context.now),
         "Nombre: " + args.customerName,
-        ...(args.notes ? ["Nota para el barbero: " + args.notes] : []),
+        ...(args.pendingService ? ["Si también buscas barba, diseño o combo, avísame porque toma más tiempo."] : args.notes ? ["Nota para el barbero: " + args.notes] : []),
         "¿Sí o prefieres otro profesional?",
       ].join("\n"), { booking: { ...args, barberId: selected.barber.id }, allowConsultation });
     }
@@ -282,7 +286,7 @@ export class BotToolExecutor {
     const consultation = appointment.services.some((service) => service.serviceId === CONSULTATION_CUT_ID);
     const price = appointment.isServicePendingDefinition ? "A definir según el corte" : formatPrice(appointment.totalCents);
     const reply = consultation ? `Listo, te esperamos el ${bookingWhen(appointment.slot.start, context.now)}.`
-      : `¡Listo, ${appointment.customerName}! Tu cita de ${view.services.join(" + ")} con ${view.barberName} para ${bookingWhen(appointment.slot.start, context.now)} quedó separada. ${next}`;
+      : `¡Listo, ${appointment.customerName}! Tu cita${appointment.isServicePendingDefinition ? " para elegir el corte" : ` de ${view.services.join(" + ")}`} con ${view.barberName} para ${bookingWhen(appointment.slot.start, context.now)} quedó separada. ${next}`;
     return done(
       { appointment: view, appointmentId: appointment.id, verifiedBooking: true, reply, next, customerName: appointment.customerName, ...(consultation
         ? { consultation: true }
@@ -308,6 +312,7 @@ export class BotToolExecutor {
 
   private async groupSlots(args: Args<"consultar_huecos_grupales">, context: ToolContext): Promise<ToolResult> {
     if (!this.deps.groupBooking) return fail("DOMAIN_ERROR", "La reserva grupal no está disponible.");
+    if (args.group.area === "spa" && args.group.people.some((person) => !person.serviceId)) return fail("INVALID_ARGUMENTS", "Indica el servicio de Spa de cada persona antes de reservar.");
     const date = args.startTime ? shopDateOf(new Date(args.startTime)) : args.date ?? shopDateOf(context.now);
     const startTime = args.startTime ?? `${date}T00:00:00-05:00`;
     const plans = await this.deps.groupBooking.available(this.groupInput(args.group, { ...args, startTime }, context, "Grupo"), date);
@@ -317,11 +322,12 @@ export class BotToolExecutor {
 
   private async bookGroup(args: Args<"reservar_cita">, context: ToolContext): Promise<ToolResult> {
     if (!this.deps.groupBooking || !args.group) return fail("DOMAIN_ERROR", "La reserva grupal no está disponible.");
+    if (args.group.area === "spa" && args.group.people.some((person) => !person.serviceId)) return fail("INVALID_ARGUMENTS", "Indica el servicio de Spa de cada persona antes de reservar.");
     const input = { ...this.groupInput(args.group, args, context, args.customerName), expectedBarberIds: args.expectedBarberIds, expectedDurations: args.expectedDurations };
     if (context.prepareBooking) {
       const members = await this.deps.groupBooking.preview(input);
-      const summary = members.map((member) => `${member.customerName}: ${member.serviceName} (${member.durationMinutes} min, ${member.service ? formatPrice(member.service.priceCents) : "precio a definir"}), ${bookingWhen(member.start, context.now)} con ${member.barberName}`).join("; ");
-      return fail("BOOKING_OFFER", `Puedo reservar ${members.length} turnos: ${summary}. ¿Confirmas?`, { booking: { ...args, expectedBarberIds: members.map((member) => member.barberId), expectedDurations: members.map((member) => member.durationMinutes) } });
+      const summary = members.map((member) => `${member.customerName}: ${member.service ? `${member.serviceName} (${formatPrice(member.service.priceCents)})` : "elige el corte con su barbero"}, ${bookingWhen(member.start, context.now)} con ${member.barberName}`).join("; ");
+      return fail("BOOKING_OFFER", `Puedo reservar ${members.length} turnos: ${summary}.${members.some((member) => !member.service) ? " Si también buscan barba, diseño o combo, avísame porque toma más tiempo." : ""} ¿Confirmas?`, { booking: { ...args, expectedBarberIds: members.map((member) => member.barberId), expectedDurations: members.map((member) => member.durationMinutes) } });
     }
     const names = await this.deps.barbers.findAllActive();
     const { appointments: created, displaced } = await this.deps.groupBooking.execute(input);
@@ -555,7 +561,7 @@ export class BotToolExecutor {
       status: a.status,
       ...(a.groupId && { groupId: a.groupId }),
       barberName: barbers.find((b) => b.id === a.barberId)?.name ?? "",
-      services: a.isServicePendingDefinition ? ["Por definir"] : a.services.map((s) => s.name),
+      services: a.isServicePendingDefinition ? ["Corte a elegir con el barbero"] : a.services.map((s) => s.name),
       pendingService: a.isServicePendingDefinition,
       durationMinutes: a.slot.durationMinutes,
       price: a.isServicePendingDefinition || a.services.some((service) => service.serviceId === CONSULTATION_CUT_ID) ? "A definir según el corte" : formatPrice(a.totalCents),
