@@ -1,6 +1,7 @@
 import { expect, test, vi } from "vitest";
 import { OwnerAssistant } from "./owner-assistant";
-import type { OwnerPreparation } from "./owner-action";
+import type { OwnerAction, OwnerPreparation } from "./owner-action";
+import { ownerAppointmentTargets } from "./owner-appointment";
 
 const phone = "51912345678";
 const now = new Date("2026-12-22T13:00:00Z");
@@ -14,18 +15,19 @@ function setup() {
   const execute = vi.fn().mockResolvedValue("Reserva registrada.");
   const send = vi.fn().mockResolvedValue(undefined);
   const transcribe = vi.fn().mockResolvedValue("Agendar a Carlos");
+  const prepare = vi.fn(async (action: OwnerAction): Promise<OwnerPreparation> => ({ action, summary: "Carlos sin teléfono" }));
   const assistant = new OwnerAssistant({
     phone, model: { complete }, stt: { transcribe },
     download: async () => ({ audio: Buffer.from("voice"), mimeType: "audio/ogg" }),
     send, context: async () => "contexto",
-    prepare: async (action) => ({ action, summary: "Carlos sin teléfono" }),
+    prepare,
     execute, now: () => clock.now,
     pending: {
       save: async (_, action, instant) => { stored = action; expiry = instant.getTime() + 5 * 60_000; },
       take: async (_, instant) => { const action = stored; stored = null; return action && instant.getTime() >= expiry ? "expired" : action; },
     },
   });
-  return { assistant, execute, send, complete, clock, transcribe };
+  return { assistant, execute, send, complete, clock, transcribe, prepare };
 }
 
 test("audio propone una cita sin teléfono y solamente Sí autoriza la escritura", async () => {
@@ -80,4 +82,36 @@ test("pausar nuevos cortes requiere confirmación vigente y admite restricciones
   await t.assistant.handleMessage({ id: "4", from: phone, text: "Sí" });
   expect(t.execute).toHaveBeenCalledTimes(1);
   expect(t.send).toHaveBeenLastCalledWith(phone, expect.stringContaining("venció"));
+});
+
+test("elige coincidencia de cita y confirma con una frase natural, sin mutar al elegir número", async () => {
+  const t = setup();
+  const action = { kind: "appointment", operation: "cancel", customerName: "Carlos" } as const;
+  const selected = { kind: "appointment", operation: "cancel", appointmentId: "11111111-1111-4111-8111-111111111111" } as const;
+  t.complete.mockResolvedValue({ tool_calls: [{ function: { name: "preparar_accion", arguments: JSON.stringify({ action }) } }] });
+  t.prepare.mockResolvedValueOnce({ action, choices: [selected], summary: "1. Carlos · 18:00" });
+  t.prepare.mockResolvedValueOnce({ action: selected, summary: "Antes: 18:00 → después: Cancelada" });
+  await t.assistant.handleMessage({ id: "1", from: phone, text: "Cancela a Carlos" });
+  expect(t.send).toHaveBeenLastCalledWith(phone, expect.stringContaining("opción por número"));
+  await t.assistant.handleMessage({ id: "2", from: phone, text: "Sí" });
+  expect(t.execute).not.toHaveBeenCalled();
+  await t.assistant.handleMessage({ id: "3", from: phone, text: "1" });
+  expect(t.execute).not.toHaveBeenCalled();
+  expect(t.send).toHaveBeenLastCalledWith(phone, expect.stringContaining("¿Confirmo?"));
+  await t.assistant.handleMessage({ id: "4", from: phone, text: "sí confirmo" });
+  expect(t.execute).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ action: selected }), now);
+  await t.assistant.handleMessage({ id: "5", from: phone, text: "confirmo reserva" });
+  expect(t.execute).toHaveBeenCalledTimes(1);
+});
+
+test("la reprogramación de grupos conserva offsets y duración histórica", () => {
+  const base = { barberId: "b1", groupId: "g1", status: "CONFIRMED" as const };
+  const members = [
+    { ...base, id: "a1", start: "2026-12-22T15:00:00Z", end: "2026-12-22T15:15:00Z" },
+    { ...base, id: "a2", start: "2026-12-22T15:15:00Z", end: "2026-12-22T16:05:00Z" },
+  ];
+  const [first, second] = ownerAppointmentTargets(members, { start: "2026-12-22T17:00:00Z" });
+  expect(first.target.durationMinutes).toBe(15);
+  expect(second.target.start.toISOString()).toBe("2026-12-22T17:15:00.000Z");
+  expect(second.target.durationMinutes).toBe(50);
 });

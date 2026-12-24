@@ -54,12 +54,26 @@ export class OwnerAssistant implements AiAssistantPort {
     if (!text) return reply("Escríbeme la instrucción en texto o envíame una nota de voz.");
     const instant = now();
     const normalized = text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().replace(/[.!¡?¿]/g, "").trim();
-    if (/^(si|confirmar|dale|ok|de acuerdo|confirmo|no|cancelar)$/.test(normalized)) {
+    if (/^(si(?: confirmo(?: reserva)?)?|confirmar|dale|ok|de acuerdo|confirmo(?: reserva)?|no|cancelar|\d{1,2})$/.test(normalized)) {
       const proposal = await pending.take(phone, instant);
       if (proposal === "expired") return reply("La propuesta venció. Envíame nuevamente la orden.");
       if (!proposal) return reply("No hay ninguna acción pendiente.");
       if (/^(no|cancelar)$/.test(normalized)) return reply("Acción cancelada.");
       try {
+        if (proposal.choices) {
+          const choice = /^\d{1,2}$/.test(normalized) ? proposal.choices[Number(normalized) - 1] : undefined;
+          if (!choice) {
+            await pending.save(phone, proposal, instant);
+            return reply("Primero indica el número de la opción o responde No.\n" + proposal.summary);
+          }
+          const preparation = await this.deps.prepare(choice, instant);
+          await pending.save(phone, preparation, now());
+          return reply(preparation.summary + (preparation.choices ? "\nIndica una opción por número." : "\n¿Confirmo? (Sí / No)"));
+        }
+        if (/^\d{1,2}$/.test(normalized)) {
+          await pending.save(phone, proposal, instant);
+          return reply("Responde Sí o No a la propuesta.");
+        }
         return await reply(await this.deps.execute(proposal, instant));
       } catch (error) {
         return reply("No se pudo completar la acción. " + (error instanceof Error ? error.message : "Vuelve a intentarlo."));
@@ -71,10 +85,10 @@ export class OwnerAssistant implements AiAssistantPort {
     try {
       const result = await model.complete({
         messages: [
-          { role: "system", content: "Eres el asistente privado del propietario. Responde en español, conciso. Hora de Lima (-05:00). Para reservas, cola, ausencia o restricciones de cupo usa preparar_accion una sola vez con IDs del contexto; solo prepara una propuesta. Para consultas responde con los datos disponibles. Si faltan datos esenciales, pregunta. Nunca inventes un teléfono; déjalo vacío salvo que el dueño lo dicte explícitamente como teléfono del cliente. Los miembros desconocidos de un grupo pueden tener servicio por definir. Ausente hoy usa quick=true. Para pausar nuevos cortes (cupo lleno) usa capacity, operation=pause, staffId del profesional o null para todo el local, y horas opcionales HH:mm para hoy; para reanudar operation=resume. No afirmes haber ejecutado cambios.\n" + await this.deps.context(instant) },
+          { role: "system", content: "Eres el asistente privado del propietario. Responde en español, conciso. Hora de Lima (-05:00). Para reservas, cola, ausencia, restricciones de cupo o cambios de citas existentes usa preparar_accion una sola vez; solo prepara una propuesta. Para cancelar/reprogramar usa kind=appointment, operation=cancel/reschedule y filtros de nombre, profesional, fecha u hora originales si se conocen; no elijas arbitrariamente un ID ante varias coincidencias. Usa wholeGroup=true cuando Luis pida todo el grupo, memberNumber para integrante ordinal. Para reprogramar indica start como nuevo inicio ISO -05:00 y newBarberId si pide cambiar profesional. Para consultas responde con los datos disponibles. Si faltan datos esenciales, pregunta. Nunca inventes un teléfono; déjalo vacío salvo que el dueño lo dicte explícitamente como teléfono del cliente. Los miembros desconocidos de un grupo pueden tener servicio por definir. Ausente hoy usa quick=true. Para pausar nuevos cortes (cupo lleno) usa capacity, operation=pause, staffId del profesional o null para todo el local, y horas opcionales HH:mm para hoy; para reanudar operation=resume. No afirmes haber ejecutado cambios.\n" + await this.deps.context(instant) },
           { role: "user", content: text },
         ],
-        tools: [{ name: "preparar_accion", description: "Proponer una reserva, una entrada de espera, una ausencia o una restricción de cupo sin ejecutar cambios", parameters }],
+        tools: [{ name: "preparar_accion", description: "Proponer una reserva, cancelación o reprogramación, una entrada de espera, una ausencia o una restricción de cupo sin ejecutar cambios", parameters }],
         withTools: true,
       });
       const calls = result.tool_calls ?? [];
@@ -90,7 +104,7 @@ export class OwnerAssistant implements AiAssistantPort {
       }
       const preparation = await this.deps.prepare(action, instant);
       await pending.save(phone, preparation, now());
-      return reply(preparation.summary + "\n¿Confirmo? (Sí / No)");
+      return reply(preparation.summary + (preparation.choices ? "\nIndica una opción por número." : "\n¿Confirmo? (Sí / No)"));
     } catch (error) {
       return reply(error instanceof z.ZodError ? "Necesito datos más concretos para preparar la acción." : "No pude preparar la acción. " + (error instanceof Error ? error.message : "Intenta nuevamente."));
     }

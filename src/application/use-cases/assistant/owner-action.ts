@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { capacityWindowSchema } from "../agenda/capacity-input";
+import type { OwnerAppointmentSnapshot } from "./owner-appointment";
 
 const staffArea = z.enum(["BARBERIA", "SPA"]);
 export const ownerActionSchema = z.discriminatedUnion("kind", [
@@ -19,6 +20,12 @@ export const ownerActionSchema = z.discriminatedUnion("kind", [
     fromTime: z.string().regex(/^\d{2}:\d{2}$/).optional(), toTime: z.string().regex(/^\d{2}:\d{2}$/).optional(),
     reason: z.string().trim().min(1).max(100), quick: z.boolean().optional(),
   }),
+  z.object({
+    kind: z.literal("appointment"), operation: z.enum(["cancel", "reschedule"]),
+    appointmentId: z.uuid().optional(), groupId: z.uuid().optional(), wholeGroup: z.boolean().optional(), memberNumber: z.number().int().min(1).max(5).optional(),
+    customerName: z.string().trim().min(1).max(100).optional(), barberId: z.uuid().optional(), date: z.iso.date().optional(), time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
+    start: z.iso.datetime({ offset: true }).optional(), newBarberId: z.uuid().optional(), reason: z.string().trim().max(250).optional(),
+  }),
 ]);
 
 export type OwnerAction = z.infer<typeof ownerActionSchema>;
@@ -29,6 +36,8 @@ export interface OwnerPreparation {
   expectedBarberIds?: string[];
   expectedDurations?: number[];
   expectedCapacityDate?: string;
+  appointmentSnapshots?: OwnerAppointmentSnapshot[];
+  choices?: OwnerAction[];
 }
 export interface OwnerPendingStore {
   save(phone: string, action: OwnerPreparation, now: Date): Promise<void>;

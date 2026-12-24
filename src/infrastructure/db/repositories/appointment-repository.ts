@@ -37,13 +37,13 @@ export function lockBarber(tx: Pick<Db, "execute">, barberId: string) {
 /** Momento en que entra en CONFIRMED, con el reloj de la base (como created_at). */
 const confirmedNow = (status: AppointmentStatus) => (status === AppointmentStatus.CONFIRMED ? { confirmedAt: sql`now()` } : {});
 
-async function liveConflict(tx: Pick<Db, "select">, barberId: string, slot: TimeSlot): Promise<boolean> {
+export async function liveConflict(tx: Pick<Db, "select">, barberId: string, slot: TimeSlot): Promise<boolean> {
   const [live] = await tx.select().from(appointments)
     .where(and(eq(appointments.barberId, barberId), eq(appointments.status, "IN_PROGRESS")));
   return !!live?.startedAt && inChairSlot(TimeSlot.create(live.startsAt, live.endsAt), live.startedAt, new Date()).overlaps(slot);
 }
 
-async function scheduleConflict(tx: Pick<Db, "select" | "execute">, barberId: string, slot: TimeSlot): Promise<boolean> {
+export async function scheduleConflict(tx: Pick<Db, "select" | "execute">, barberId: string, slot: TimeSlot): Promise<boolean> {
   await tx.execute(sql`LOCK TABLE business_hours, staff_weekly_hours, schedule_blocks IN SHARE MODE`);
   if ((await scheduleQueries(tx).findBlocks(barberId, slot)).length > 0) return true;
   const date = shopDateOf(slot.start);

@@ -3,7 +3,10 @@ import { DrizzleCapacityRepository } from "./db/repositories/capacity-repository
 import type { OwnerAction } from "@/application/use-cases/assistant/owner-action";
 import { OwnerAssistant } from "@/application/use-cases/assistant/owner-assistant";
 import { SlotUnavailableError } from "@/core/errors/domain-errors";
-import { shopDateOf } from "@/core/scheduling/availability";
+import { bookingWindow, shopDateOf, shopDayRange } from "@/core/scheduling/availability";
+import { shopTime } from "@/application/shop-time";
+import { TimeSlot } from "@/core/entities/time-slot";
+import type { Appointment } from "@/core/entities/appointment";
 import type { StaffSession } from "@/core/entities/staff-access";
 import type { WhatsAppConfig } from "./whatsapp/whatsapp-cloud";
 import { WhatsAppCloudSender } from "./whatsapp/whatsapp-cloud";
@@ -16,6 +19,10 @@ import { DrizzleStaffRepository } from "./db/repositories/staff-repository";
 import { DrizzleServiceRepository } from "./db/repositories/catalog-repositories";
 import { DrizzleOwnerPendingStore } from "./db/repositories/owner-pending-repository";
 import { DrizzleProcessedMessageRepository } from "./db/repositories/processed-message-repository";
+import { DrizzleAppointmentRepository } from "./db/repositories/appointment-repository";
+import { DrizzleOwnerAppointmentRepository, OWNER_CHANGEABLE_STATUSES } from "./db/repositories/owner-appointment-repository";
+import { ownerAppointmentSnapshot, ownerAppointmentTargets, type OwnerAppointmentChange } from "@/application/use-cases/assistant/owner-appointment";
+import { DrizzleCustomerRepository } from "./db/repositories/customer-repository";
 import type { getUseCases } from "./container";
 
 const localTime = (date: Date) => date.toLocaleString("es-PE", { timeZone: "America/Lima", dateStyle: "short", timeStyle: "short" });
@@ -24,6 +31,28 @@ const bookInput = (action: Extract<OwnerAction, { kind: "booking" }>) => ({
   customer: { name: action.customerName, phone: action.customerPhone || null },
   barberId: action.barberId, start: new Date(action.start), source: "PANEL" as const,
 });
+const normalize = (text: string) => text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().trim();
+const chronological = (a: Appointment, b: Appointment) => a.slot.start.getTime() - b.slot.start.getTime() || a.id.localeCompare(b.id);
+
+type AppointmentAction = Extract<OwnerAction, { kind: "appointment" }>;
+
+function appointmentChange(action: AppointmentAction, groupId?: string): OwnerAppointmentChange {
+  if (action.operation === "reschedule" && !action.start) throw new Error("Indica la nueva fecha y hora.");
+  return { start: action.operation === "cancel" ? null : action.start!, barberId: action.newBarberId, reason: action.reason, groupId };
+}
+
+function appointmentOptions(action: AppointmentAction, all: Appointment[]) {
+  const matches = all.filter((appointment) =>
+    (!action.appointmentId || appointment.id === action.appointmentId) && (!action.groupId || appointment.groupId === action.groupId) &&
+    (!action.customerName || normalize(appointment.customerName).includes(normalize(action.customerName))) &&
+    (!action.barberId || appointment.barberId === action.barberId) && (!action.date || shopDateOf(appointment.slot.start) === action.date) &&
+    (!action.time || shopTime(appointment.slot.start) === action.time));
+  if (action.wholeGroup || action.memberNumber !== undefined) {
+    const grouped = [...new Set(matches.flatMap((appointment) => appointment.groupId ? [appointment.groupId] : []))].map((id) => all.filter((appointment) => appointment.groupId === id).sort(chronological));
+    return action.wholeGroup ? grouped : grouped.flatMap((group) => group[action.memberNumber! - 1] ? [[group[action.memberNumber! - 1]]] : []);
+  }
+  return matches.map((appointment) => [appointment]);
+}
 
 export function getOwnerAssistant(config: WhatsAppConfig & { ownerPhone: string }, cases: ReturnType<typeof getUseCases>) {
   const db = getDb();
@@ -32,6 +61,9 @@ export function getOwnerAssistant(config: WhatsAppConfig & { ownerPhone: string 
   const absence = new DrizzleAbsenceRepository(db);
   const capacity = new DrizzleCapacityRepository(db);
   const services = new DrizzleServiceRepository(db);
+  const appointments = new DrizzleAppointmentRepository(db);
+  const changes = new DrizzleOwnerAppointmentRepository(db);
+  const customers = new DrizzleCustomerRepository(db);
   const processed = new DrizzleProcessedMessageRepository(db);
   const sender = new WhatsAppCloudSender(config, fetch, (id) => processed.claim("out:" + id));
   const ownerActor = async (): Promise<StaffSession> => {
@@ -43,6 +75,8 @@ export function getOwnerAssistant(config: WhatsAppConfig & { ownerPhone: string 
     if (action.customerPhone === config.ownerPhone) throw new Error("El número privado no puede ser el teléfono del cliente.");
     return bookInput(action);
   };
+  const upcoming = async (now: Date) => (await appointments.findInRange(TimeSlot.create(shopDayRange(shopDateOf(now)).start, bookingWindow(now).notAfter)))
+    .filter((appointment) => OWNER_CHANGEABLE_STATUSES.some((status) => status === appointment.status)).sort(chronological);
   return new OwnerAssistant({
     phone: config.ownerPhone,
     model: process.env.ANTHROPIC_API_KEY ? new AnthropicAssistant(process.env.ANTHROPIC_API_KEY, process.env.ANTHROPIC_MODEL || DEFAULT_ANTHROPIC_MODEL) : null,
@@ -53,8 +87,8 @@ export function getOwnerAssistant(config: WhatsAppConfig & { ownerPhone: string 
     now: () => new Date(),
     context: async (now) => {
       const actor = await ownerActor();
-      const [stations, catalog, agenda, waiting] = await Promise.all([
-        staff.listActiveStations(), services.findAllActive(), cases.getAgenda.execute({ date: shopDateOf(now) }), queue.list(),
+      const [stations, catalog, agenda, waiting, future] = await Promise.all([
+        staff.listActiveStations(), services.findAllActive(), cases.getAgenda.execute({ date: shopDateOf(now) }), queue.list(), upcoming(now),
       ]);
       const statuses = await Promise.all(stations.map(async (profile) => {
         const day = await cases.getStationDay.execute(actor, profile, now);
@@ -64,6 +98,7 @@ export function getOwnerAssistant(config: WhatsAppConfig & { ownerPhone: string 
         now: localTime(now), date: shopDateOf(now), team: statuses,
         services: catalog.map(({ id, name, area, durationMinutes }) => ({ id, name, area, durationMinutes })),
         agenda: agenda.items.map(({ customerName, barberName, start, status, services }) => ({ customerName, barberName, start, status, services })),
+        editableAppointments: future.map((appointment) => ({ id: appointment.id, groupId: appointment.groupId, customerName: appointment.customerName, barberId: appointment.barberId, start: appointment.slot.start.toISOString() })),
         waiting: waiting.map(({ name, staffId, area, durationMinutes }) => ({ name, staffId, area, durationMinutes })),
       });
     },
@@ -102,14 +137,38 @@ export function getOwnerAssistant(config: WhatsAppConfig & { ownerPhone: string 
         const slot = capacitySlot(action, now);
         return { action, expectedCapacityDate: shopDateOf(now), summary: `Entendí: pausar nuevos cortes · ${target} · ${localTime(slot.start)} a ${localTime(slot.end)}. Las citas y esperas existentes se mantienen.` };
       }
+      if (action.kind === "appointment") {
+        appointmentChange(action);
+        const options = appointmentOptions(action, await upcoming(now));
+        if (!options.length) throw new Error("No encontré citas vigentes con esos datos. Indica nombre, fecha, hora o profesional.");
+        if (options.length > 10) throw new Error("Hay muchas citas. Indica también fecha, hora o profesional.");
+        const line = (appointment: Appointment) => `${appointment.customerName} · ${localTime(appointment.slot.start)} con ${stations.find((station) => station.staffId === appointment.barberId)?.name ?? "Profesional"}`;
+        if (options.length > 1) return { action, summary: "Encontré varias citas:\n" + options.map((option, i) => `${i + 1}. ${line(option[0])}${option.length > 1 ? ` · ${option.length} integrantes` : ""}`).join("\n"),
+          choices: options.map((option) => ({ kind: "appointment", operation: action.operation, start: action.start, newBarberId: action.newBarberId, reason: action.reason,
+            appointmentId: option[0].id, wholeGroup: action.wholeGroup })) };
+        const [members] = options;
+        const groupId = action.wholeGroup ? members[0].groupId ?? undefined : undefined;
+        const snapshots = members.map(ownerAppointmentSnapshot);
+        const change = appointmentChange(action, groupId);
+        if (!await changes.change(actor, snapshots, change, now, true)) throw new Error("El horario no está disponible o la cita ya cambió. Revisa la agenda.");
+        const targets = ownerAppointmentTargets(snapshots, change);
+        const details = members.map((appointment) => {
+          const target = targets.find((item) => item.member.id === appointment.id);
+          const after = target ? `${localTime(target.target.start)} con ${stations.find((station) => station.staffId === target.barberId)?.name ?? "Profesional"}` : "Cancelada";
+          return `${line(appointment)} → ${after}`;
+        });
+        const hasPhone = (await customers.findByIds(members.map((appointment) => appointment.customerId))).some((customer) => Boolean(customer.phone));
+        return { action: { ...action, groupId }, appointmentSnapshots: snapshots, summary: "Antes → después:\n" + details.join("\n") + (hasPhone ? "\nEl cambio no envía aviso automático por WhatsApp; avisa al cliente." : "\nSin teléfono registrado.") };
+      }
       const affected = await absence.inspect(action, now);
       const name = stations.find((s) => s.staffId === action.barberId)?.name;
       if (!name) throw new Error("El profesional no está activo.");
       const conflicts = affected.length ? "\nRequiere aviso manual: " + affected.map((item) => item.name + (item.alternatives.length ? " (alternativas: " + item.alternatives.map((a) => a.name).join(", ") + ")" : "")).join("; ") : "";
       return { action, summary: `Entendí: ${name} · ${action.reason} · ${action.quick ? "hoy" : action.from + " a " + action.to}${conflicts}`, acknowledgedIds: affected.map((item) => item.id) };
     },
-    execute: async ({ action, acknowledgedIds, expectedBarberIds, expectedDurations, expectedCapacityDate }, now) => {
+    execute: async ({ action, acknowledgedIds, expectedBarberIds, expectedDurations, expectedCapacityDate, appointmentSnapshots, choices }, now) => {
       const actor = await ownerActor();
+      if (choices) throw new Error("Elige primero una opción.");
       if (action.kind === "booking") {
         await cases.bookGroup.execute({ ...booking(action), expectedBarberIds, expectedDurations });
         return "Reserva registrada.";
@@ -126,6 +185,10 @@ export function getOwnerAssistant(config: WhatsAppConfig & { ownerPhone: string 
         if (expectedCapacityDate !== shopDateOf(now)) throw new Error("La propuesta correspondía a otro día. Solicita una nueva pausa.");
         await capacity.pause(action, now);
         return "Cupo lleno: nuevos cortes pausados.";
+      }
+      if (action.kind === "appointment") {
+        if (!appointmentSnapshots?.length || !await changes.change(actor, appointmentSnapshots, appointmentChange(action, action.wholeGroup ? action.groupId : undefined), now)) throw new Error("El horario ya no está disponible o las citas cambiaron. Solicita una nueva propuesta.");
+        return action.operation === "cancel" ? "Cancelación registrada." : "Reprogramación registrada.";
       }
       const conflicts = await absence.confirm(action, now, acknowledgedIds ?? []);
       if (conflicts.length) throw new Error("Hay nuevos conflictos. Solicita otra propuesta para revisarlos.");
