@@ -225,4 +225,3 @@ describe("ChangeAppointmentStatusUseCase", () => {
     await expect(change.execute({ id: "nada", status: AppointmentStatus.CONFIRMED })).rejects.toThrow(NotFoundError);
   });
 });
-

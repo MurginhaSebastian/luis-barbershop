@@ -24,6 +24,7 @@ const barber = "00000000-0000-4000-8000-000000000002";
 const spa = "00000000-0000-4000-8000-000000000003";
 const classic = "00000000-0000-4000-8000-000000000004";
 const longer = "00000000-0000-4000-8000-000000000005";
+const shortSpa = "00000000-0000-4000-8000-000000000006";
 const actor: StaffSession = { staffId: owner, role: "OWNER", tokenVersion: 1 };
 const day = "2026-12-22";
 let db: Db;
@@ -48,6 +49,7 @@ beforeAll(async () => {
   await db.insert(schema.services).values([
     { id: classic, name: "Clásico", durationMinutes: 30, priceCents: 3000 },
     { id: longer, name: "Degradado + Barba", durationMinutes: 80, priceCents: 4500 },
+    { id: shortSpa, name: "Manicure", durationMinutes: 25, priceCents: 2500, area: "spa" },
   ]);
   await db.insert(schema.businessHours).values(Array.from({ length: 7 }, (_, weekday) => ({ weekday, openMinute: 600, closeMinute: 1260 })));
 });
@@ -61,7 +63,7 @@ afterAll(async () => { await db?.$client.end(); });
 test.skipIf(!baseUrl)("cierre efectivo limita la cola y el al paso pero conserva los turnos existentes", async () => {
   const queue = new DrizzleQueueRepository(db);
   const stations = new DrizzleStationRepository(db);
-  const start = shopInstant(day, 18 * 60);
+  const start = shopInstant(day, 17 * 60 + 40);
   expect(await stations.operate(actor, { action: "walk-in", staffId: barber, serviceId: classic }, () => start)).toBe("ok");
   const input = { area: "BARBERIA" as const, staffId: barber, quantity: 1 };
   expect(await queue.add(actor, { ...input, quantity: 3 }, start)).toBe("ok");
@@ -76,6 +78,20 @@ test.skipIf(!baseUrl)("cierre efectivo limita la cola y el al paso pero conserva
   expect(await stations.operate(actor, { action: "finish", staffId: barber, appointmentId: live.id }, () => finishedAt)).toBe("ok");
   expect(await stations.operate(actor, { action: "walk-in", staffId: barber }, () => finishedAt)).toBe("no-time");
   expect(await stations.operate(actor, { action: "seat-queue", staffId: barber }, () => finishedAt)).toBe("ok");
+});
+
+test.skipIf(!baseUrl)("SPA mantiene su servicio de 25 min en cola, capacidad y atención en silla", async () => {
+  const queue = new DrizzleQueueRepository(db);
+  const stations = new DrizzleStationRepository(db);
+  const now = shopInstant(day, 20 * 60 + 35);
+  expect(await queue.add(actor, { staffId: spa, area: "SPA", quantity: 1, serviceId: shortSpa }, now)).toBe("ok");
+  expect((await queue.list())[0]?.durationMinutes).toBe(25);
+  const before = await projectStationCapacity(db, now);
+  expect(before.get(spa)?.projectedStart).toEqual(shopInstant(day, 21 * 60));
+  expect(await queue.add(actor, { staffId: spa, area: "SPA", quantity: 1, serviceId: shortSpa }, now)).toBe("no-time");
+  expect(await stations.operate(actor, { action: "seat-queue", staffId: spa }, () => now)).toBe("ok");
+  const [appointment] = await db.select().from(schema.appointments);
+  expect(appointment.endsAt).toEqual(shopInstant(day, 21 * 60));
 });
 
 test.skipIf(!baseUrl)("la numeración es consecutiva, independiente por área, estable al mover y sentar y no se reutiliza", async () => {
@@ -123,14 +139,14 @@ test.skipIf(!baseUrl)("la reserva transaccional individual y grupal no puede con
   const customer = { id: crypto.randomUUID(), name: "Familia", phone: null };
   const member = (minute: number, groupId?: string) => Appointment.restore({
     id: crypto.randomUUID(), barberId: barber, customerId: customer.id, customerName: customer.name,
-    slot: TimeSlot.ofMinutes(shopInstant(date, minute), 45), status: AppointmentStatus.CONFIRMED,
+    slot: TimeSlot.ofMinutes(shopInstant(date, minute), 50), status: AppointmentStatus.CONFIRMED,
     source: "PANEL", groupId, services: [], products: [], isServicePendingDefinition: true,
   });
   const groupId = crypto.randomUUID();
-  await expect(repository.saveMany([{ appointment: member(1215, groupId) }, { appointment: member(1260, groupId) }], customer)).rejects.toThrow();
+  await expect(repository.saveMany([{ appointment: member(1210, groupId) }, { appointment: member(1260, groupId) }], customer)).rejects.toThrow();
   await expect(repository.saveMany([{ appointment: member(1240) }], customer)).rejects.toThrow();
   expect(await db.select().from(schema.appointments)).toHaveLength(0);
-  expect(await repository.saveMany([{ appointment: member(1215) }], customer)).toHaveLength(1);
+  expect(await repository.saveMany([{ appointment: member(1210) }], customer)).toHaveLength(1);
 });
 
 test.skipIf(!baseUrl)("una cita anterior al cierre reduce la capacidad de espera sin desplazarla", async () => {
