@@ -1,6 +1,14 @@
 export const CONSULTATION_CUT_ID = "00000000-0000-4000-8000-000000000070";
 export const CONSULTATION_CUT_NAME = "Corte a consultar";
 
+export function isPendingServiceName(name: string): boolean {
+  return /^(?:por definir|por cotizar)$/u.test(name.trim().toLowerCase());
+}
+
+export function isPublicService(service: Pick<Service, "id" | "name">): boolean {
+  return service.id !== CONSULTATION_CUT_ID && !isPendingServiceName(service.name);
+}
+
 import type { TimeSlot } from "./time-slot";
 
 export type ServiceArea = "barberia" | "spa";

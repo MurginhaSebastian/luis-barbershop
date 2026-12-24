@@ -2,7 +2,7 @@ import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import type { IBarberRepository } from "@/application/ports/repositories/barber-repository";
 import type { IAdminProductRepository } from "@/application/ports/repositories/product-repository";
 import type { IAdminServiceRepository } from "@/application/ports/repositories/service-repository";
-import { CONSULTATION_CUT_ID, type Barber, type Product, type Service } from "@/core/entities/catalog";
+import { CONSULTATION_CUT_ID, isPublicService, type Barber, type Product, type Service } from "@/core/entities/catalog";
 import { InvalidCatalogError, NotFoundError } from "@/core/errors/domain-errors";
 import type { Db } from "../client";
 import { appointmentProducts, appointments, appointmentServices, barbers, products, services } from "../schema";
@@ -18,7 +18,7 @@ export class DrizzleServiceRepository implements IAdminServiceRepository {
   }
 
   async findAllActive(): Promise<Service[]> {
-    return this.db.select(serviceFields).from(services).where(and(eq(services.active, true), isNull(services.deletedAt), ne(services.id, CONSULTATION_CUT_ID))).orderBy(services.name);
+    return (await this.db.select(serviceFields).from(services).where(and(eq(services.active, true), isNull(services.deletedAt), ne(services.id, CONSULTATION_CUT_ID))).orderBy(services.name)).filter(isPublicService);
   }
 
   async findAll(): Promise<Service[]> {

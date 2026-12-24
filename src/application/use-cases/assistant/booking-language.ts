@@ -1,4 +1,4 @@
-import { CONSULTATION_CUT_ID, type Service } from "@/core/entities/catalog";
+import { isPublicService, type Service } from "@/core/entities/catalog";
 import { SERVICE_GLOSSARY } from "@/core/scheduling/service-glossary";
 
 const normalize = (value: string) => value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().trim();
@@ -8,7 +8,7 @@ export type ServiceResolution = { service: Service; notes: string } | { choices:
 /** Los conceptos solo seleccionan servicios existentes, activos y del área correspondiente. */
 export function resolveBarberStyle(text: string, catalog: readonly Service[]): ServiceResolution | null {
   const plain = normalize(text);
-  const active = catalog.filter((service) => service.active && service.id !== CONSULTATION_CUT_ID);
+  const active = catalog.filter((service) => service.active && isPublicService(service));
   const barber = active.filter((service) => (service.area ?? "barberia") === "barberia");
   const conceptMatches = (id: string) => {
     const concept = SERVICE_GLOSSARY.find((item) => item.id === id)!;

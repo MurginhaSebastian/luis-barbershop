@@ -1,4 +1,4 @@
-import { CONSULTATION_CUT_ID, coversArea, primaryArea, type Service, type ServiceArea } from "@/core/entities/catalog";
+import { CONSULTATION_CUT_ID, isPendingServiceName, coversArea, primaryArea, type Service, type ServiceArea } from "@/core/entities/catalog";
 import type { TimeSlot } from "@/core/entities/time-slot";
 import { InvalidAppointmentError, NotFoundError } from "@/core/errors/domain-errors";
 import { availableSlots, bookingWindow, shopDayRange, shopWeekday } from "@/core/scheduling/availability";
@@ -28,7 +28,7 @@ export async function loadBookableServices(repo: IServiceRepository, ids: readon
   const found = await repo.findByIds(unique);
   return unique.map((id) => {
     const service = found.find((s) => s.id === id);
-    if (!service?.active || (id === CONSULTATION_CUT_ID && (!allowConsultation || unique.length !== 1))) throw new NotFoundError("Servicio");
+    if (!service?.active || isPendingServiceName(service.name) || (id === CONSULTATION_CUT_ID && (!allowConsultation || unique.length !== 1))) throw new NotFoundError("Servicio");
     return service;
   });
 }
