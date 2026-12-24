@@ -17,7 +17,7 @@ export const shopDateTime = (date: Date) => dateTime.format(date);
 const time = new Intl.DateTimeFormat("es-PE", { timeZone: "America/Lima", hour: "2-digit", minute: "2-digit", hour12: false });
 
 /** Solo la hora, en hora de Lima: "16:00". */
-export const shopTime = (date: Date) => time.format(date);
+export const shopTime = (date: Date | string) => time.format(new Date(date));
 
 const offset = `${SHOP_UTC_OFFSET_MINUTES < 0 ? "-" : "+"}${[Math.floor(Math.abs(SHOP_UTC_OFFSET_MINUTES) / 60), Math.abs(SHOP_UTC_OFFSET_MINUTES) % 60]
   .map((n) => String(n).padStart(2, "0"))
@@ -28,11 +28,11 @@ export function shopIso(date: Date): string {
   return `${new Date(date.getTime() + SHOP_UTC_OFFSET_MINUTES * MINUTE_MS).toISOString().slice(0, 19)}${offset}`;
 }
 
-/** Formato visible de WhatsApp. La agenda, las fechas ISO y las herramientas conservan sus horas canónicas. */
+/** Normaliza menciones horarias del modelo al mismo formato de 24 horas del panel. */
 export function whatsappHours(text: string): string {
   return text.replace(/(?<![\w:+-])([01]?\d|2[0-3]):([0-5]\d)(?:[ \t]*([ap])\.?[ \t]*m\b\.?)?(?![\w:])/gi, (_, hour: string, minute: string, period?: string) => {
     const h = Number(hour);
-    const afternoon = h > 12 || (h !== 0 && (period ? period.toLowerCase() === "p" : h === 12));
-    return (h % 12 || 12) + ":" + minute + (afternoon ? " p. m." : " a. m.");
+    const hour24 = period && h <= 12 ? h % 12 + (period.toLowerCase() === "p" ? 12 : 0) : h;
+    return String(hour24).padStart(2, "0") + ":" + minute;
   });
 }
