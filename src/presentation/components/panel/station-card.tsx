@@ -151,7 +151,7 @@ export function StationCard({ day, asOf, staff, waiting = [], capacity, capacity
           </div>
           {canFinish && live.isServicePendingDefinition && (
             <div className="space-y-1">
-              <p className="text-xs font-medium text-amber-200">Servicio pendiente. Debes registrar el servicio realizado antes de terminar.</p>
+              <p className="text-xs font-medium text-amber-200">Servicio pendiente</p>
               <div className="flex items-center gap-2">
                 <select aria-label="Servicio real" value={serviceId} onChange={(event) => setServiceId(event.target.value)} className="min-w-0 flex-1 min-h-11 rounded-lg border border-dark-outline bg-dark-canvas px-2 text-sm">
                   <option value="">Elige el servicio</option>
@@ -169,7 +169,6 @@ export function StationCard({ day, asOf, staff, waiting = [], capacity, capacity
           {canFinish && live.isServicePendingDefinition && <dialog ref={finishDialog} aria-label="Definir servicio y terminar" className="m-auto w-[min(94vw,28rem)] rounded-xl border border-dark-outline bg-dark-elevated p-5 text-on-dark-elevated backdrop:bg-black/70">
             <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); if (serviceId) void operate({ action: "finish", staffId, appointmentId: live.id, serviceId }); }}>
               <h3 className="font-headline text-lg">Definir servicio y terminar</h3>
-              <p className="text-sm text-dark-muted">Elige el servicio que realmente realizaste, incluso si fue solo cejas o barba. Se guardará su duración y precio del catálogo.</p>
               <label className="block text-sm">Servicio real<select required value={serviceId} onChange={(event) => setServiceId(event.target.value)} className="mt-1 block w-full min-h-11 rounded-lg border border-dark-outline bg-dark-canvas px-3"><option value="">Elige el servicio</option>{services.map((service) => <option key={service.id} value={service.id}>{service.name}</option>)}</select></label>
               {error && <p role="alert" className="text-red-200">{error}</p>}
               <div className="flex gap-2"><button type="button" className="min-h-11 px-2" onClick={() => finishDialog.current?.close()}>Volver</button><button type="submit" className={actionClass} disabled={busy || !serviceId}>Confirmar y terminar</button></div>

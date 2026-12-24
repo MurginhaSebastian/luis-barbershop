@@ -235,7 +235,7 @@ describe("consultar_huecos_dinamicos", () => {
   test("sin servicio usa la duración real del corte base de Barbería sin crear cita", async () => {
     w.deps.schedule.findBusinessHours = async () => [{ openMinute: 1080, closeMinute: 1200 }];
     const result = await call("consultar_huecos_dinamicos", { date: "2026-11-12", time: "19:00", limit: 2 });
-    expect(result).toMatchObject({ ok: true, data: { totalDurationMinutes: 45, slots: [{ time: "19:00" }, { time: "18:30" }] } });
+    expect(result).toMatchObject({ ok: true, data: { totalDurationMinutes: 50, slots: [{ time: "19:00" }, { time: "18:30" }] } });
     expect(w.appointments.size).toBe(0);
   });
   test("la duración es la suma de los servicios y las horas van en hora de Lima con su desfase", async () => {
@@ -444,14 +444,14 @@ describe("reservar_cita", () => {
     expect(w.appointments.size).toBe(0);
   });
 
-  test("una reserva individual Por definir exige aceptación, guarda nota y verifica la cita de 45 min", async () => {
+  test("una reserva individual Por definir exige aceptación, guarda nota y verifica la cita de 50 min", async () => {
     const args = { customerName: "Nombre de Thiago", serviceIds: [], pendingService: true, notes: "Está durmiendo, luego digo qué corte", barberId: null, startTime: shopIso(lima("11:00")) };
     const proposed = await call("reservar_cita", args, { ...me(), prepareBooking: true });
-    expect(proposed).toMatchObject({ ok: false, error: "BOOKING_OFFER", message: expect.stringContaining("Por definir (45 min)"), data: { booking: { barberId: LUIS, customerName: "Thiago", notes: args.notes } } });
+    expect(proposed).toMatchObject({ ok: false, error: "BOOKING_OFFER", message: expect.stringContaining("Por definir (50 min)"), data: { booking: { barberId: LUIS, customerName: "Thiago", notes: args.notes } } });
     expect(w.appointments.size).toBe(0);
     if (proposed.ok) throw new Error("Propuesta inesperada");
     const result = await call("reservar_cita", (proposed.data as { booking: unknown }).booking);
-    expect(result).toMatchObject({ ok: true, data: { verifiedBooking: true, appointmentId: expect.any(String), appointment: { notes: args.notes, services: ["Por definir"], pendingService: true, durationMinutes: 45 } } });
+    expect(result).toMatchObject({ ok: true, data: { verifiedBooking: true, appointmentId: expect.any(String), appointment: { notes: args.notes, services: ["Por definir"], pendingService: true, durationMinutes: 50 } } });
     expect([...w.appointments.values()][0]).toMatchObject({ notes: args.notes, isServicePendingDefinition: true });
     expect(w.appointments.size).toBe(1);
   });

@@ -16,7 +16,7 @@ test("el mismo complemento de 15 min aparece en Servicios y en los dos modos de 
   await expect(page.getByRole("button", { name: /Perfilado de barba.*15 min/i })).toBeVisible();
   await page.getByRole("button", { name: "Grupo (2–5)" }).click();
   await expect(page.getByRole("combobox", { name: "Servicio persona 1" }).getByRole("option", { name: "Perfilado de barba · 15 min" })).toHaveCount(1);
-  await expect(page.getByRole("combobox", { name: "Servicio persona 1" }).getByRole("option", { name: "Por definir · 45 min" })).toHaveCount(1);
+  await expect(page.getByRole("combobox", { name: "Servicio persona 1" }).getByRole("option", { name: "Por definir · 50 min" })).toHaveCount(1);
 });
 
 test("agenda un grupo seguido de forma atómica y muestra su indicador", async ({ page }) => {

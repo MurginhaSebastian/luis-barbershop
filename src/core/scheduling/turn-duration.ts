@@ -2,7 +2,7 @@ import type { ServiceArea } from "../entities/catalog";
 import type { StaffArea } from "../entities/staff-access";
 
 /** Estimated time reserved only when the haircut is undefined. */
-export const MIN_TURN_DURATION_MINUTES = 45;
+export const MIN_TURN_DURATION_MINUTES = 50;
 const PENDING_SPA_DURATION_MINUTES = 45;
 
 /** The catalog duration is authoritative in either area. */

@@ -41,7 +41,7 @@ export class GetStationDayUseCase {
       start: a.slot.start, end: a.slot.end, status: a.status, source: a.source, startedAt: a.startedAt,
       durationMinutes: a.slot.durationMinutes,
       notes: a.notes,
-      isServicePendingDefinition: a.isServicePendingDefinition || !a.services.length || a.services.some((service) => service.serviceId === CONSULTATION_CUT_ID),
+      isServicePendingDefinition: a.isServicePendingDefinition,
       groupId: a.groupId,
       turnDate: a.turnDate,
       dailyTurnNumber: a.dailyTurnNumber,

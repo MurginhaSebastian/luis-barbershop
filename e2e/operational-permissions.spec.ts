@@ -102,7 +102,7 @@ test("los permisos de anulación y espera se aplican en el servidor y muestran r
     await alerts.getByRole("button", { name: "Marcar revisado" }).click();
     await expect(alerts.getByText("Todo revisado.")).toBeVisible();
     await staff.getByRole("button", { name: "+1 en espera" }).click();
-    await expect(staff.getByText("Esperando (1 · ~45 min)")).toBeVisible();
+    await expect(staff.getByText("Esperando (1 · ~50 min)")).toBeVisible();
     const waitingId = await withE2eDatabase(async (db) => (await db.query("SELECT id FROM waiting_queue WHERE staff_id = $1 AND status = 'WAITING'", [keyler])).rows[0].id);
     await page.goto("/panel/equipo");
     const profile = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: "Keyler", exact: true }) });

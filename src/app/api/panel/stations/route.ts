@@ -33,7 +33,6 @@ export async function POST(request: Request): Promise<Response> {
       case "forbidden": return Response.json({ error: "Acceso denegado." }, { status: 403 });
       case "not-found": return Response.json({ error: "La atención o el servicio ya no está disponible." }, { status: 404 });
       case "conflict": return Response.json({ error: "La silla o el turno cambió. Revisa la agenda y vuelve a intentar." }, { status: 409 });
-      case "service-required": return Response.json({ error: "Elige el servicio real realizado antes de terminar la atención." }, { status: 422 });
       case "no-time": return Response.json({ error: "Sin tiempo suficiente antes del cierre efectivo." }, { status: 409 });
     }
   } catch (error) {

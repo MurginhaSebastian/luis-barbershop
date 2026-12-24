@@ -60,9 +60,9 @@ export function AppointmentActions(props: { item: AgendaItem; changeStatus: Chan
         )}
         {status !== "PENDING" && (
           <>
-            {item.priceOnSite ? <p className="col-span-2 text-sm text-light-muted">Sienta al cliente y registra el servicio real para terminar la atención.</p> : <button type="button" disabled={pending} className={secondary} onClick={() => change("COMPLETED")}>
+            <button type="button" disabled={pending} className={secondary} onClick={() => change("COMPLETED")}>
               Atendida
-            </button>}
+            </button>
             <button type="button" disabled={pending} className={secondary} onClick={() => change("NO_SHOW")}>
               No vino
             </button>

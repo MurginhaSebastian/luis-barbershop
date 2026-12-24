@@ -79,7 +79,7 @@ function scriptedWorld(mine: Mine, calls: Call[]) {
       case "consultar_huecos_dinamicos": {
         const date = String(args.date);
         const selected = Array.isArray(args.serviceIds) ? SERVICES.filter((service) => (args.serviceIds as string[]).includes(service.id)) : [];
-        const base = { date, totalDurationMinutes: selected.length ? selected.reduce((sum, service) => sum + service.durationMinutes, 0) : 45 };
+        const base = { date, totalDurationMinutes: selected.length ? selected.reduce((sum, service) => sum + service.durationMinutes, 0) : 50 };
         if (args.barberId === LUIS && date === "2026-11-28") {
           return {
             ok: true,

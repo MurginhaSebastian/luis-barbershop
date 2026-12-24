@@ -83,13 +83,11 @@ export class DrizzleStationRepository implements IStationRepository {
         }
         if (command.action === "finish" || command.action === "define-service") {
           if (!occupied || occupied.id !== command.appointmentId || !occupied.startedAt || now < occupied.startedAt) return "conflict";
-          const existingLines = await tx.select({ serviceId: appointmentServices.serviceId }).from(appointmentServices).where(eq(appointmentServices.appointmentId, occupied.id));
-          const requiresService = occupied.isServicePendingDefinition || existingLines.length === 0 || existingLines.some((line) => line.serviceId === CONSULTATION_CUT_ID);
-          if (requiresService || command.action === "define-service") {
-            if (!command.serviceId) return "service-required";
+          if (occupied.isServicePendingDefinition || command.action === "define-service") {
+            if (!command.serviceId) return "conflict";
             const [service] = await tx.select().from(services).where(and(eq(services.id, command.serviceId),
               eq(services.active, true), eq(services.area, station.area === "SPA" ? "spa" : "barberia"))).for("share");
-            if (!service || service.id === CONSULTATION_CUT_ID || service.priceCents <= 0) return "not-found";
+            if (!service || service.id === CONSULTATION_CUT_ID) return "not-found";
             await tx.delete(appointmentServices).where(eq(appointmentServices.appointmentId, occupied.id));
             await tx.insert(appointmentServices).values({ appointmentId: occupied.id, position: 0, serviceId: service.id,
               name: service.name, durationMinutes: service.durationMinutes, priceCents: service.priceCents });
