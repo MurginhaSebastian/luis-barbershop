@@ -890,7 +890,8 @@ export class ConversationAssistant implements AiAssistantPort {
     try {
       const visible = (typeof reply === "string" ? readProposalTurn(reply).text : reply.text).replace(/\bpor definir\b/giu, "a elegir con el barbero").replace(/\bpor cotizar\b/giu, "precio según el servicio");
       const askedDuration = /\b(?:cuanto (?:dura|demora|tarda)|cuantos minutos|duracion)\b/u.test(normalizeText(text));
-      const publicText = askedDuration ? visible : visible.replace(/\s*\(\s*\d+\s*(?:minutos?|min)\.?\s*\)/giu, "").replace(/\b\d+\s*(?:minutos?|min)\b(?!\s+(?:antes|despues|después|de antelaci[oó]n))/giu, "").replace(/[ \t]{2,}/g, " ");
+      const unspecified = (pending?.kind === "BOOKING_OFFER" && pending.booking.pendingService) || /(?:corte.{0,25}elegir|elige.{0,25}corte|a elegir con el barbero)/iu.test(visible);
+      const publicText = askedDuration || !unspecified ? visible : visible.replace(/\s*\(\s*\d+\s*(?:minutos?|min)\.?\s*\)/giu, "").replace(/\b(?:dura|demora|tarda)\s+\d+\s*(?:minutos?|min)\b/giu, "se define con tu barbero").replace(/\b(?:50|45)\s*(?:minutos?|min)\b/giu, "el tiempo del corte");
       await this.deps.messaging.sendText(phone, conciseReply(publicText));
     } catch (error) {
       if (pending) await this.deps.memory?.clearPending(phone);

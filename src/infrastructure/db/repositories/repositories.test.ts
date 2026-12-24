@@ -194,6 +194,16 @@ describe.skipIf(!baseUrl)("repositorios Drizzle (Postgres)", () => {
     expect(await station.operate(owner, { action: "void", staffId: BARBER, appointmentId: live.id }, () => now)).toBe("ok");
   });
 
+  test("una cita sin definir de Barbería aparece en Agenda con 50 minutos reservados", async () => {
+    const appointment = (await new CreateAppointmentUseCase(deps).execute({ source: "WHATSAPP", barberId: BARBER, serviceIds: [], pendingService: true, customer: { name: "Habitual", phone: "900000123" }, start: utc("15:00") })).appointment;
+    expect(appointment.slot.durationMinutes).toBe(50);
+    const agenda = await new GetAgendaUseCase({ ...deps, confirmations: new DrizzleConfirmationRepository(db) }).execute({ date: DATE });
+    const item = agenda.items.find((row) => row.id === appointment.id)!;
+    expect(item.services).toEqual(["Por definir"]);
+    expect((Date.parse(item.end) - Date.parse(item.start)) / 60_000).toBe(50);
+    await expect(new ChangeAppointmentStatusUseCase(deps).execute({ id: appointment.id, status: AppointmentStatus.COMPLETED })).rejects.toThrow();
+  });
+
   test("reservas grupales seguidas y paralelas se guardan completas ante reservas simultáneas", async () => {
     await db.insert(schema.barbers).values({ id: OTHER_BARBER, name: "Barbero B" });
     await deps.schedule.saveBusinessHours(1, [{ openMinute: 600, closeMinute: 780 }]);

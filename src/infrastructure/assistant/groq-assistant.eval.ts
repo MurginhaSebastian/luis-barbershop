@@ -309,6 +309,16 @@ const SCENARIOS: Scenario[] = [
       (r) => (r.reply.length > 300 ? `respuesta larga (${r.reply.length} > 300)` : null),
     ),
   },
+  ...["corte de siempre", "lo de siempre", "aún no sé qué corte"].map((text) => ({
+    name: `corte habitual: ${text}`,
+    text,
+    check: wrap(said(/barba|diseno|combo/), saidNot(/(?:50|45)\s*min|por definir|por cotizar/)),
+  })),
+  {
+    name: "spa: un corte sin elegir servicio con Ana",
+    text: "quiero agendar con Ana, aún no sé qué corte quiero",
+    check: wrap(said(/servicio|corte/), saidNot(/por definir|50\s*min|45\s*min/)),
+  },
   {
     name: "jerga: perfílame la barba mañana",
     text: "perfílame la barba mañana",
