@@ -7,6 +7,7 @@ import { bookingWindow, nextImmediateStart, shopDateOf, shopWeekday } from "@/co
 import { getUseCases } from "@/infrastructure/container";
 import { PanelBooking, type PanelSlotsResult } from "@/presentation/components/panel/panel-booking";
 import { PanelGroupBooking } from "@/presentation/components/panel/panel-group-booking";
+import { PanelReservationFlow } from "@/presentation/components/panel/panel-reservation-flow";
 import { daysBetween } from "@/presentation/lib/days";
 import { requirePanelSession } from "../session";
 import { createPanelAppointmentAction, createPanelGroupAction, getPanelSlotsAction, getPanelGroupSlotsAction } from "./actions";
@@ -75,7 +76,7 @@ async function Reservar({ searchParams }: Pick<PageProps<"/panel/reservar">, "se
   }
 
   return (
-    <><PanelGroupBooking services={services} barbers={barbers} today={today} last={last} loadSlots={getPanelGroupSlotsAction} createAction={createPanelGroupAction} /><PanelBooking
+    <PanelReservationFlow date={initialDate} group={<PanelGroupBooking services={services} barbers={barbers} today={today} last={last} loadSlots={getPanelGroupSlotsAction} createAction={createPanelGroupAction} />} individual={<PanelBooking embedded
       services={services}
       barbers={barbers}
       days={days}
@@ -83,6 +84,6 @@ async function Reservar({ searchParams }: Pick<PageProps<"/panel/reservar">, "se
       initialSlots={initialSlots}
       loadSlots={getPanelSlotsAction}
       createAction={createPanelAppointmentAction}
-    /></>
+    />} />
   );
 }
