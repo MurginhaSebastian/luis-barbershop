@@ -176,6 +176,55 @@
       "when": 1797822750482,
       "tag": "0024_mini_operativo_panel",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797903727507,
+      "tag": "0025_group_metadata_and_optional_phone",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797903847892,
+      "tag": "0026_waiting_queue_owner_actions",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1797921585123,
+      "tag": "0027_operational_floor_permissions_capacity",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1797987482292,
+      "tag": "0028_daily_turn_numbers",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1797987570496,
+      "tag": "0029_owner_alert_reviews",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1798064104526,
+      "tag": "0030_appointment_notes",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1798113344478,
+      "tag": "0031_owner_service_audit",
+      "breakpoints": true
     }
   ]
 }

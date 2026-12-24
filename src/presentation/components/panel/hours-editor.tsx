@@ -37,7 +37,7 @@ function toDay(hours: BusinessHours[]): Day {
 const sent = (day: Day): Values => (day.open ? day.values : EMPTY);
 const same = (a: Day, b: Day) => NAMES.every((n) => sent(a)[n] === sent(b)[n]);
 
-export function Switch(props: { checked: boolean; label: string; onChange: (on: boolean) => void; on?: string; off?: string; name?: string }) {
+export function Switch(props: { checked: boolean; label: string; onChange: (on: boolean) => void; on?: string; off?: string; name?: string; disabled?: boolean }) {
   return (
     <label className="flex cursor-pointer items-center gap-2.5 text-sm">
       <span className="relative inline-flex h-6 w-11 shrink-0">
@@ -46,6 +46,7 @@ export function Switch(props: { checked: boolean; label: string; onChange: (on: 
           role="switch"
           name={props.name}
           checked={props.checked}
+          disabled={props.disabled}
           aria-label={props.label}
           onChange={(e) => props.onChange(e.target.checked)}
           className="peer absolute inset-0 z-10 size-full cursor-pointer opacity-0"
@@ -53,7 +54,7 @@ export function Switch(props: { checked: boolean; label: string; onChange: (on: 
         <span
           aria-hidden="true"
           className={cn(
-            "pointer-events-none inline-flex size-full rounded-full border-2 border-transparent transition-colors duration-150 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-gold-on-light motion-reduce:transition-none",
+            "pointer-events-none inline-flex size-full rounded-full border-2 border-transparent transition-colors duration-150 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-gold-on-light peer-disabled:opacity-50 motion-reduce:transition-none",
             props.checked ? "bg-dark-canvas" : "bg-light-outline",
           )}
         >

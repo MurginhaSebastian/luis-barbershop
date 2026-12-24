@@ -1,11 +1,17 @@
+import type { GroupBookingInput } from "@/application/use-cases/booking/book-group";
 import type { AppointmentProposal } from "@/application/use-cases/assistant/bot-tool-executor";
+import type { ServiceArea } from "@/core/entities/catalog";
 
 export interface BookingDraft {
+  area?: ServiceArea;
+  awaitingMidnightDate?: boolean;
   serviceIds?: string[];
   barberId?: string | null;
   date?: string;
   time?: string;
   customerName?: string;
+  pendingService?: boolean;
+  notes?: string;
 }
 
 export interface BookingOffer {
@@ -13,6 +19,11 @@ export interface BookingOffer {
   barberId?: string | null;
   customerName: string;
   startTime: string;
+  expectedBarberIds?: string[];
+  expectedDurations?: number[];
+  pendingService?: boolean;
+  notes?: string;
+  group?: Pick<GroupBookingInput, "area" | "mode" | "people">;
 }
 
 export type PendingAction =

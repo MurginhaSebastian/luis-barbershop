@@ -7,6 +7,7 @@ export interface BusinessHoursStatus {
   nextOpening: Date | null;
   nextOpeningLabel: string | null;
   businessHoursMessage: string | null;
+  effectiveCloseTime: Date | null;
 }
 
 export function businessHoursRange(now: Date) {
@@ -45,7 +46,8 @@ export function evaluateBusinessHours(
       const candidate = firstOpening(start, end, blocks);
       if (candidate === null) continue;
       if (candidate === now.getTime()) {
-        return { isWithinBusinessHours: true, nextOpening: null, nextOpeningLabel: null, businessHoursMessage: null };
+        const close = blocks.reduce((limit, block) => block.start >= now ? Math.min(limit, block.start.getTime()) : limit, end);
+        return { isWithinBusinessHours: true, nextOpening: null, nextOpeningLabel: null, businessHoursMessage: null, effectiveCloseTime: new Date(close) };
       }
       opening = new Date(candidate);
       break;
@@ -61,5 +63,6 @@ export function evaluateBusinessHours(
     nextOpening: opening,
     nextOpeningLabel,
     businessHoursMessage: nextOpeningLabel ? `Fuera de horario · ${nextOpeningLabel}` : "Cerrado hoy",
+    effectiveCloseTime: null,
   };
 }

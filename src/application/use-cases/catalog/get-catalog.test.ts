@@ -11,7 +11,7 @@ test("devuelve lo activo y el horario de los 7 días, con el domingo en la posic
 
   const catalog = await new GetCatalogUseCase({
     now: () => new Date(),
-    services: { findAllActive: async () => [service], findByIds: async () => [], findAll: async () => [], save: async () => {} },
+    services: { findAllActive: async () => [service, { ...service, id: "internal", name: "Por definir" }, { ...service, id: "internal2", name: "Por cotizar" }], findByIds: async () => [], findAll: async () => [], save: async () => {} },
     products: { findAllActive: async () => [product], findByIds: async () => [], findAll: async () => [], save: async () => {} },
     barbers: {
       findAllActive: async () => [barber],

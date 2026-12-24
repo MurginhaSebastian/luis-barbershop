@@ -4,6 +4,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { pinLength, STAFF_AREA_LABEL, STAFF_AREAS, type StaffArea, type StaffRole } from "@/core/entities/staff-access";
 import { primaryButtonClass } from "@/presentation/components/booking/styles";
+import { AbsenceControls } from "./absence-controls";
+import { Switch } from "./hours-editor";
 import { StationShare } from "./station-share";
 import type { stationLinks } from "@/presentation/lib/station-links";
 import { cn } from "@/presentation/lib/utils";
@@ -11,7 +13,8 @@ import { cn } from "@/presentation/lib/utils";
 type Profile = {
   id: string; name: string; role: StaffRole; area: StaffArea; isActive: boolean;
   pinStatus: "Activo" | "Sin PIN" | "Bloqueado"; pinChanged: string | null;
-  areas: StaffArea[]; upcoming: number;
+  areas: StaffArea[]; upcoming: number; absenceId: string | null;
+  allowStaffVoidActiveCut?: boolean; allowStaffDeleteWaiting?: boolean; capacityPaused?: boolean; globalPaused?: boolean;
   station: string; links: ReturnType<typeof stationLinks>;
 };
 
@@ -57,12 +60,48 @@ export function TeamAccess({ profiles, ownerId }: { profiles: Profile[]; ownerId
               <summary className={control}>{profile.pinStatus === "Sin PIN" ? "Asignar PIN" : profile.pinStatus === "Bloqueado" ? "Desbloquear con nuevo PIN" : "Cambiar PIN"}</summary>
               <PinForm profile={profile} ownPin={profile.id === ownerId} ownerHasPin={ownerHasPin} />
             </details>
+            {profile.role === "STAFF" && <PermissionControls profile={profile} />}
+            {profile.isActive && <AbsenceControls staffId={profile.id} name={profile.name} absenceId={profile.absenceId} paused={profile.capacityPaused} globalPaused={profile.globalPaused} expanded />}
             <StationShare links={profile.links} name={profile.name} />
           </li>
         ))}
       </ul>
     </div>
   );
+}
+
+function PermissionControls({ profile }: { profile: Profile }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState("");
+  const [values, setValues] = useState({
+    allowStaffVoidActiveCut: profile.allowStaffVoidActiveCut ?? false,
+    allowStaffDeleteWaiting: profile.allowStaffDeleteWaiting ?? true,
+  });
+  async function change(permission: keyof typeof values, allowed: boolean) {
+    setBusy(true);
+    setStatus("");
+    try {
+      await submit({ type: "permission", id: profile.id, permission, allowed });
+      setValues((previous) => ({ ...previous, [permission]: allowed }));
+      setStatus("Permiso actualizado");
+      router.refresh();
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "No se pudo guardar el permiso.");
+    } finally { setBusy(false); }
+  }
+  return <section className="space-y-3 border-t border-border pt-3" aria-label="Permisos del profesional">
+    <h3 className="font-semibold">Permisos del profesional</h3>
+    <div className="flex flex-wrap items-start justify-between gap-2">
+      <span className="min-w-0 flex-1"><span className="block font-medium">Puede anular cortes en silla</span><span className="block text-sm text-muted-foreground">Apagado por defecto. Si está apagado, solo puede enviar un reporte a Luis.</span></span>
+      <Switch label="Puede anular cortes en silla" checked={values.allowStaffVoidActiveCut} disabled={busy} on="Permitido" off="Solo reporta" onChange={(allowed) => void change("allowStaffVoidActiveCut", allowed)} />
+    </div>
+    <div className="flex flex-wrap items-start justify-between gap-2">
+      <span><span className="block font-medium">Puede quitar clientes de la espera</span><span className="block text-sm text-muted-foreground">Encendido por defecto. Desactívalo para restringir bajas de la fila.</span></span>
+      <Switch label="Puede quitar clientes de la espera" checked={values.allowStaffDeleteWaiting} disabled={busy} on="Permitido" off="Restringido" onChange={(allowed) => void change("allowStaffDeleteWaiting", allowed)} />
+    </div>
+    {status && <p role="status" className="text-sm">{status}</p>}
+  </section>;
 }
 
 function ProfileForm({ profile }: { profile?: Profile }) {

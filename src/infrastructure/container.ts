@@ -14,9 +14,15 @@ import { ManagePushUseCase } from "@/application/use-cases/push/manage-push";
 import { ManageScheduleUseCase } from "@/application/use-cases/admin/manage-schedule";
 import { GetAvailableSlotsUseCase } from "@/application/use-cases/booking/get-available-slots";
 import { BookFromPanelUseCase } from "@/application/use-cases/booking/book-from-panel";
+import { findFreeSlotsByBarber } from "@/application/use-cases/booking/availability";
+import { primaryArea } from "@/core/entities/catalog";
+import { shopDateOf } from "@/core/scheduling/availability";
+import { BookGroupUseCase } from "@/application/use-cases/booking/book-group";
+import { DrizzleCapacityRepository } from "./db/repositories/capacity-repository";
+import { projectQueueSlot, projectWaitingCalendar } from "./db/repositories/queue-projection";
 import { CreateAppointmentUseCase } from "@/application/use-cases/booking/create-appointment";
 import { BookingConfirmationUseCase } from "@/application/use-cases/booking/booking-confirmation";
-import { AssistantPauseUseCase } from "@/application/use-cases/assistant/assistant-pause";
+import { AssistantPauseUseCase, autoResumeMinutes } from "@/application/use-cases/assistant/assistant-pause";
 import { ConfirmationCycleUseCase } from "@/application/use-cases/booking/confirmation-cycle";
 import { GetChatsUseCase } from "@/application/use-cases/chats/get-chats";
 import { GetCatalogUseCase } from "@/application/use-cases/catalog/get-catalog";
@@ -41,6 +47,7 @@ import { DrizzleProcessedMessageRepository, type QueuedMessage } from "./db/repo
 import { readWhatsAppConfig, WhatsAppCloudSender } from "./whatsapp/whatsapp-cloud";
 import type { IMessagingService } from "@/application/ports/messaging";
 import { withDevReplies } from "./whatsapp/dev-replies";
+import { getOwnerAssistant } from "./owner-assistant";
 import { WhatsAppMediaNotice } from "./whatsapp/media-notice";
 
 const devReplies = (m: IMessagingService) => (process.env.NODE_ENV !== "production" ? withDevReplies(m) : m);
@@ -54,6 +61,7 @@ export function getUseCases() {
   const processedMessages = new DrizzleProcessedMessageRepository(db);
   const stations = new DrizzleStationRepository(db);
   const staff = new DrizzleStaffRepository(db);
+  const capacity = new DrizzleCapacityRepository(db);
   const deps = {
     barbers: new DrizzleBarberRepository(db),
     services: new DrizzleServiceRepository(db),
@@ -61,6 +69,9 @@ export function getUseCases() {
     customers: new DrizzleCustomerRepository(db),
     schedule: new DrizzleScheduleRepository(db),
     appointments: new DrizzleAppointmentRepository(db),
+    projectQueue: (id: string, now: Date) => projectQueueSlot(db, id, now),
+    projectWaiting: (now: Date) => projectWaitingCalendar(db, now),
+    findCapacityBlocks: (id: string, range: import("@/core/entities/time-slot").TimeSlot) => capacity.findBlocks(id, range),
     siteSettings: new DrizzleSiteSettingsRepository(db),
     images: selectImageStorage(process.env),
     imageOptimizer: new SharpImageOptimizer(),
@@ -79,13 +90,22 @@ export function getUseCases() {
   const managePush = new ManagePushUseCase(deps);
   const getAvailableSlots = new GetAvailableSlotsUseCase(deps);
   const createAppointment = new CreateAppointmentUseCase(deps);
+  const bookGroup = new BookGroupUseCase({ ...deps, saveMany: (entries, customer) => deps.appointments.saveMany(entries, customer) });
   const bookingConfirmation = new BookingConfirmationUseCase(deps);
-  const assistantPause = new AssistantPauseUseCase(deps);
+  const assistantPause = new AssistantPauseUseCase({ ...deps, autoResumeMinutes: autoResumeMinutes(process.env), ownerPhone: whatsapp?.ownerPhone });
   const botTools = new BotToolExecutor({
     ...deps,
     availability: getAvailableSlots,
     moveIfCurrent: (original, target, barberId) => deps.appointments.moveIfCurrent(original, target, barberId),
     booking: createAppointment,
+    groupBooking: bookGroup,
+    changeGroup: (members, start, now, preview) => deps.appointments.changeGroup(members, start, now, preview),
+    pendingSlot: async (appointment, barberId, start, now) => {
+      const professional = await deps.barbers.findById(appointment.barberId);
+      if (!professional) return undefined;
+      const slots = await findFreeSlotsByBarber(deps, barberId, shopDateOf(start), appointment.slot.durationMinutes, primaryArea(professional), { now, primaryAreaOnly: true });
+      return slots.flatMap((entry) => entry.slots).find((slot) => slot.start.getTime() === start.getTime());
+    },
     confirmation: bookingConfirmation,
     push: managePush,
   });
@@ -94,6 +114,7 @@ export function getUseCases() {
     getCatalog: new GetCatalogUseCase(deps),
     getAvailableSlots,
     createAppointment,
+    bookGroup,
     bookFromPanel: new BookFromPanelUseCase(deps),
     bookingConfirmation,
     /** Lo que escriben al número automático: se reclama cada mensaje y lo atiende el asistente elegido. */
@@ -128,6 +149,7 @@ export function getUseCases() {
     getStationDay: new GetStationDayUseCase({
       ...deps,
       shortAppointments: (ids) => stations.shortAppointments(ids),
+      ownerAlerts: (ids) => stations.ownerAlerts(ids),
       countCompleted: (staffId, range) => stations.countCompleted(staffId, range),
     }),
     listActiveStations: () => staff.listActiveStations(),
@@ -171,8 +193,13 @@ export function getWhatsAppInbox() {
   const worker = new DrizzleProcessedMessageRepository(getWhatsAppQueueDb());
   const queue = (batcher ??= new MessageBatcher({
     flush: async ({ from }, ids) => {
-      const { incomingMessages, managePush } = getUseCases();
-      const outcome = await worker.runQueued(from, ids, (messages) => incomingMessages.handleQueued(joinMessages(messages)));
+      const cases = getUseCases();
+      const { incomingMessages, managePush } = cases;
+      const whatsapp = getWhatsAppConfig();
+      const owner = whatsapp?.ownerPhone && from === whatsapp.ownerPhone
+        ? getOwnerAssistant({ ...whatsapp, ownerPhone: whatsapp.ownerPhone }, cases) : null;
+      const outcome = await worker.runQueued(from, ids, (messages) => owner
+        ? owner.handleMessage(joinMessages(messages)) : incomingMessages.handleQueued(joinMessages(messages)));
       if (outcome?.kind === "confirmed" || outcome?.kind === "cancelled") {
         const { kind, appointment } = outcome;
         await (kind === "confirmed" ? managePush.notifyConfirmed(appointment) : managePush.notifyCancelled(appointment))

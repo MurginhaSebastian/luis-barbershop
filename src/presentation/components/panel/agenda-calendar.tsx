@@ -8,7 +8,7 @@ import type { AppointmentStatus } from "@/core/entities/appointment";
 import { shopDateOf } from "@/core/scheduling/availability";
 import { shiftPeriod, weeks } from "@/presentation/lib/days";
 import { formatDayParts, formatTime } from "@/presentation/lib/format";
-import { CAL_PX_PER_MINUTE, freeGaps, gridHours, isOperational, limaMinuteOfDay, placeDay, type Interval } from "@/presentation/lib/timeline";
+import { attendanceInterval, CAL_PX_PER_MINUTE, freeGaps, gridHours, isOperational, limaMinuteOfDay, placeDay, type Interval } from "@/presentation/lib/timeline";
 import { cn } from "@/presentation/lib/utils";
 import { STATUS } from "./appointment-status";
 
@@ -73,11 +73,14 @@ export function professionalInitials(name: string): string {
 
 function EventButton(props: { item: PersonalCalendarItem; onOpen?: Open; label?: boolean; detail?: boolean; compact?: boolean; className?: string; style?: CSSProperties }) {
   const { item } = props;
-  const time = formatTime(item.start);
+  const interval = attendanceInterval(item);
+  const time = formatTime(interval.start);
+  const actualMinutes = item.actualEnd ? Math.max(1, Math.round((Date.parse(interval.end) - Date.parse(interval.start)) / 60_000)) : null;
   const { short } = STATUS[item.status];
-  const label = `${time} ${item.customerName}, ${short} · ${item.barberName}`;
+  const label = `${time} ${item.customerName}, ${short} · ${item.barberName}${actualMinutes !== null ? ` · ${actualMinutes} min` : ""}`;
   const initial = professionalInitials(item.barberName);
-  const className = cn("flex min-h-6 min-w-0 items-start gap-1 overflow-hidden rounded-sm border px-0.5 py-0.5 text-left text-xs", !props.compact && "sm:px-1.5", LOOK[item.status], props.className);
+  const shortBlock = Boolean(props.style && actualMinutes !== null && Number(props.style.height) < 24);
+  const className = cn("flex min-h-6 min-w-0 items-start gap-1 overflow-hidden rounded-sm border px-0.5 py-0.5 text-left text-xs", !props.compact && "sm:px-1.5", LOOK[item.status], shortBlock && "min-h-0 py-0 text-[10px] leading-[10px]", props.className);
   const content = (
     <>
       {props.onOpen && <span aria-hidden title={item.barberName}
@@ -86,7 +89,7 @@ function EventButton(props: { item: PersonalCalendarItem; onOpen?: Open; label?:
       </span>}
       <span className="min-w-0 flex-1 font-bold">
         <span className="block truncate">
-          <span className="tabular-nums">{time}</span> {item.customerName}
+          <span className="tabular-nums">{time}</span> {item.customerName} {actualMinutes !== null && <span className="font-normal">· {actualMinutes} min</span>} {item.groupLabel && <span className="font-normal">· {item.groupLabel}</span>}
         </span>
         {props.detail && (
           <span aria-hidden className="block truncate font-normal">
@@ -107,7 +110,7 @@ function EventButton(props: { item: PersonalCalendarItem; onOpen?: Open; label?:
     : <div role="group" aria-label={label} style={props.style} className={className}>{content}</div>;
 }
 
-const dayOf = (item: PersonalCalendarItem) => shopDateOf(new Date(item.start));
+const dayOf = (item: PersonalCalendarItem) => shopDateOf(new Date(attendanceInterval(item).start));
 
 function TimeGrid(props: { agenda: CalendarAgenda; items: PersonalCalendarItem[]; barber: string | null; gapsFor: string | null; today: string; onOpen?: Open }) {
   const { agenda, items, today } = props;
@@ -124,7 +127,8 @@ function TimeGrid(props: { agenda: CalendarAgenda; items: PersonalCalendarItem[]
   }, []);
 
   // shortcut: los bloqueos no ensanchan la grilla (uno de todo el día la llevaría a 24 h); se recortan a ella.
-  const grid = gridHours([...agenda.open, ...items]);
+  const waiting = (agenda.waiting ?? []).filter((item) => !props.barber || item.barberName === props.barber);
+  const grid = gridHours([...agenda.open, ...items.map(attendanceInterval), ...waiting]);
   const height = (grid.endMinute - grid.startMinute) * CAL_PX_PER_MINUTE;
   const hours = Array.from({ length: (grid.endMinute - grid.startMinute) / 60 + 1 }, (_, i) => grid.startMinute / 60 + i);
   const blocks = agenda.blocks.filter((b) => !props.barber || b.barberName === props.barber);
@@ -161,6 +165,7 @@ function TimeGrid(props: { agenda: CalendarAgenda; items: PersonalCalendarItem[]
             .map((o) => dayMinutes(d, o))
             .filter((m) => m !== null)
             .sort((a, b) => a[0] - b[0]);
+          const closingMinute = open.length ? Math.max(...open.map(([, end]) => end)) : null;
           // Lo que queda fuera de los tramos abiertos de ese día está cerrado.
           const closed: [number, number][] = [];
           let cursor = grid.startMinute;
@@ -175,8 +180,9 @@ function TimeGrid(props: { agenda: CalendarAgenda; items: PersonalCalendarItem[]
             ? freeGaps(
                 agenda.open.filter((o) => o.date === d).map((o) => (isToday && now && o.start < now ? { ...o, start: now < o.end ? now : o.end } : o)),
                 [
-                  ...agenda.items.filter((i) => i.barberName === props.gapsFor && ["PENDING", "CONFIRMED", "IN_PROGRESS", "COMPLETED", "NO_SHOW"].includes(i.status)),
+                  ...agenda.items.filter((i) => i.barberName === props.gapsFor && ["PENDING", "CONFIRMED", "IN_PROGRESS", "COMPLETED", "NO_SHOW"].includes(i.status)).map(attendanceInterval),
                   ...agenda.blocks.filter((b) => b.barberName === props.gapsFor),
+                  ...waiting.filter((item) => item.barberName === props.gapsFor),
                 ],
               )
             : [];
@@ -216,8 +222,8 @@ function TimeGrid(props: { agenda: CalendarAgenda; items: PersonalCalendarItem[]
                     )
                   );
                 })}
-                {placeDay(items.filter((i) => dayOf(i) === d), grid).map(({ item, top, height: h, lane, lanes }) => (
-                  <EventButton
+                {placeDay([...items.filter((i) => dayOf(i) === d), ...waiting.filter((i) => shopDateOf(new Date(i.start)) === d)], grid).map(({ item, top, height: h, lane, lanes }) => (
+                  "durationMinutes" in item ? <div key={item.id} role="group" aria-label={`En espera ${item.customerName} · ${item.barberName}`} className="absolute z-10 overflow-hidden rounded-sm border border-dashed border-amber-500 bg-amber-50 p-1 text-xs text-amber-950" style={{ top, height: h, left: `calc(${(lane / lanes) * 100}% + 1px)`, width: `calc(${100 / lanes}% - 2px)` }}>En espera · {item.customerName} · {item.barberName} (~{item.durationMinutes} min)</div> : <EventButton
                     key={item.id}
                     item={item}
                     onOpen={props.onOpen}
@@ -225,11 +231,14 @@ function TimeGrid(props: { agenda: CalendarAgenda; items: PersonalCalendarItem[]
                     detail={agenda.view === "dia" && h >= 44}
                     compact={agenda.view !== "dia" || lanes > 1}
                     style={{ top, height: h, left: `calc(${(lane / lanes) * 100}% + 1px)`, width: `calc(${100 / lanes}% - 2px)` }}
-                    className="absolute"
+                    className="absolute z-10"
                   />
                 ))}
+                {closingMinute !== null && closingMinute >= grid.startMinute && closingMinute <= grid.endMinute && <div style={{ top: px(closingMinute) }} className="pointer-events-none absolute inset-x-0 z-0 border-t border-dashed border-light-muted">
+                  <span className="absolute right-1 -top-5 rounded bg-light-card px-1 text-[10px] font-semibold text-light-muted">Cierre {String(Math.floor(closingMinute / 60)).padStart(2, "0")}:{String(closingMinute % 60).padStart(2, "0")}</span>
+                </div>}
                 {isToday && nowMinute >= grid.startMinute && nowMinute <= grid.endMinute && (
-                  <div aria-hidden style={{ top: px(nowMinute) }} className="pointer-events-none absolute inset-x-0 z-10 h-0.5 bg-gold-on-light">
+                  <div aria-hidden style={{ top: px(nowMinute) }} className="pointer-events-none absolute inset-x-0 z-0 h-0.5 bg-gold-on-light">
                     <span className="absolute -top-[3px] -left-1 size-2 rounded-full bg-gold-on-light" />
                   </div>
                 )}
@@ -371,7 +380,7 @@ export function AgendaCalendar(props: { agenda: CalendarAgenda; date: string; to
         <TimeGrid agenda={agenda} items={operational} barber={barber} gapsFor={view === "dia" ? (barber ?? (agenda.activeBarbers.length === 1 ? agenda.activeBarbers[0] : null)) : null} today={today} onOpen={props.onOpen} />
       )}
 
-      {view === "dia" && agenda.items.length === 0 && <p className="mt-4 text-light-muted">No hay citas este día.</p>}
+      {view === "dia" && agenda.items.length === 0 && !agenda.waiting?.length && <p className="mt-4 text-light-muted">No hay citas este día.</p>}
       {view === "dia" && closed.length > 0 && (
         // Canceladas y vencidas, plegadas bajo la grilla (el heading y los botones siguen en el árbol de accesibilidad).
         <details className="group mt-4 rounded-md border border-light-outline bg-light-card">

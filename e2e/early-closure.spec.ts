@@ -22,7 +22,8 @@ test("Luis puede cerrar con citas pendientes, terminar la atención y reabrir; e
     data: { type: "pin", id: "10000000-0000-4000-8000-000000000002", pin: "5049", method: "password", credential: PANEL_PASSWORD },
   });
   expect(response.status()).toBe(200);
-  await page.getByRole("button", { name: "+ Al paso", exact: true }).click();
+  const chair = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Silla 1 • Luis" }) });
+  await chair.getByRole("button", { name: "+ Al paso", exact: true }).click();
   const walk = page.getByRole("dialog", { name: "Cliente al paso" });
   await walk.getByText("Fade", { exact: true }).click();
   await walk.getByRole("button", { name: /Sentar en silla ahora/ }).click();
@@ -45,9 +46,9 @@ test("Luis puede cerrar con citas pendientes, terminar la atención y reabrir; e
     await expect(staff.getByRole("button", { name: "Reabrir local" })).toHaveCount(0);
     expect((await staff.request.post("/api/panel/early-closure", { headers: { origin: baseURL! }, data: { action: "reopen" } })).status()).toBe(403);
     await page.getByRole("button", { name: /Terminar corte/ }).click();
-    await expect(page.getByRole("button", { name: "+ Al paso", exact: true })).toBeDisabled();
+    await expect(chair.getByRole("button", { name: "+ Al paso", exact: true })).toBeDisabled();
     await page.getByRole("button", { name: "Reabrir local" }).click();
-    await expect(page.getByRole("button", { name: "+ Al paso", exact: true })).toBeEnabled();
+    await expect(chair.getByRole("button", { name: "+ Al paso", exact: true })).toBeEnabled();
     await staff.reload();
     await expect(staff.getByRole("button", { name: /Cliente al paso/ })).toBeEnabled();
   } finally {

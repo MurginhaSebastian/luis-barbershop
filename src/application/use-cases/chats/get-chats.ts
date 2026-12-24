@@ -1,4 +1,4 @@
-import type { IConversationRepository } from "@/application/ports/repositories/conversation-repository";
+import { CLAIM_NOTICE_REPLY, type IConversationRepository } from "@/application/ports/repositories/conversation-repository";
 import { AppointmentStatus } from "@/core/entities/appointment";
 import type { IAssistantPauseRepository, PauseReason } from "@/application/ports/repositories/assistant-pause-repository";
 import type { IAppointmentRepository } from "@/application/ports/repositories/appointment-repository";
@@ -27,6 +27,7 @@ export interface ChatThread {
   nextAppointment: NextAppointment | null;
   /** El asistente está callado en este chat hasta `until` (ISO); null si responde. */
   pause: { until: string; reason: PauseReason } | null;
+  appointmentClaimAt?: string;
   messages: { role: "user" | "assistant"; content: string; at: string }[];
 }
 
@@ -66,13 +67,14 @@ export class GetChatsUseCase {
           ? {
               status: next.status,
               startsAt: next.slot.start.toISOString(),
-              services: next.services.map((l) => l.name),
+              services: next.isServicePendingDefinition ? ["Por definir"] : next.services.map((l) => l.name),
               barberName: (await barbers.findById(next.barberId))?.name ?? "",
             }
           : null;
         const found = await assistantPauses.find(phone);
         const pause = found && found.until > now() ? { until: found.until.toISOString(), reason: found.reason } : null;
-        return { phone, name: customer?.name ?? null, lastAt: last.at, preview: last.content, nextAppointment, pause, messages };
+        const claim = messages.findLast((message) => message.role === "assistant" && message.content === CLAIM_NOTICE_REPLY);
+        return { phone, name: customer?.name ?? null, lastAt: last.at, preview: last.content, nextAppointment, pause, messages, ...(claim && { appointmentClaimAt: claim.at }) };
       }),
     );
     return threads.sort((a, b) => b.lastAt.localeCompare(a.lastAt));

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { GetChatsUseCase } from "./get-chats";
+import { CLAIM_NOTICE_REPLY } from "@/application/ports/repositories/conversation-repository";
 
 const NOW = new Date("2026-11-16T15:30:00-05:00");
 const at = (min: number) => new Date(NOW.getTime() - min * 60_000);
@@ -37,6 +38,20 @@ test("agrupa por celular, ordena por el más reciente, pone nombre y vista previ
 test("sin conversaciones, lista vacía", async () => {
   const useCase = new GetChatsUseCase({ conversations: { since: async () => [] } as never, customers: {} as never, appointments: {} as never, barbers: {} as never, assistantPauses: {} as never, now: () => NOW });
   expect(await useCase.execute()).toEqual([]);
+});
+
+test("muestra aviso de cita previa solo tras aviso emitido por el asistente", async () => {
+  const useCase = new GetChatsUseCase({
+    conversations: { since: async () => [
+      { phone: "51900000001", role: "user", content: "Ya quedé a las 2:30", at: at(3) },
+      { phone: "51900000001", role: "assistant", content: CLAIM_NOTICE_REPLY, at: at(2) },
+      { phone: "51900000002", role: "user", content: CLAIM_NOTICE_REPLY, at: at(1) },
+    ] } as never, customers: { findByPhone: async () => null } as never, appointments: {} as never, barbers: {} as never,
+    assistantPauses: { find: async () => null } as never, now: () => NOW,
+  });
+  const threads = await useCase.execute();
+  expect(threads.find((thread) => thread.phone === "51900000001")?.appointmentClaimAt).toBe(at(2).toISOString());
+  expect(threads.find((thread) => thread.phone === "51900000002")?.appointmentClaimAt).toBeUndefined();
 });
 
 describe("nextAppointment", () => {

@@ -29,6 +29,10 @@ export async function POST(request: Request) {
   const staff = new DrizzleStaffRepository(db);
   const now = () => new Date();
   const manage = new ManageStaffUseCase({ staff, now, hashPin: (pin) => hashStaffPin(pin, config.sessionSecret) });
+  if (command.type === "permission") {
+    const saved = await staff.savePermission(owner, command.id, command.permission, command.allowed);
+    return saved ? json({ ok: true }) : json({ error: "No se pudo actualizar el permiso." }, 409);
+  }
   if (command.type === "profile") {
     const saved = await manage.saveProfile(owner, command);
     return saved ? json({ ok: true }) : json({ error: "No se pudo guardar el perfil. Luis debe permanecer activo." }, 409);

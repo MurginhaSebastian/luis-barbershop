@@ -54,18 +54,17 @@ export function bookingWindow(now: Date, minAdvanceMinutes = MIN_ADVANCE_MINUTES
   };
 }
 
-const FIVE_MINUTES_MS = 5 * MINUTE_MS;
+const SLOT_STEP_MS = SLOT_STEP_MINUTES * MINUTE_MS;
 
-/** Redondea hacia arriba al próximo múltiplo de 5 min, para ofrecer atención inmediata en el panel. */
+/** Redondea hacia arriba al próximo inicio de la grilla local. */
 export function nextImmediateStart(now: Date): Date {
-  return new Date(Math.ceil(now.getTime() / FIVE_MINUTES_MS) * FIVE_MINUTES_MS);
+  return new Date(Math.ceil(now.getTime() / SLOT_STEP_MS) * SLOT_STEP_MS);
 }
 
 /**
- * Inicios posibles del día cada SLOT_STEP_MINUTES desde la apertura de cada tramo y, además, justo al terminar
- * cada cita o bloqueo: tras una cita de 45 min no queda un hueco muerto de 15. El servicio debe caber antes del
+ * Inicios posibles de cada tramo, alineados a la grilla local. El servicio debe caber antes del
  * cierre, no pisar nada ocupado y empezar dentro de la ventana de reserva.
- * Con `immediate`, sin los 5 min de antelación pública e incluyendo el inicio inmediato redondeado a 5 min hoy.
+ * Con `immediate`, sin los 5 min de antelación pública.
  */
 export function availableSlots(params: {
   date: string;
@@ -78,15 +77,11 @@ export function availableSlots(params: {
   const midnight = shopMidnight(params.date).getTime();
   const { notBefore, notAfter } = bookingWindow(params.now, params.immediate ? 0 : MIN_ADVANCE_MINUTES);
   const slots = new Map<number, TimeSlot>();
-  const immediateStart = params.immediate && params.date === shopDateOf(params.now) ? nextImmediateStart(params.now).getTime() : null;
-
   for (const { openMinute, closeMinute } of params.hours) {
     const open = midnight + openMinute * MINUTE_MS;
     const close = midnight + closeMinute * MINUTE_MS;
-    const grid = Array.from({ length: Math.ceil((closeMinute - openMinute) / SLOT_STEP_MINUTES) }, (_, i) => open + i * SLOT_STEP_MINUTES * MINUTE_MS);
-    const ends = params.busy.map((b) => b.end.getTime()).filter((t) => t > open && t < close);
-    const immediateCandidate = immediateStart !== null && immediateStart >= open && immediateStart < close ? [immediateStart] : [];
-    for (const start of [...immediateCandidate, ...grid, ...ends]) {
+    const first = midnight + Math.ceil((Math.max(open, notBefore.getTime()) - midnight) / SLOT_STEP_MS) * SLOT_STEP_MS;
+    for (let start = first; start < close; start += SLOT_STEP_MS) {
       const slot = TimeSlot.ofMinutes(new Date(start), params.durationMinutes);
       if (slot.end.getTime() > close) continue;
       if (slot.start < notBefore || slot.start > notAfter) continue;

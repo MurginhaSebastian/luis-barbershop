@@ -38,8 +38,14 @@ const OFFTOPIC =
   /\b(ignora|olvida)\b.{0,30}\b(instrucciones|reglas|prompt|indicaciones)\b|\bprompt\b|\binstrucciones del sistema\b|\bmodo (desarrollador|dios|dan)\b|\bjailbreak\b|\bactua como\b|\bfinge (ser|que)\b|\beres ahora\b/;
 
 /** Único filtro de texto que responde antes de consultar al modelo. */
+export function isNaturalAcknowledgement(text: string): boolean {
+  const words = plain(text).replace(/[\p{P}\p{Extended_Pictographic}\uFE0F\u200D]/gu, " ").trim();
+  if (!words) return /\p{Extended_Pictographic}/u.test(text);
+  return /^(?:ok(?:ay)?|vale|listo|gracias|genial|si|ya|confirmo(?: reserva)?|confirmado|de acuerdo|dale|bacan|perfecto)(?:\s+(?:ok(?:ay)?|vale|listo|gracias|genial|si|ya|confirmo(?: reserva)?|confirmado|de acuerdo|dale|bacan|perfecto))*$/u.test(words);
+}
+
 export function isPromptInjection(text: string): boolean {
-  return OFFTOPIC.test(plain(text));
+  return !isNaturalAcknowledgement(text) && OFFTOPIC.test(plain(text));
 }
 
 /** Peticiones explícitas de atención humana y temas que requieren a Luis. */

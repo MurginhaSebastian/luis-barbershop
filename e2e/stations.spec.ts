@@ -42,11 +42,14 @@ test("la portada prellena el profesional activo y el QR de espejo se descarga", 
   await expect(page.getByRole("link", { name: "Calendario", exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   const keyler = stations.getByRole("article").filter({ has: page.getByRole("heading", { name: "Silla 2 • Keyler" }) });
-  await expect(keyler.getByRole("button", { name: "+ Al paso", exact: true })).toHaveCount(0);
-  const forbidden = await page.request.post(bot + "/api/panel/stations", {
+  await expect(keyler.getByRole("button", { name: "+ Al paso", exact: true })).toBeEnabled();
+  const otherChair = await page.request.post(bot + "/api/panel/stations", {
     headers: { origin: bot }, data: { action: "walk-in", staffId: "10000000-0000-4000-8000-000000000002", serviceId: "20000000-0000-4000-8000-000000000002" },
   });
-  expect(forbidden.status()).toBe(403);
+  expect(otherChair.status()).toBe(200);
+  const keylerCut = await withE2eDatabase(async (db) => (await db.query("SELECT id FROM appointments WHERE barber_id = $1 AND status = 'IN_PROGRESS'", ["10000000-0000-4000-8000-000000000002"])).rows[0].id);
+  expect((await page.request.post(bot + "/api/panel/stations", { headers: { origin: bot }, data: { action: "void", staffId: "10000000-0000-4000-8000-000000000002", appointmentId: keylerCut } })).status()).toBe(200);
+  await page.reload();
 
   const card = stations.getByRole("article").filter({ has: page.getByRole("heading", { name: "Silla 1 • Luis" }) });
   const chair = card.getByRole("img", { name: "Silla de barbería de Luis" });
@@ -76,7 +79,7 @@ test("la portada prellena el profesional activo y el QR de espejo se descarga", 
   expect([400, 403]).toContain(outside.status());
   expect(await outside.json()).toMatchObject({ code: "OUTSIDE_BUSINESS_HOURS" });
   const audit = await withE2eDatabase(async (db) => (await db.query(
-    "SELECT source, status, short_duration_flag FROM appointments",
+    "SELECT source, status, short_duration_flag FROM appointments WHERE status = 'COMPLETED'",
   )).rows);
   expect(audit).toEqual([{ source: "WALK_IN", status: "COMPLETED", short_duration_flag: true }]);
 

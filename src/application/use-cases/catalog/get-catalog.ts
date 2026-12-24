@@ -1,4 +1,4 @@
-import type { Barber, Product, Service } from "@/core/entities/catalog";
+import { isPublicService, type Barber, type Product, type Service } from "@/core/entities/catalog";
 import type { BusinessHours } from "@/core/scheduling/availability";
 import { type OpeningStatus, openingStatus } from "@/core/scheduling/opening-status";
 import type { IBarberRepository } from "@/application/ports/repositories/barber-repository";
@@ -32,7 +32,7 @@ export class GetCatalogUseCase {
       this.deps.products.findAllActive(),
       Promise.all([0, 1, 2, 3, 4, 5, 6].map((weekday) => this.deps.schedule.findBusinessHours(weekday))),
     ]);
-    return { services, barbers, products, weeklyHours };
+    return { services: services.filter(isPublicService), barbers, products, weeklyHours };
   }
 
   /** Abierta ahora o cuándo abre, con los cierres de toda la barbería descontados. */

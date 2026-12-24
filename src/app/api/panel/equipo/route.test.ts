@@ -51,3 +51,11 @@ test.each([
   expect(schema.safeParse(command).success).toBe(false);
   expect(staffCommand.safeParse(command).success).toBe(false);
 });
+
+test("el permiso independiente exige propietario y campos explícitos", async () => {
+  const command = { type: "permission", id: "00000000-0000-4000-8000-000000000001", permission: "allowStaffDeleteWaiting", allowed: false };
+  expect(staffCommand.safeParse(command).success).toBe(true);
+  expect(staffCommand.safeParse({ ...command, permission: "role" }).success).toBe(false);
+  expect(staffCommand.safeParse({ ...command, allowed: "false" }).success).toBe(false);
+  expect((await POST(request(command))).status).toBe(403);
+});

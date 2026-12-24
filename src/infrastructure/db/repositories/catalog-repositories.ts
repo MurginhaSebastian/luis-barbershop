@@ -2,10 +2,11 @@ import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import type { IBarberRepository } from "@/application/ports/repositories/barber-repository";
 import type { IAdminProductRepository } from "@/application/ports/repositories/product-repository";
 import type { IAdminServiceRepository } from "@/application/ports/repositories/service-repository";
-import { CONSULTATION_CUT_ID, type Barber, type Product, type Service } from "@/core/entities/catalog";
+import { CONSULTATION_CUT_ID, isPublicService, type Barber, type Product, type Service } from "@/core/entities/catalog";
 import { InvalidCatalogError, NotFoundError } from "@/core/errors/domain-errors";
 import type { Db } from "../client";
 import { appointmentProducts, appointments, appointmentServices, barbers, products, services } from "../schema";
+import { waitingQueue } from "../queue-schema";
 import { activeRealBarbers, realBarbers } from "./barber-visibility";
 
 export class DrizzleServiceRepository implements IAdminServiceRepository {
@@ -17,7 +18,7 @@ export class DrizzleServiceRepository implements IAdminServiceRepository {
   }
 
   async findAllActive(): Promise<Service[]> {
-    return this.db.select(serviceFields).from(services).where(and(eq(services.active, true), isNull(services.deletedAt), ne(services.id, CONSULTATION_CUT_ID))).orderBy(services.name);
+    return (await this.db.select(serviceFields).from(services).where(and(eq(services.active, true), isNull(services.deletedAt), ne(services.id, CONSULTATION_CUT_ID))).orderBy(services.name)).filter(isPublicService);
   }
 
   async findAll(): Promise<Service[]> {
@@ -38,11 +39,14 @@ export class DrizzleServiceRepository implements IAdminServiceRepository {
     return this.db.transaction(async (tx) => {
       const [service] = await tx.select().from(services).where(and(eq(services.id, id), isNull(services.deletedAt), ne(services.id, CONSULTATION_CUT_ID))).for("update");
       if (!service) throw new NotFoundError("El servicio");
+      const queueReferences = await tx.select({ id: waitingQueue.id, status: waitingQueue.status }).from(waitingQueue).where(eq(waitingQueue.serviceId, id));
+      const waiting = queueReferences.filter((entry) => entry.status === "WAITING");
+      if (waiting.length) throw new InvalidCatalogError(`Tiene ${waiting.length} turnos en espera. Retíralos de la cola o define otro servicio antes de eliminarlo.`);
       const linked = await tx.select({ status: appointments.status, start: appointments.startsAt }).from(appointmentServices)
         .innerJoin(appointments, eq(appointmentServices.appointmentId, appointments.id)).where(eq(appointmentServices.serviceId, id));
       const upcoming = linked.filter((a) => a.start >= now && ["PENDING", "CONFIRMED", "AT_RISK"].includes(a.status)).length;
       if (upcoming > 0) throw new InvalidCatalogError(`Tiene ${upcoming} citas futuras. Puedes ocultarlo o cancelar/reprogramar las citas antes de eliminarlo.`);
-      if (linked.length) {
+      if (linked.length || queueReferences.length) {
         await tx.update(services).set({ deletedAt: now, active: false }).where(eq(services.id, id));
         return "archived";
       }

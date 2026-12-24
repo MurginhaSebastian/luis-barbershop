@@ -490,8 +490,15 @@ test.describe("bloqueos", () => {
     const { date } = await seedBotBooking();
 
     await login(page);
-    const form = await blockDay(page, date);
-    await expect(form.getByText(/1 cita ya reservada/)).toBeVisible();
+    await page.goto("/panel/horario");
+    await page.getByRole("button", { name: "Nuevo bloqueo" }).click();
+    const form = card(page, "Añadir bloqueo");
+    await form.getByLabel("Desde").fill(date);
+    await form.getByLabel("Hasta").fill(date);
+    await form.getByRole("button", { name: "Añadir bloqueo" }).click();
+    await expect(form.getByText(/1 citas o personas en espera afectadas/)).toBeVisible();
+    await form.getByRole("button", { name: "Confirmar bloqueo" }).click();
+    await expect(form.getByText("Bloqueo añadido.")).toBeVisible();
     await page.goto("/panel?vista=dia");
     await expect(pendingCards(page)).toHaveCount(1);
     await expect(await openFirstPending(page)).toContainText("Por confirmar");
@@ -624,4 +631,3 @@ test.describe("web", () => {
     }
   });
 });
-

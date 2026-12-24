@@ -39,7 +39,7 @@ function makeRepos() {
   const customers: Customer[] = [];
 
   return {
-    data: { blocks, appointments, customers, barbers },
+    data: { blocks, appointments, customers, barbers, services },
     barbers: {
       findById: async (id: string) => barbers.find((b) => b.id === id) ?? null,
       findByIds: async (ids: readonly string[]) => barbers.filter((b) => ids.includes(b.id)),
@@ -120,19 +120,40 @@ const reserve = (overrides: Partial<Parameters<CreateAppointmentUseCase["execute
 const book = async (overrides: Parameters<typeof reserve>[0] = {}) => (await reserve(overrides)).appointment;
 
 describe("GetAvailableSlotsUseCase", () => {
+  test("un servicio corto de barbería conserva 15 minutos y uno largo mantiene su duración", async () => {
+    repos.data.services.push({ id: "diseno", name: "Diseno", durationMinutes: 80, priceCents: 5000, active: true });
+    const short = await getSlots.execute({ barberId: "b1", serviceIds: ["cejas"], date: DATE });
+    expect(short[0].durationMinutes).toBe(15);
+    const appointment = await book({ serviceIds: ["cejas"] });
+    expect(appointment.slot.durationMinutes).toBe(15);
+    expect(appointment.services[0].durationMinutes).toBe(15);
+    const long = await getSlots.execute({ barberId: "b1", serviceIds: ["diseno"], date: DATE });
+    expect(long[0].durationMinutes).toBe(80);
+    expect(long[0].start).toEqual(utc("15:30"));
+  });
+
+  test("SPA conserva la duración real en disponibilidad y al crear la cita", async () => {
+    repos.data.barbers.push({ id: "spa", name: "Jessi", active: true, areas: ["spa"] });
+    const slots = await getSlots.execute({ barberId: "spa", serviceIds: ["mani"], date: DATE });
+    expect(slots[0].durationMinutes).toBe(30);
+    expect(starts(slots)).toContain("17:30");
+    const appointment = await book({ barberId: "spa", serviceIds: ["mani"], start: utc("17:30") });
+    expect(appointment.slot.end).toEqual(utc("18:00"));
+  });
+
   test("la duración es la suma de los servicios elegidos", async () => {
     const slots = await getSlots.execute({ barberId: "b1", serviceIds: ["corte", "barba"], date: DATE });
     expect(starts(slots)).toEqual(["15:00", "15:30", "16:00", "16:30", "17:00"]);
   });
 
-  test("tras una cita de 45 min (corte + cejas) la siguiente puede empezar justo al terminar", async () => {
+  test("tras una cita de 45 min se mantiene la grilla de horarios", async () => {
     const first = await book({ serviceIds: ["corte", "cejas"] });
     expect(first.slot.end).toEqual(utc("15:45"));
-    // El siguiente pide 75 min (corte + barba + cejas): a las 15:45 cabe, y a las 16:00 también.
+    // El siguiente pide 75 min (corte + barba + cejas): a las 15:50 cabe, y a las 16:00 también.
     const slots = await getSlots.execute({ barberId: "b1", serviceIds: ["corte", "barba", "cejas"], date: DATE });
-    expect(starts(slots)).toEqual(["15:45", "16:00", "16:30"]);
-    const packed = await book({ serviceIds: ["corte", "barba", "cejas"], start: utc("15:45"), customer: { name: "Otro", phone: "900000002" } });
-    expect(packed.slot.end).toEqual(utc("17:00"));
+    expect(starts(slots)).toEqual(["16:00", "16:30"]);
+    const packed = await book({ serviceIds: ["corte", "barba", "cejas"], start: utc("16:00"), customer: { name: "Otro", phone: "900000002" } });
+    expect(packed.slot.end).toEqual(utc("17:15"));
   });
 
   test("las citas activas ocupan el hueco y las canceladas lo liberan", async () => {
@@ -264,7 +285,7 @@ describe("estado al nacer y huecos en riesgo", () => {
   test("con menos de 2 h nace confirmada; con 2 h o más, pendiente", async () => {
     at("14:00"); // 9:00 en Lima
     expect((await book({ start: utc("15:30") })).status).toBe(AppointmentStatus.CONFIRMED); // faltan 90 min
-    expect((await book({ start: utc("16:00"), customer: otro })).status).toBe(AppointmentStatus.PENDING); // faltan 120
+    expect((await book({ start: utc("16:00"), barberId: "b2", customer: otro })).status).toBe(AppointmentStatus.PENDING); // faltan 120
   });
 
   test("escenario B: quien reserva a última hora toma el hueco en riesgo y el primero queda vencido", async () => {
@@ -376,8 +397,8 @@ describe("CreateAppointmentUseCase", () => {
 
   test("un celular no puede tener más de 2 citas activas", async () => {
     await book({ start: utc("15:00") });
-    const second = await book({ start: utc("15:30") });
-    await expect(book({ start: utc("16:00") })).rejects.toThrow(TooManyActiveAppointmentsError);
+    const second = await book({ start: utc("16:00") });
+    await expect(book({ start: utc("16:30") })).rejects.toThrow(TooManyActiveAppointmentsError);
 
     // Cancelar una libera el cupo; otro celular nunca se ve afectado.
     repos.data.appointments.splice(repos.data.appointments.indexOf(second), 1,

@@ -7,9 +7,13 @@ import { OutsideBusinessHoursError } from "@/core/errors/domain-errors";
 
 const staffId = z.uuid();
 const commandSchema = z.discriminatedUnion("action", [
-  z.strictObject({ action: z.literal("walk-in"), staffId, serviceId: z.uuid(), customerName: z.string().trim().max(60).optional() }),
+  z.strictObject({ action: z.literal("walk-in"), staffId, serviceId: z.uuid().nullish(), customerName: z.string().trim().max(60).optional() }),
   z.strictObject({ action: z.literal("seat"), staffId, appointmentId: z.uuid() }),
-  z.strictObject({ action: z.literal("finish"), staffId, appointmentId: z.uuid() }),
+  z.strictObject({ action: z.literal("finish"), staffId, appointmentId: z.uuid(), serviceId: z.uuid().optional() }),
+  z.strictObject({ action: z.literal("define-service"), staffId, appointmentId: z.uuid(), serviceId: z.uuid() }),
+  z.strictObject({ action: z.literal("void"), staffId, appointmentId: z.uuid(), reason: z.string().trim().max(500).optional() }),
+  z.strictObject({ action: z.literal("report-error"), staffId, appointmentId: z.uuid(), reason: z.string().trim().max(500).optional() }),
+  z.strictObject({ action: z.literal("seat-queue"), staffId, waitingId: z.uuid().optional() }),
 ]);
 
 export async function POST(request: Request): Promise<Response> {
@@ -29,6 +33,7 @@ export async function POST(request: Request): Promise<Response> {
       case "forbidden": return Response.json({ error: "Acceso denegado." }, { status: 403 });
       case "not-found": return Response.json({ error: "La atención o el servicio ya no está disponible." }, { status: 404 });
       case "conflict": return Response.json({ error: "La silla o el turno cambió. Revisa la agenda y vuelve a intentar." }, { status: 409 });
+      case "no-time": return Response.json({ error: "Sin tiempo suficiente antes del cierre efectivo." }, { status: 409 });
     }
   } catch (error) {
     if (error instanceof OutsideBusinessHoursError) {

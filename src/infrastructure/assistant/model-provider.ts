@@ -1,5 +1,3 @@
-import type { botToolDefinitions } from "@/application/use-cases/assistant/bot-tools";
-
 export interface ModelToolCall {
   id: string;
   function: { name: string; arguments?: string | null };
@@ -12,7 +10,7 @@ export type ModelMessage =
 
 export interface ModelRequest {
   messages: readonly ModelMessage[];
-  tools: ReturnType<typeof botToolDefinitions>;
+  tools: { name: string; description: string; parameters: object }[];
   withTools: boolean;
   signal?: AbortSignal;
 }

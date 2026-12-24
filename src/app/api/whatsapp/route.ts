@@ -24,6 +24,7 @@ const notification = z.object({
                   // Solo cifras con código de país; si el cliente usa nombre de usuario, Meta puede no enviarlo.
                   from: z.string().regex(/^\d{8,15}$/).optional(),
                   type: z.string(),
+                  audio: z.object({ id: z.string().max(200) }).optional(),
                   text: z.object({ body: z.string().max(4096) }).optional(),
                   // Botón de respuesta rápida de una plantilla: trae el texto que se le puso al enviarla.
                   button: z.object({ payload: z.string().max(1000) }).optional(),
@@ -40,7 +41,7 @@ const notification = z.object({
             // Coexistencia: lo que Luis escribe desde su app (y lo que envía nuestra API) llega como eco.
             statuses: z.array(z.object({ status: z.string(), errors: z.array(z.object({ code: z.number() })).optional() })).optional(),
             message_echoes: z
-              .array(z.object({ id: z.string().min(1).max(200), type: z.string().max(50).optional(), to: z.string().max(40).optional() }))
+              .array(z.object({ id: z.string().min(1).max(200), type: z.string().max(50).optional(), to: z.string().max(40).optional(), from: z.string().max(40).optional() }))
               .optional(),
           }),
         }),
@@ -99,11 +100,12 @@ export async function POST(request: Request) {
     .flatMap((m) => {
       if (!m.from || m.type === "reaction") return [];
       const from = normalizePhone(m.from);
+      if (from === config.ownerPhone && m.type === "audio") return [{ batchable: false, message: { id: m.id, from, text: "", media: "audio" as const, audioId: m.audio?.id } }];
       if (TEXT_ONLY_MEDIA.has(m.type)) return [{ batchable: false, message: { id: m.id, from, text: "", media: "text-only" as const } }];
       if (OTHER_MEDIA.has(m.type)) return [{ batchable: false, message: { id: m.id, from, text: "", media: true as const } }];
       const text = messageText(m);
       // Solo el texto escrito se agrupa: los botones y los códigos se atienden al momento.
-      return text ? [{ batchable: m.type === "text" && !codeInMessage(text), message: { id: m.id, from, text: text.slice(0, MAX_INPUT_CHARS) } }] : [];
+      return text ? [{ batchable: from !== config.ownerPhone && m.type === "text" && !codeInMessage(text), message: { id: m.id, from, text: text.slice(0, MAX_INPUT_CHARS) } }] : [];
     });
 
   const { assistantPause, wasSentByApi } = getUseCases();
@@ -114,6 +116,7 @@ export async function POST(request: Request) {
     // Un eco que no envió nuestra API es Luis escribiendo a mano: el asistente se calla en ese chat.
     for (const echo of changes.filter((change) => change.field === "smb_message_echoes").flatMap((change) => change.value.message_echoes ?? [])) {
       const phone = echo.to?.replace(/\D/g, "");
+      if (config.ownerPhone && [echo.from, echo.to].some((number) => number && normalizePhone(number) === config.ownerPhone)) continue;
       const byApi = sentByApi(echo.id) || await wasSentByApi(echo.id);
       console.info(`eco de WhatsApp: tipo=${echo.type ?? "?"} api=${byApi} cliente=${phone ? `…${phone.slice(-3)}` : "sin número"}`);
       if (!byApi && phone && /^\d{8,15}$/.test(phone)) await assistantPause.luisAttends(phone, echo.id);

@@ -1,7 +1,7 @@
 import type { ConversationMemory, BookingDraft, PendingAction } from "./conversation-memory";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { MessageOutcome } from "@/application/ports/assistant";
-import type { ConversationTurn } from "@/application/ports/repositories/conversation-repository";
+import { CLAIM_NOTICE_REPLY, type ConversationTurn } from "@/application/ports/repositories/conversation-repository";
 import { CONSULTATION_CUT_ID } from "@/core/entities/catalog";
 import { CONSULTATION_INVITE, type AppointmentProposal, type BotToolExecutor, type ToolCall, type ToolContext, type ToolResult } from "@/application/use-cases/assistant/bot-tool-executor";
 import { DEFAULT_SITE_SETTINGS } from "@/core/entities/site";
@@ -34,8 +34,8 @@ test("el primer turno se presenta en una línea y reserva los avisos para despu�
 
 test("el prompt distingue clientes nuevos y recurrentes y dirige al catálogo web", () => {
   const prompt = systemPrompt();
-  expect(prompt).toContain("No listes servicios, precios ni duraciones.");
-  expect(prompt).toContain("si el cliente pregunta explícitamente cuánto cuesta o cuánto demora");
+  expect(prompt).toContain("No listes servicios, precios ni duraciones durante la exploración.");
+  expect(prompt).toContain("si el cliente pregunta cuánto cuesta o qué servicios tienen");
   expect(prompt).toContain("Cliente nuevo: comparte el enlace del catálogo si aún corresponde");
   expect(prompt).toContain("Pregunta qué servicio busca y para qué día");
   expect(prompt).toContain("Cliente recurrente (HISTORIAL DEL CLIENTE en CONTEXTO)");
@@ -61,18 +61,18 @@ test("el prompt y la entrega excluyen el razonamiento interno", async () => {
 
 test("el prompt orienta al cliente indeciso y ofrece dos horas concretas", () => {
   const prompt = systemPrompt(undefined);
-  expect(prompt).toContain("oriéntalo en máximo una frase o sugiere reservar el servicio base");
-  expect(prompt).toContain("lo asesora en silla antes de empezar");
-  expect(prompt).toContain("Luego pregunta qué día y a qué hora quiere venir");
+  expect(prompt).toContain("reserva con pendingService=true y serviceIds=[]");
+  expect(prompt).toContain("elige el corte con el barbero");
+  expect(prompt).toContain("pide solo día, hora y nombre que falten");
   expect(prompt).toContain("el primer barbero disponible cuando no eligió uno, respetando la visibilidad del dueño");
   expect(prompt).toContain("Ofrece 2 horas concretas que devolvió la agenda");
   expect(prompt).toContain("confirma antes de reservar");
 });
 
 test.each([
-  ["¿A qué hora abren hoy?", "Hoy atendemos de 9:00 a. m. a 1:00 p. m. y de 2:00 p. m. a 8:00 p. m."],
+  ["¿A qué hora abren hoy?", "Hoy atendemos de 09:00 a 13:00 y de 14:00 a 20:00"],
   ["¿A qué hora cierran el domingo?", "El domingo el local está cerrado."],
-  ["¿Cuál es el horario de atención?", "Nuestro horario es lun–sáb 9:00 a. m.–1:00 p. m. y 2:00 p. m.–8:00 p. m.; dom cerrado."],
+  ["¿Cuál es el horario de atención?", "Nuestro horario es lun–sáb 09:00–13:00 y 14:00–20:00; dom cerrado."],
 ])("lee business_hours sin pedir un servicio ante %s", async (question, reply) => {
   const t = makeAssistant([]);
   t.history.push({ role: "assistant", content: "¿En qué te ayudo?" });
@@ -115,7 +115,7 @@ const RESULTS: Record<string, ToolResult> = {
   consultar_huecos_dinamicos: { ok: true, data: { totalDurationMinutes: 30, slots: [{ startTime: "2026-11-17T17:00:00-05:00" }] } },
   reservar_cita: {
     ok: true,
-    data: { appointment: { when: "mar, 17 nov, 17:00", barberName: "Luis", services: ["Fade"] }, next: "Te escribiré 35 minutos antes.", customerName: "Sebastián", durationMinutes: 45, price: "S/ 35" },
+    data: { verifiedBooking: true, appointmentId: "a1", appointment: { id: "a1", when: "mar, 17 nov, 17:00", barberName: "Luis", services: ["Fade"] }, next: "Te escribiré 35 minutos antes.", customerName: "Sebastián", durationMinutes: 45, price: "S/ 35" },
     failedNotices: 1,
   },
 };
@@ -216,6 +216,129 @@ describe("memoria persistente", () => {
     return { memory, draft: () => draft, pending: () => pending };
   }
 
+  test.each(["error de PostgreSQL", "éxito sin identificación"]) ("una reserva con %s informa el fallo en ese turno", async (kind) => {
+    const state = makeMemory();
+    const booking = { serviceIds: [FADE.id], customerName: "Carlos", startTime: "2026-11-17T17:00:00-05:00" };
+    await state.memory.savePending(ME, { kind: "BOOKING_OFFER", booking, allowConsultation: false }, NOW);
+    const t = makeAssistant([], undefined, undefined, undefined, undefined, undefined, state.memory);
+    if (kind === "error de PostgreSQL") t.executeTool.mockRejectedValueOnce(new Error("rollback"));
+    else t.executeTool.mockResolvedValueOnce({ ok: true, data: { appointment: { when: "mañana a las 5" } } });
+    await expect(t.assistant.handleMessage(message("Sí"))).resolves.toEqual({ kind: "answered" });
+    expect(t.sendText).toHaveBeenCalledExactlyOnceWith(ME, expect.stringContaining("No pude guardar ni comprobar tu cita"));
+    expect(t.fetchImpl).not.toHaveBeenCalled();
+    expect(state.pending()).toBeNull();
+  });
+
+  test("no transmite una confirmación inventada por el modelo", async () => {
+    const t = makeAssistant([groq({ content: "¡Listo! Tu cita quedó separada." })]);
+    await t.assistant.handleMessage(message("Quiero reservar mañana"));
+    expect(t.executeTool).not.toHaveBeenCalled();
+    expect(t.sendText).toHaveBeenCalledExactlyOnceWith(ME, expect.stringContaining("No pude guardar ni comprobar tu cita"));
+  });
+
+  test.each(["Sí", "Confirmo", "Ok", "Gracias", "Vale", "Listo", "Genial", "Ya", "👍"])("%s no repite la escritura ni invoca el modelo tras una cita reciente", async (answer) => {
+    const state = makeMemory();
+    const t = makeAssistant([], undefined, undefined, undefined, undefined, undefined, state.memory);
+    t.executeTool.mockResolvedValueOnce({ ok: true, data: { myActiveAppointments: [{ id: "a1", status: "CONFIRMED", createdAt: NOW.toISOString(), startTime: "2026-11-16T19:00:00-05:00", when: "hoy a las 19:00", services: ["Fade"], barberName: "Luis" }] } });
+    await t.assistant.handleMessage(message(answer));
+    expect(t.executeTool).toHaveBeenCalledExactlyOnceWith({ name: "listar_catalogo_y_mis_citas", arguments: {} }, { verifiedPhone: ME, now: NOW });
+    expect(t.sendText).toHaveBeenCalledWith(ME, "¡Perfecto! Tu cita de Fade con Luis hoy a las 19:00 ya está confirmada. ¡Te esperamos!");
+    expect(t.fetchImpl).not.toHaveBeenCalled();
+  });
+
+  test.each([false, true])("la consulta de otro barbero conserva el contexto, con cita existente %s", async (booked) => {
+    const state = makeMemory();
+    const t = makeAssistant([], undefined, undefined, undefined, undefined, undefined, state.memory);
+    if (booked) t.executeTool.mockResolvedValueOnce({ ok: true, data: { myActiveAppointments: [{ id: "a1", startTime: "2026-11-17T17:00:00-05:00", barberId: "b1", serviceIds: [FADE.id] }] } });
+    else await state.memory.mergeDraft(ME, { date: "2026-11-17", time: "17:00", barberId: "b1", serviceIds: [FADE.id] }, NOW);
+    t.executeTool.mockResolvedValueOnce({ ok: true, data: { alternatives: { otherBarbers: [{ name: "Keyler", slots: [{ time: "17:00" }] }] } } });
+    await t.assistant.handleMessage(message("¿Pero no hay otro barbero disponible?"));
+    expect(t.executeTool).toHaveBeenLastCalledWith({ name: "consultar_huecos_dinamicos", arguments: { date: "2026-11-17", time: "17:00", barberId: "b1", serviceIds: [FADE.id], otherProfessionals: true, limit: 3 } }, { verifiedPhone: ME, now: NOW });
+    expect(t.sendText).toHaveBeenCalledWith(ME, expect.stringContaining("Keyler a las 17:00"));
+    expect(t.fetchImpl).not.toHaveBeenCalled();
+  });
+
+  test("un cliente reclama una cita inexistente y queda el aviso en el historial del panel", async () => {
+    const t = makeAssistant([]);
+    await t.assistant.handleMessage(message("Pero ya quedé a las 2:30 hoy"));
+    expect(t.sendText).toHaveBeenCalledExactlyOnceWith(ME, CLAIM_NOTICE_REPLY);
+    expect(t.history.at(-1)).toEqual({ role: "assistant", content: CLAIM_NOTICE_REPLY });
+    expect(t.fetchImpl).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ["Mi hijo está durmiendo, luego te digo qué corte", [], true],
+    ["Buzz cut con taper fade", [FADE.id], false],
+    ["Fade, pero quisiera ondulado", [FADE.id], false],
+  ])("recuerda el estilo y prepara una propuesta individual: %s", async (style, serviceIds, isPending) => {
+    const state = makeMemory();
+    await state.memory.mergeDraft(ME, { date: "2026-11-16", time: "17:30" }, NOW);
+    const t = makeAssistant([groq({ content: "¿A nombre de quién?" })], undefined, undefined, undefined, undefined, undefined, state.memory);
+    await t.assistant.handleMessage(message(style));
+    expect(state.draft()).toMatchObject({ serviceIds, pendingService: isPending, notes: style });
+    const booking = { serviceIds, customerName: "Diego", startTime: "2026-11-16T17:30:00-05:00", ...(isPending && { pendingService: true }), notes: style, barberId: "b1" };
+    t.executeTool.mockResolvedValueOnce({ ok: false, error: "BOOKING_OFFER", data: { booking }, message: `¿Confirmas esta reserva?\nServicio: ${isPending ? "Por definir" : "Fade"} (50 min)\nPrecio: ${isPending ? "A definir según el corte" : "S/ 35"}\nProfesional: Luis\nFecha: hoy lunes, 16 nov. a las 5:30 p. m.\nNombre: Diego` });
+    await t.assistant.handleMessage(message("Nombre de Diego"));
+    expect(t.executeTool).toHaveBeenLastCalledWith({ name: "reservar_cita", arguments: expect.objectContaining({ ...booking, barberId: undefined }) }, { verifiedPhone: ME, now: NOW, prepareBooking: true });
+    expect(t.sendText.mock.calls.at(-1)?.[1]).toContain("Profesional: Luis");
+    expect(t.sendText.mock.calls.at(-1)?.[1]).not.toContain("2026-11-16");
+  });
+
+  test.each(["corte de siempre", "lo de siempre", "mi corte", "un corte", "quiero agendar", "aún no sé qué corte"])("%s usa un turno interno sin pedir el corte", async (request) => {
+    const state = makeMemory();
+    const t = makeAssistant([], undefined, undefined, undefined, undefined, undefined, state.memory);
+    await t.assistant.handleMessage(message(request));
+    expect(state.draft()).toMatchObject({ area: "barberia", pendingService: true, serviceIds: [] });
+    expect(t.sendText.mock.calls.at(-1)?.[1]).toMatch(/barba, diseño o combo/);
+    expect(t.sendText.mock.calls.at(-1)?.[1]).not.toMatch(/(?:50|45) min|por definir/i);
+    const booking = { serviceIds: [], pendingService: true, barberId: "b1", customerName: "Joel", startTime: "2026-11-17T16:00:00-05:00" };
+    t.executeTool.mockResolvedValueOnce({ ok: false, error: "BOOKING_OFFER", data: { booking }, message: "¿Confirmas el corte a elegir con tu barbero? Si buscas barba, diseño o combo, avísame porque toma más tiempo." });
+    await t.assistant.handleMessage(message("mañana a las 4, a nombre de Joel"));
+    expect(t.executeTool).toHaveBeenCalledWith({ name: "reservar_cita", arguments: expect.objectContaining({ serviceIds: [], pendingService: true, customerName: "Joel", startTime: booking.startTime }) }, expect.objectContaining({ prepareBooking: true }));
+    await t.assistant.handleMessage(message("confirmo reserva"));
+    expect(t.executeTool).toHaveBeenLastCalledWith({ name: "reservar_cita", arguments: booking }, expect.objectContaining({ verifiedPhone: ME }));
+  });
+
+  test("un turno genérico con Jessi exige servicio de Spa también si había borrador de barbería", async () => {
+    const state = makeMemory();
+    const t = makeAssistant([], [{ id: "b2", name: "Jessi", active: true, areas: ["spa"] }], undefined, undefined, undefined, undefined, state.memory);
+    await state.memory.mergeDraft(ME, { area: "barberia", pendingService: true, serviceIds: [] }, NOW);
+    await t.assistant.handleMessage(message("Quiero agendar con Jessi mañana a las 4"));
+    expect(state.draft()).toMatchObject({ area: "spa", pendingService: false });
+    expect(t.sendText.mock.calls.at(-1)?.[1]).toContain("¿Qué servicio de Spa deseas?");
+    expect(t.executeTool).not.toHaveBeenCalled();
+  });
+
+  test("el catálogo que recibe Haiku excluye las etiquetas internas", async () => {
+    const t = makeAssistant([groq({ content: "Fade S/ 35" })], undefined, [FADE, { ...FADE, id: "x", name: "Por definir" }, { ...FADE, id: "y", name: "Por cotizar" }]);
+    await t.assistant.handleMessage(message("¿Qué servicios tienen?"));
+    const catalog = t.bodies()[0].messages[0].content.split("\n").find((line: string) => line.startsWith("CATÁLOGO. Servicios:"));
+    expect(catalog).toContain("Fade");
+    expect(catalog).not.toMatch(/por definir|por cotizar/i);
+  });
+
+  test("Sebastián conserva el servicio, la hora y el nombre y confirma la propuesta con texto natural", async () => {
+    const state = makeMemory();
+    const t = makeAssistant([groq({ content: "¿Para cuándo?" }), groq({ content: "¿A nombre de quién?" })], undefined, undefined, undefined, undefined, undefined, state.memory);
+    await t.assistant.handleMessage(message("retoque, desvanecido"));
+    await t.assistant.handleMessage(message("barberia y voy mañana a las 4"));
+    expect(state.draft()).toMatchObject({ area: "barberia", serviceIds: [FADE.id], date: "2026-11-17", time: "16:00" });
+    const booking = { serviceIds: [FADE.id], customerName: "sebastian", startTime: "2026-11-17T16:00:00-05:00", notes: "retoque, desvanecido", barberId: "b1" };
+    t.executeTool.mockResolvedValueOnce({ ok: false, error: "BOOKING_OFFER", data: { booking }, message: "¿Confirmas Fade mañana a las 16:00 con Luis?" });
+    await t.assistant.handleMessage(message("a nombre de sebastian"));
+    expect(state.pending()).toMatchObject({ kind: "BOOKING_OFFER", booking });
+    await t.assistant.handleMessage(message("confirmo reserva"));
+    expect(t.executeTool).toHaveBeenLastCalledWith({ name: "reservar_cita", arguments: booking }, expect.objectContaining({ verifiedPhone: ME }));
+    expect(state.pending()).toBeNull();
+  });
+
+  test("el corte genérico ofrece opciones válidas y no reserva por el cliente", async () => {
+    const t = makeAssistant([], undefined, [{ ...FADE, id: "s2", name: "Clásico", priceCents: 2500 }, FADE]);
+    await t.assistant.handleMessage(message("Corte de barberia"));
+    expect(t.sendText).toHaveBeenCalledWith(ME, expect.stringContaining("Clásico o Fade"));
+    expect(t.executeTool).not.toHaveBeenCalled();
+  });
+
   test.each([
     ["Hola, quiero reservar una cita con Keyler", "Keyler", "barberia", "Barbería"],
     ["Hola, quiero reservar una cita en Spa con Jessi", "Jessi", "spa", "Spa"],
@@ -253,7 +376,7 @@ describe("memoria persistente", () => {
     await t.assistant.handleMessage(message("¿Tienes libre a las 7 pm?"));
     expect(t.executeTool).toHaveBeenCalledExactlyOnceWith({ name: "consultar_huecos_dinamicos", arguments: expect.objectContaining({ date: "2026-11-16", time: "19:00", limit: 2 }) }, { verifiedPhone: ME, now: NOW });
     expect(state.draft()).not.toHaveProperty("serviceIds");
-    expect(t.sendText.mock.calls[0][1]).toContain("Sí, hay espacio a las 7:00 p. m. para un corte base. ¿Qué corte deseas y a nombre de quién?");
+    expect(t.sendText.mock.calls[0][1]).toContain("Sí, hay espacio a las 19:00 para un corte base. ¿Qué corte deseas y a nombre de quién?");
     expect(state.pending()).toBeNull();
 
     t.executeTool.mockResolvedValueOnce({ ok: false, error: "BOOKING_OFFER", data: { booking },
@@ -267,7 +390,8 @@ describe("memoria persistente", () => {
     await t.assistant.handleMessage(message(yes));
     expect(t.fetchImpl).not.toHaveBeenCalled();
     expect(t.executeTool.mock.calls[2]).toEqual([{ name: "reservar_cita", arguments: booking }, { verifiedPhone: ME, now: NOW }]);
-    expect(t.executeTool).toHaveBeenCalledTimes(3);
+    expect(t.executeTool).toHaveBeenCalledTimes(4);
+    expect(t.executeTool.mock.calls[3][0].name).toBe("listar_catalogo_y_mis_citas");
     expect(state.pending()).toBeNull();
   });
 
@@ -277,7 +401,7 @@ describe("memoria persistente", () => {
     t.executeTool.mockResolvedValueOnce({ ok: true, data: { slots: [{ time: "18:30" }, { time: "19:30" }] } });
     await t.assistant.handleMessage(message("¿Hay cupo a las 7 pm?"));
     expect(t.fetchImpl).not.toHaveBeenCalled();
-    expect(t.sendText.mock.calls[0][1]).toContain("A las 7:00 p. m. no hay espacio para un corte base. Tengo 6:30 p. m., 7:30 p. m. ¿Qué corte deseas y a nombre de quién?");
+    expect(t.sendText.mock.calls[0][1]).toContain("A las 19:00 no hay espacio para un corte base. Tengo 18:30, 19:30. ¿Qué corte deseas y a nombre de quién?");
     expect(state.draft()).toBeNull();
   });
 
@@ -293,7 +417,7 @@ describe("memoria persistente", () => {
     expect(state.pending()).toEqual({ kind: "BOOKING_OFFER", booking, allowConsultation: false });
   });
 
-  test.each(["sí", "dale", "confirmo"])("recupera la propuesta del estado y la aplica una vez con %s", async (affirmation) => {
+  test.each(["sí", "dale", "confirmo", "confirmo reserva", "sí confirmo", "de acuerdo"])("recupera la propuesta del estado y la aplica una vez con %s", async (affirmation) => {
     const state = makeMemory();
     const { memory } = state;
     const booking = { serviceIds: [FADE.id], customerName: "Pedro", startTime: "2026-11-17T17:00:00-05:00" };
@@ -317,7 +441,8 @@ describe("memoria persistente", () => {
     expect(state.draft()).toBeNull();
     expect(state.pending()).toBeNull();
     await t.assistant.handleMessage(message(affirmation));
-    expect(t.executeTool).toHaveBeenCalledTimes(2);
+    expect(t.executeTool).toHaveBeenCalledTimes(3);
+    expect(t.executeTool.mock.calls[2][0].name).toBe("listar_catalogo_y_mis_citas");
   });
 
   test.each([
@@ -358,7 +483,7 @@ describe("memoria persistente", () => {
     expect(t.bodies()[0].messages.at(-1).content).not.toContain("PROPUESTA PENDIENTE");
     expect(state.pending()).toBeNull();
     await t.assistant.handleMessage(message("sí"));
-    expect(t.executeTool).not.toHaveBeenCalled();
+    expect(t.executeTool).toHaveBeenCalledExactlyOnceWith({ name: "listar_catalogo_y_mis_citas", arguments: {} }, { verifiedPhone: ME, now: NOW });
   });
 
   test("consultar horas sin un barbero en la llamada conserva la preferencia del borrador", async () => {
@@ -396,7 +521,7 @@ describe("memoria persistente", () => {
 });
 
 describe("conversaciones del local", () => {
-  test.each(["hola", "estoy en camino", "¿Qué servicios tienen?", "catálogo", "👍", "???", "No encuentro mi corte"])(
+  test.each(["hola", "estoy en camino", "¿Qué servicios tienen?", "catálogo", "???", "No encuentro mi corte"])(
     "%s pasa a Groq con el historial", async (text) => {
       const t = makeAssistant([groq({ content: "¿En qué te ayudo?" })]);
       t.history.push({ role: "user", content: "Quiero un corte mañana" });
@@ -416,7 +541,7 @@ describe("conversaciones del local", () => {
     t.executeTool.mockResolvedValueOnce({ ok: false, error: "CONSULTATION_INVITE", message: CONSULTATION_INVITE })
       .mockResolvedValueOnce({ ok: false, error: "BOOKING_OFFER",
       message: "¿Confirmas esta reserva?\nServicio: Corte a consultar\nProfesional: primer profesional disponible\nFecha: 2026-11-17 a las 17:00\nNombre: Pedro",
-    }).mockResolvedValueOnce({ ok: true, data: { consultation: true, appointment: { when: "martes a las 17:00" } } });
+    }).mockResolvedValueOnce({ ok: true, data: { verifiedBooking: true, appointmentId: "a1", consultation: true, appointment: { id: "a1", when: "martes a las 17:00" } } });
     await t.assistant.handleMessage(message("No encuentro mi corte"));
     await t.assistant.handleMessage(message("Quiero reservar mañana a las 5 p. m."));
     expect(t.sendText).toHaveBeenLastCalledWith(ME, "¿Confirmas tu corte para el 2026-11-17 a las 17:00?");
@@ -438,7 +563,8 @@ describe("conversaciones del local", () => {
     expect(t.sendText).toHaveBeenLastCalledWith(ME, "¿Confirmas el cambio con Luis?");
     await t.assistant.handleMessage(message("Sí"));
     await t.assistant.handleMessage(message("Sí"));
-    expect(t.executeTool).toHaveBeenCalledExactlyOnceWith({ name: "modificar_cita", arguments: { barberId: "b1" } }, { verifiedPhone: ME, now: NOW });
+    expect(t.executeTool).toHaveBeenNthCalledWith(1, { name: "modificar_cita", arguments: { barberId: "b1" } }, { verifiedPhone: ME, now: NOW });
+    expect(t.executeTool).toHaveBeenNthCalledWith(2, { name: "listar_catalogo_y_mis_citas", arguments: {} }, { verifiedPhone: ME, now: NOW });
     expect(confirmEdit).toHaveBeenCalledExactlyOnceWith({ verifiedPhone: ME, now: NOW }, proposal);
     expect(t.fetchImpl).toHaveBeenCalledTimes(2);
   });
@@ -446,8 +572,8 @@ describe("conversaciones del local", () => {
   test("un sí suelto nunca autoriza cancelar aunque Groq pida hacerlo", async () => {
     const t = makeAssistant([groq({ tool_calls: [call("x", "cancelar_cita")] })]);
     await t.assistant.handleMessage(message("sí"));
-    expect(t.executeTool).not.toHaveBeenCalled();
-    expect(t.sendText).toHaveBeenCalledWith(ME, expect.stringContaining("sigue vigente"));
+    expect(t.executeTool).toHaveBeenCalledExactlyOnceWith({ name: "listar_catalogo_y_mis_citas", arguments: {} }, { verifiedPhone: ME, now: NOW });
+    expect(t.sendText).toHaveBeenCalledWith(ME, "¡Perfecto!");
   });
   test.each([["17:30", "Luis", "b1"], ["5:30 p. m.", "el primer barbero disponible", null]])("una confirmación de %s usa exactamente las 17:30 de Lima", async (time, barber, barberId) => {
     const t = makeAssistant([]);
@@ -455,8 +581,9 @@ describe("conversaciones del local", () => {
     await t.assistant.handleMessage(message("Confirmo\nSí"));
     await t.assistant.handleMessage(message("Sí"));
     expect(t.fetchImpl).not.toHaveBeenCalled();
-    expect(t.executeTool).toHaveBeenCalledTimes(1);
+    expect(t.executeTool).toHaveBeenCalledTimes(2);
     expect(t.executeTool.mock.calls[0][0].arguments).toMatchObject({ startTime: "2026-11-17T17:30:00-05:00", barberId, customerName: "Willy" });
+    expect(t.executeTool.mock.calls[1][0].name).toBe("listar_catalogo_y_mis_citas");
   });
 
   test("Lucho para corte pasa a Groq y el modelo puede consultar la agenda", async () => {
@@ -638,7 +765,7 @@ describe("respuestas fijas", () => {
     expect(t.sendText.mock.calls.map(([, reply]) => reply)).toEqual([
       "¿Qué servicio te gustaría hacer?",
       "Entiendo que llegas en 20 minutos. ¿Qué servicio te vas a hacer?",
-      "¿Quisiste decir Clásico o Fade?",
+      "¿Quisiste decir Fade?",
     ]);
   });
 
@@ -655,12 +782,12 @@ describe("respuestas fijas", () => {
     ]);
   });
 
-  test("con conversación reciente, un 👍 va a Groq", async () => {
+  test("con conversación reciente, un 👍 recibe un acuse sin modelo", async () => {
     const t = makeAssistant([groq({ content: "Perfecto" })]);
     t.history.push({ role: "assistant", content: "¿Te reservo a las 5?" });
     await t.assistant.handleMessage(message("👍"));
-    expect(t.fetchImpl).toHaveBeenCalledTimes(1);
-    expect(t.sendText).toHaveBeenCalledWith(ME, "Perfecto");
+    expect(t.fetchImpl).not.toHaveBeenCalled();
+    expect(t.sendText).toHaveBeenCalledWith(ME, "¡Perfecto!");
   });
 
   test("el prompt reserva la derivación para una petición explícita o un asunto ajeno", async () => {
@@ -834,7 +961,7 @@ test("reconoce un turno que sí está guardado sin volver a reservarlo", async (
   await t.assistant.handleMessage(message("Ahí estaré"));
   expect(t.fetchImpl).not.toHaveBeenCalled();
   expect(t.executeTool).toHaveBeenCalledTimes(1);
-  expect(t.sendText).toHaveBeenCalledExactlyOnceWith(ME, "Tu cita está guardada para el lun, 16 nov, 7:00 p. m.");
+  expect(t.sendText).toHaveBeenCalledExactlyOnceWith(ME, "Tu cita está guardada para el lun, 16 nov, 19:00.");
 });
 
 describe("prompt apto para la caché de Groq", () => {
@@ -947,7 +1074,7 @@ describe("contexto", () => {
     expect(content).toContain("llama invitar_a_barberia");
     expect(content).toContain("Consulta consultar_huecos_dinamicos sin serviceIds si pregunta por una hora concreta y aún no eligió servicio");
     expect(content).toContain("La tarde empieza a las 13:00");
-    expect(content).toContain("hasta 3 horas reales");
+    expect(content).toContain("hasta 2 horas reales");
     expect(content).toContain("sin markdown ni IDs internos");
     expect(content).not.toContain("Atiendes todos los días");
   });
@@ -1079,7 +1206,7 @@ describe("si Groq falla", () => {
     test("argumentos como cadena y llamada dentro de una lista", async () => {
       const t = makeAssistant([failed([{ name: "confirmar_asistencia<|channel|>commentary", arguments: "{}" }])]);
       t.executeTool.mockResolvedValueOnce({ ok: true, data: { appointment: { when: "mar, 17 nov, 17:00" } } });
-      await t.assistant.handleMessage(message("confirmo"));
+      await t.assistant.handleMessage(message("confirmo que asistiré"));
       expect(t.executeTool.mock.calls[0][0]).toEqual({ name: "confirmar_asistencia", arguments: {} });
     });
 

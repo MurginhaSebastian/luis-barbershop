@@ -154,6 +154,7 @@ export class BookingConfirmationUseCase implements AiAssistantPort {
       try {
         const customer = customers.find((c) => c.id === appointment.customerId);
         if (!customer) throw new Error(`Cliente ${appointment.customerId} no encontrado`);
+        if (!customer.phone || !/^\d+$/.test(customer.phone)) continue;
         await messaging.sendTemplate(customer.phone, EXPIRED_TEMPLATE, [appointment.customerName, shopDateTime(appointment.slot.start)]);
         report.sent++;
       } catch {

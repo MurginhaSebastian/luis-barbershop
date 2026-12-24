@@ -22,7 +22,7 @@ function makeDeps(now = MONDAY_10_12) {
   const services: Service[] = [
     { id: "fade", name: "Fade", durationMinutes: 45, priceCents: 3500, active: true, area: "barberia" },
     { id: "barba", name: "Perfilado de barba", durationMinutes: 15, priceCents: 1500, active: true, area: "barberia" },
-    { id: "mani", name: "Manicure", durationMinutes: 60, priceCents: 4000, active: true, area: "spa" },
+    { id: "mani", name: "Manicure", durationMinutes: 30, priceCents: 4000, active: true, area: "spa" },
   ];
   const hours: BusinessHours[] = [{ openMinute: 600, closeMinute: 780 }]; // 10:00–13:00 Lima
   const appointments: Appointment[] = [];
@@ -123,16 +123,16 @@ describe("BookFromPanelUseCase", () => {
     expect(t.customers[0].phone).toBe("51987654321");
   });
 
-  test("ofrece y permite reservar el hueco inmediato (redondeado a 5 min) para un imprevisto en el local", async () => {
-    // Son las 10:12 Lima (15:12 UTC): el próximo múltiplo de 5 min es 10:15 Lima (15:15 UTC).
+  test("ofrece y permite reservar el hueco inmediato (redondeado a 30 min) para un imprevisto en el local", async () => {
+    // Son las 10:12 Lima (15:12 UTC): el próximo múltiplo de 30 min es 10:30 Lima (15:30 UTC).
     const { slots } = await useCase.availableSlots({ barberId: "b-owner", serviceIds: ["fade"], date: "2026-11-02" });
-    expect(slots[0].start.toISOString()).toBe("2026-11-02T15:15:00.000Z");
+    expect(slots[0].start.toISOString()).toBe("2026-11-02T15:30:00.000Z");
 
     const { appointment } = await useCase.execute({
       barberId: "b-owner",
       serviceIds: ["fade"],
       customer: { name: "Cliente de paso" },
-      start: new Date("2026-11-02T15:15:00.000Z"),
+      start: new Date("2026-11-02T15:30:00.000Z"),
     });
     expect(appointment.status).toBe(AppointmentStatus.CONFIRMED);
     expect(appointment.barberId).toBe("b-owner");
@@ -161,8 +161,8 @@ describe("BookFromPanelUseCase", () => {
   });
 
   test("sin horas con un barbero ofrece los demás del área (incluido el dueño) y el siguiente día", async () => {
-    // Llenamos a Juan el martes 10:00–13:00 con 4 citas de 45 min.
-    for (const hhmm of ["15:00", "15:45", "16:30", "17:15"]) {
+    // Tres cortes de 45 minutos dejan huecos menores al servicio.
+    for (const hhmm of ["15:00", "16:00", "17:00"]) {
       await useCase.execute({
         barberId: "b-juan",
         serviceIds: ["fade"],
@@ -174,6 +174,13 @@ describe("BookFromPanelUseCase", () => {
     expect(res.slots).toEqual([]);
     expect(res.alternatives?.otherBarbers.map((b) => b.name)).toEqual(["Luis"]);
     expect(res.alternatives?.nextFree?.date).toBe("2026-11-04");
+  });
+
+  test("permite reservar un servicio de SPA de 30 min justo antes de cerrar", async () => {
+    const res = await useCase.availableSlots({ barberId: "b-spa", serviceIds: ["mani"], date: TUESDAY });
+    expect(res.slots.at(-1)?.durationMinutes).toBe(30);
+    const { appointment } = await useCase.execute({ barberId: "b-spa", serviceIds: ["mani"], customer: { name: "Ana" }, start: utc(TUESDAY, "17:30") });
+    expect(appointment.slot.end).toEqual(utc(TUESDAY, "18:00"));
   });
 
   test("rechaza mezclar áreas o reservar en el pasado", async () => {

@@ -1,4 +1,4 @@
-import { CONSULTATION_CUT_ID, coversArea, primaryArea, type Service, type ServiceArea } from "@/core/entities/catalog";
+import { CONSULTATION_CUT_ID, isPendingServiceName, coversArea, primaryArea, type Service, type ServiceArea } from "@/core/entities/catalog";
 import type { TimeSlot } from "@/core/entities/time-slot";
 import { InvalidAppointmentError, NotFoundError } from "@/core/errors/domain-errors";
 import { availableSlots, bookingWindow, shopDayRange, shopWeekday } from "@/core/scheduling/availability";
@@ -15,6 +15,8 @@ export interface AvailabilityDeps {
   schedule: IScheduleRepository;
   appointments: IAppointmentRepository;
   now: () => Date;
+  findCapacityBlocks?: (barberId: string, range: TimeSlot) => Promise<TimeSlot[]>;
+  projectQueue?: (barberId: string, now: Date) => Promise<TimeSlot | null>;
 }
 
 type SlotOptions = { immediate?: boolean; now?: Date; primaryAreaOnly?: boolean };
@@ -26,7 +28,7 @@ export async function loadBookableServices(repo: IServiceRepository, ids: readon
   const found = await repo.findByIds(unique);
   return unique.map((id) => {
     const service = found.find((s) => s.id === id);
-    if (!service?.active || (id === CONSULTATION_CUT_ID && (!allowConsultation || unique.length !== 1))) throw new NotFoundError("Servicio");
+    if (!service?.active || isPendingServiceName(service.name) || (id === CONSULTATION_CUT_ID && (!allowConsultation || unique.length !== 1))) throw new NotFoundError("Servicio");
     return service;
   });
 }
@@ -45,12 +47,16 @@ export async function findFreeSlots(
   const range = shopDayRange(date);
   const { notBefore, notAfter } = bookingWindow(now, options?.immediate ? 0 : undefined);
   if (range.end <= notBefore || range.start > notAfter) return [];
-  const [hours, blocks, appointments] = await Promise.all([
+  const [hours, blocks, appointments, projectedQueue, capacityBlocks] = await Promise.all([
     findEffectiveHours(deps.schedule, barberId, shopWeekday(date)),
     deps.schedule.findBlocks(barberId, range),
     deps.appointments.findByBarberInRange(barberId, range),
+    deps.projectQueue?.(barberId, now),
+    deps.findCapacityBlocks?.(barberId, range),
   ]);
-  const busy = [...blocks, ...appointments.flatMap((a) => a.occupiedSlot(now) ?? [])];
+  const busy = [...blocks, ...(capacityBlocks ?? []), ...(projectedQueue ? [projectedQueue] : []), ...appointments.flatMap((a) => a.occupiedSlot(now) ?? [])];
+  // The caller has already resolved the operational duration in the service area.
+  // Booking a short SPA service or moving a historical slot must not round it again.
   return availableSlots({ date, hours, busy, durationMinutes, now, immediate: options?.immediate });
 }
 

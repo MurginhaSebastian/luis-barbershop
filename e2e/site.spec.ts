@@ -26,6 +26,19 @@ async function expectNoHorizontalScroll(page: Page, where: string) {
   expect(overflow, where).toBeLessThanOrEqual(0);
 }
 
+test("los nombres internos de servicios pendientes no aparecen en la landing pública", async ({ page }) => {
+  const ids = [crypto.randomUUID(), crypto.randomUUID()];
+  await withE2eDatabase((db) => db.query("INSERT INTO services (id, name, duration_minutes, price_cents, area) VALUES ($1, 'Por definir', 50, 100, 'barberia'), ($2, 'Por cotizar', 50, 100, 'barberia')", ids));
+  try {
+    await page.goto("/");
+    await expect(page.getByRole("heading", { name: "Servicios", exact: true })).toBeVisible();
+    await expect(page.getByText(/Por definir|Por cotizar/i)).toHaveCount(0);
+    await expect(page.getByText("Cejas", { exact: true })).toBeVisible();
+  } finally {
+    await withE2eDatabase((db) => db.query("DELETE FROM services WHERE id = ANY($1::uuid[])", [ids]));
+  }
+});
+
 test.describe("portada", () => {
   test("muestra todas sus secciones con datos reales de la base", async ({ page }) => {
     await page.goto("/");

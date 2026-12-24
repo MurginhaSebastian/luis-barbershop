@@ -4,9 +4,9 @@ import type { IBarberRepository } from "@/application/ports/repositories/barber-
 import type { IConfirmationRepository } from "@/application/ports/repositories/confirmation-repository";
 import type { ICustomerRepository } from "@/application/ports/repositories/customer-repository";
 import type { IScheduleRepository } from "@/application/ports/repositories/schedule-repository";
-import { type Appointment, AppointmentStatus } from "@/core/entities/appointment";
+import { type Appointment, type AppointmentSource, AppointmentStatus } from "@/core/entities/appointment";
 import { TimeSlot } from "@/core/entities/time-slot";
-import { addDays, shopDayRange, shopInstant, shopWeekday } from "@/core/scheduling/availability";
+import { addDays, shopDateOf, shopDayRange, shopInstant, shopWeekday } from "@/core/scheduling/availability";
 import type { StaffSession } from "@/core/entities/staff-access";
 
 import { findEffectiveHours } from "./effective-hours";
@@ -16,6 +16,9 @@ export interface AgendaItem {
   id: string;
   start: string;
   end: string;
+  actualStart?: string;
+  actualEnd?: string;
+  notes?: string;
   status: AppointmentStatus;
   customerName: string;
   phone: string;
@@ -24,6 +27,10 @@ export interface AgendaItem {
   products: string[];
   totalCents: number;
   priceOnSite?: true;
+  groupLabel?: string;
+  groupId?: string;
+  staffId?: string;
+  source?: AppointmentSource;
   /** Si está pendiente de confirmar por WhatsApp: hasta cuándo (ISO). Después queda en riesgo. */
   confirmBy?: string;
 }
@@ -34,7 +41,12 @@ export interface Interval {
   end: string;
 }
 
+export interface ProjectedWaiting extends Interval {
+  id: string; staffId: string; barberName: string; customerName: string; durationMinutes: number;
+}
+
 export interface Agenda {
+  waiting?: ProjectedWaiting[];
   /** Todas las citas futuras que aún nadie ha confirmado, de cualquier día. */
   pending: AgendaItem[];
   view: AgendaView;
@@ -51,14 +63,21 @@ export interface Agenda {
 }
 
 export type AgendaView = "dia" | "semana" | "mes";
-export type PersonalCalendarItem = Pick<AgendaItem, "id" | "start" | "end" | "status" | "customerName" | "barberName" | "services">;
-export type CalendarAgenda = Pick<Agenda, "view" | "days" | "open" | "blocks" | "activeBarbers"> & { items: PersonalCalendarItem[] };
+export type PersonalCalendarItem = Pick<AgendaItem, "id" | "start" | "end" | "status" | "customerName" | "barberName" | "services" | "groupLabel" | "actualStart" | "actualEnd" | "notes">;
+export type CalendarAgenda = Pick<Agenda, "view" | "days" | "open" | "blocks" | "activeBarbers" | "waiting"> & { items: PersonalCalendarItem[] };
 
 /** Lunes (inclusive) de la semana de esa fecha. */
 const mondayOf = (date: string) => addDays(date, -((shopWeekday(date) + 6) % 7));
 
 /** Una reserva de paso sin celular guarda un marcador interno único: en la agenda sale vacío. */
-const numericPhone = (phone: string | undefined) => (phone && /^\d+$/.test(phone) ? phone : "");
+const numericPhone = (phone: string | null | undefined) => (phone && /^\d+$/.test(phone) ? phone : "");
+
+function actualAttendance(appointment: Appointment): Pick<AgendaItem, "actualStart" | "actualEnd"> {
+  const start = appointment.startedAt ?? appointment.slot.start;
+  const end = appointment.completedAt;
+  return appointment.status === AppointmentStatus.COMPLETED && end && end > start
+    ? { actualStart: start.toISOString(), actualEnd: end.toISOString() } : {};
+}
 
 function visibleDays(date: string, view: AgendaView): string[] {
   if (view === "dia") return [date];
@@ -82,6 +101,7 @@ export interface GetAgendaDeps {
   confirmations: IConfirmationRepository;
   schedule: IScheduleRepository;
   now: () => Date;
+  projectWaiting?: (now: Date) => Promise<ProjectedWaiting[]>;
 }
 
 export class GetAgendaUseCase {
@@ -97,13 +117,17 @@ export class GetAgendaUseCase {
       this.deps.schedule.findBlocks(actor.staffId, range),
       Promise.all(weekdays.map((weekday) => findEffectiveHours(this.deps.schedule, actor.staffId, weekday))),
     ]);
+    const projected = days.includes(shopDateOf(this.deps.now())) ? await this.deps.projectWaiting?.(this.deps.now()) : undefined;
     return {
       view, days, activeBarbers: [actor.name],
+      ...(projected && { waiting: projected.filter((item) => item.staffId === actor.staffId) }),
       items: appointments.filter((a) => a.barberId === actor.staffId && a.slot.overlaps(range))
         .toSorted((a, b) => a.slot.start.getTime() - b.slot.start.getTime())
         .map((a) => ({
           id: a.id, start: a.slot.start.toISOString(), end: a.slot.end.toISOString(), status: a.status,
-          customerName: a.customerName, barberName: actor.name, services: a.services.map((line) => line.name),
+          ...actualAttendance(a), ...(a.notes && { notes: a.notes }),
+          customerName: a.customerName, barberName: actor.name, services: a.isServicePendingDefinition ? ["Por definir"] : a.services.map((line) => line.name),
+          ...(a.groupId && { groupLabel: "Grupo" }),
         })),
       blocks: blocks.map((b) => ({ barberName: actor.name, start: b.start.toISOString(), end: b.end.toISOString() })),
       open: days.flatMap((day) => hours[weekdays.indexOf(shopWeekday(day))].map((hour) => ({
@@ -129,6 +153,13 @@ export class GetAgendaUseCase {
       ),
     ]);
 
+    const groups = new Map<string, Appointment[]>();
+    for (const item of inRange) if (item.groupId) groups.set(item.groupId, [...(groups.get(item.groupId) ?? []), item]);
+    const groupLabel = (item: Appointment) => {
+      if (!item.groupId) return undefined;
+      const group = groups.get(item.groupId)?.sort((a, b) => a.slot.start.getTime() - b.slot.start.getTime() || a.id.localeCompare(b.id));
+      return group && group.length > 1 ? `Grupo ${group.findIndex((member) => member.id === item.id) + 1}/${group.length}` : undefined;
+    };
     const toItems = (appointments: Appointment[]): AgendaItem[] =>
       appointments
         .toSorted((a, b) => a.slot.start.getTime() - b.slot.start.getTime())
@@ -137,10 +168,14 @@ export class GetAgendaUseCase {
           start: a.slot.start.toISOString(),
           end: a.slot.end.toISOString(),
           status: a.status,
+          ...actualAttendance(a), ...(a.notes && { notes: a.notes }),
+          staffId: a.barberId, source: a.source,
           customerName: a.customerName,
           phone: numericPhone(customers.find((c) => c.id === a.customerId)?.phone),
           barberName: barbers.find((b) => b.id === a.barberId)?.name ?? "",
-          services: a.services.map((s) => s.name),
+          services: a.isServicePendingDefinition ? ["Por definir"] : a.services.map((s) => s.name),
+          ...(a.groupId && { groupId: a.groupId, groupLabel: groupLabel(a) }),
+          ...(a.isServicePendingDefinition && { priceOnSite: true }),
           products: a.products.map((p) => `${p.quantity} × ${p.name}`),
           totalCents: a.totalCents,
           ...(a.services.some((service) => service.serviceId === CONSULTATION_CUT_ID) && { priceOnSite: true }),
@@ -170,7 +205,9 @@ export class GetAgendaUseCase {
         })),
       ),
     );
+    const projected = days.includes(shopDateOf(this.deps.now())) ? await this.deps.projectWaiting?.(this.deps.now()) : undefined;
     return {
+      ...(projected && { waiting: projected }),
       pending: toItems([...pending, ...atRisk]),
       view,
       days,

@@ -1,12 +1,12 @@
 import { describe, expect, test } from "vitest";
 import type { AssistantPause, IAssistantPauseRepository } from "@/application/ports/repositories/assistant-pause-repository";
-import { AssistantPauseUseCase } from "./assistant-pause";
+import { AssistantPauseUseCase, autoResumeMinutes } from "./assistant-pause";
 
 const T0 = new Date("2026-11-16T15:30:00-05:00");
 const PHONE = "51900000001";
 const min = (m: number) => new Date(T0.getTime() + m * 60_000);
 
-function build() {
+function build(autoResumeMinutes?: number) {
   const rows = new Map<string, AssistantPause>();
   const clock = { now: T0 };
   const assistantPauses: IAssistantPauseRepository = {
@@ -14,10 +14,17 @@ function build() {
     save: async (phone, pause) => void rows.set(phone, pause),
     remove: async (phone) => void rows.delete(phone),
   };
-  return { rows, clock, pause: new AssistantPauseUseCase({ assistantPauses, now: () => clock.now }) };
+  return { rows, clock, pause: new AssistantPauseUseCase({ assistantPauses, now: () => clock.now, autoResumeMinutes }) };
 }
 
 describe("AssistantPauseUseCase", () => {
+  test("la pausa configurable vence tras el tiempo de inactividad", async () => {
+    const t = build(autoResumeMinutes({ BOT_AUTO_RESUME_HOURS: "1.5" }));
+    await t.pause.luisAttends(PHONE);
+    expect(t.rows.get(PHONE)?.until).toEqual(min(90));
+    t.clock.now = min(90);
+    expect(await t.pause.active(PHONE)).toBeNull();
+  });
   test("luisAttends pausa 3 h con motivo luis, y cada llamada reinicia la hora", async () => {
     const t = build();
     await t.pause.luisAttends(PHONE);

@@ -7,6 +7,8 @@ export interface StaffChanges {
   area: StaffArea;
   areas?: StaffArea[];
   isActive: boolean;
+  allowStaffVoidActiveCut?: boolean;
+  allowStaffDeleteWaiting?: boolean;
 }
 
 export interface StaffManagementRepository {

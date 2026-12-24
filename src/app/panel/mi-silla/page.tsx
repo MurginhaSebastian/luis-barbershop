@@ -6,6 +6,11 @@ import { STAFF_AREA_LABEL } from "@/core/entities/staff-access";
 import { getAssistantWhatsApp, getUseCases } from "@/infrastructure/container";
 import { AutoRefresh } from "@/presentation/components/panel/auto-refresh";
 import { EarlyClosure } from "@/presentation/components/panel/early-closure";
+import { getDb } from "@/infrastructure/db/client";
+import { DrizzleCapacityRepository } from "@/infrastructure/db/repositories/capacity-repository";
+import { DrizzleQueueRepository } from "@/infrastructure/db/repositories/queue-repository";
+import { projectStationCapacity } from "@/infrastructure/db/repositories/queue-projection";
+import { QueueControls } from "@/presentation/components/panel/queue-controls";
 import { StationCard } from "@/presentation/components/panel/station-card";
 import { StationShare } from "@/presentation/components/panel/station-share";
 import { StationTimeline } from "@/presentation/components/panel/station-timeline";
@@ -29,18 +34,22 @@ async function StaffDay({ searchParams }: Pick<PageProps<"/panel/mi-silla">, "se
   if (account.role === "OWNER") redirect("/panel");
   const now = new Date();
   const { staffId, slug, name, area } = account;
-  const profile = { staffId, slug, name, area };
+  const profile = { staffId, slug, name, area, allowStaffVoidActiveCut: account.allowStaffVoidActiveCut, allowStaffDeleteWaiting: account.allowStaffDeleteWaiting };
   const params = await searchParams;
   const today = shopDateOf(now);
   const date = z.iso.date().catch(today).parse(params.dia);
   const view = z.enum(["dia", "semana"]).catch("dia").parse(params.vista);
   const useCases = getUseCases();
-  const [day, calendar, closure] = await Promise.all([
+  const [day, calendar, closure, waiting, capacity, projectedCapacity] = await Promise.all([
     useCases.getStationDay.execute(account, profile, now),
     useCases.getAgenda.executePersonal(account, date, view),
     useCases.earlyClosure.status(now),
+    new DrizzleQueueRepository(getDb()).list(),
+    new DrizzleCapacityRepository(getDb()).active(staffId, now),
+    projectStationCapacity(getDb(), now),
   ]);
   if (!day) return null;
+  const ownCapacity = new Map([...projectedCapacity].filter(([id]) => id === staffId));
   return (
     <div className="space-y-5 rounded-2xl bg-dark-canvas p-4 text-on-dark-canvas sm:p-6">
       <header>
@@ -51,13 +60,16 @@ async function StaffDay({ searchParams }: Pick<PageProps<"/panel/mi-silla">, "se
         </p>
       </header>
       <EarlyClosure status={closure} />
-      <StationCard day={day} asOf={now.getTime()} staff />
+      <StationCard day={day} asOf={now.getTime()} staff capacity={ownCapacity} capacityStopped={Boolean(capacity)} capacityStaffId={capacity?.staffId} waiting={[...waiting.filter((entry) => entry.staffId === staffId), ...waiting.filter((entry) => !entry.staffId && entry.area === area)]} />
+      <QueueControls area={area} staffId={staffId} entries={waiting.filter((entry) => entry.staffId === staffId)}
+        services={day.services} capacity={ownCapacity}
+        enabled={day.isWithinBusinessHours && !capacity} allowDelete={account.allowStaffDeleteWaiting ?? true} />
       <section aria-label="Mi calendario" className="min-w-0 rounded-lg bg-light-canvas p-2 text-on-light-card sm:p-3">
         <AgendaCalendar agenda={calendar} date={date} today={today} />
       </section>
       <section className="space-y-2" aria-label="Turnos de hoy">
         <h2 className="font-headline text-lg">Mis turnos de hoy</h2>
-        <StationTimeline appointments={day.timeline} />
+        <StationTimeline appointments={day.timeline} canVoid={account.allowStaffVoidActiveCut ?? false} />
       </section>
       <StationShare links={stationLinks(getAssistantWhatsApp(), profile)} name={name} />
       <AutoRefresh />

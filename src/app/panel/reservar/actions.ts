@@ -120,3 +120,45 @@ export async function createPanelAppointmentAction(_prev: PanelBookingState, for
     return { status: "error", message: "No se pudo guardar la cita. Inténtalo de nuevo." };
   }
 }
+
+const groupSchema = z.strictObject({
+  area: z.enum(["barberia", "spa"]), mode: z.enum(["parallel", "sequential"]),
+  people: z.array(z.strictObject({ serviceId: z.uuid().nullable() })).min(2).max(5),
+  date: z.iso.date(), barberId: z.uuid().nullable(),
+});
+const groupCreateSchema = groupSchema.extend({
+  name: z.string().trim().min(2).max(60), phone: z.union([z.literal(""), z.string().regex(/^(\+?51)?9\d{8}$/)]),
+  start: z.iso.datetime(), expectedBarberIds: z.array(z.uuid()).min(2).max(5),
+  expectedDurations: z.array(z.number().int().positive()).min(2).max(5),
+});
+
+export async function getPanelGroupSlotsAction(input: unknown) {
+  await requirePanelSession({ forbiddenForStaff: true });
+  const parsed = groupSchema.safeParse(input);
+  if (!parsed.success) return { plans: [], error: "Revisa los datos del grupo." };
+  const { date, ...group } = parsed.data;
+  try {
+    const plans = await getUseCases().bookGroup.available({ ...group, source: "PANEL", customer: { name: "Grupo", phone: null }, start: new Date(`${date}T00:00:00-05:00`) }, date);
+    return { plans: plans.map((plan) => ({ start: plan[0].start.toISOString(), members: plan.map((member) => ({ staffId: member.barberId, name: member.barberName, duration: member.durationMinutes, start: member.start.toISOString(), end: member.end.toISOString() })) })) };
+  } catch (error) {
+    if (error instanceof DomainError) return { plans: [], error: error.message };
+    return { plans: [], error: "No se pudieron consultar las horas del grupo." };
+  }
+}
+
+export async function createPanelGroupAction(input: unknown) {
+  await requirePanelSession({ mutation: true, forbiddenForStaff: true });
+  const parsed = groupCreateSchema.safeParse(input);
+  if (!parsed.success) return { error: "Revisa los datos y elige una hora disponible." };
+  const { name, phone, date, start, ...group } = parsed.data;
+  if (shopDateOf(new Date(start)) !== date) return { error: "La hora no corresponde al día seleccionado." };
+  try {
+    const { bookGroup, bookingConfirmation } = getUseCases();
+    const { displaced } = await bookGroup.execute({ ...group, source: "PANEL", customer: { name, phone: phone || null }, start: new Date(start) });
+    if (displaced.length) after(async () => { try { await bookingConfirmation.notifyReleased(displaced); } catch (error) { console.error("aviso de grupo desplazado", error); } });
+    refresh();
+    return { ok: true };
+  } catch (error) {
+    return { error: error instanceof DomainError ? error.message : "No se pudo guardar el grupo." };
+  }
+}

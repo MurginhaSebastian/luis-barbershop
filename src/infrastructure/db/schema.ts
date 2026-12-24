@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { bigserial, boolean, check, index, integer, jsonb, pgEnum, pgTable, primaryKey, smallint, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { bigserial, boolean, check, date, foreignKey, index, integer, jsonb, pgEnum, pgTable, primaryKey, smallint, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 import type { BookingDraft, PendingAction } from "@/infrastructure/assistant/conversation-memory";
 import type { IncomingMessage } from "@/application/ports/assistant";
@@ -23,6 +23,16 @@ export const appointmentSource = pgEnum("appointment_source", APPOINTMENT_SOURCE
 
 export const staffRole = pgEnum("staff_role", STAFF_ROLES);
 export const staffArea = pgEnum("staff_area", STAFF_AREAS);
+
+/** Reserva permanente de cada número diario para que nunca se recicle al sentar o anular. */
+export const dailyTurns = pgTable("daily_turns", {
+  turnDate: date("turn_date").notNull(),
+  area: staffArea().notNull(),
+  dailyTurnNumber: integer("daily_turn_number").notNull(),
+}, (t) => [
+  primaryKey({ columns: [t.turnDate, t.area, t.dailyTurnNumber] }),
+  check("daily_turn_positive_number", sql`${t.dailyTurnNumber} > 0`),
+]);
 
 export const panelPinAttempts = pgTable("panel_pin_attempts", {
   ipKey: text("ip_key").primaryKey(),
@@ -50,6 +60,8 @@ export const barbers = pgTable(
     lockedUntil: instant("locked_until"),
     permanentlyLocked: boolean("permanently_locked").notNull().default(false),
     tokenVersion: integer("token_version").notNull().default(1),
+    allowStaffVoidActiveCut: boolean("allow_staff_void_active_cut").notNull().default(false),
+    allowStaffDeleteWaiting: boolean("allow_staff_delete_waiting").notNull().default(true),
     pinUpdatedAt: instant("pin_updated_at"),
     createdAt: instant("created_at").notNull().defaultNow(),
     updatedAt: instant("updated_at").notNull().defaultNow(),
@@ -98,7 +110,7 @@ export const customers = pgTable("customers", {
   id: uuid().primaryKey(),
   name: text().notNull(),
   /** Normalizado con normalizePhone del dominio. */
-  phone: text().notNull().unique(),
+  phone: text().unique(),
 });
 
 /** Horario común de la barbería; varios tramos por día permiten partir la jornada. */
@@ -146,6 +158,7 @@ export const appointments = pgTable(
     barberId: uuid("barber_id").notNull().references(() => barbers.id),
     customerId: uuid("customer_id").notNull().references(() => customers.id),
     customerName: text("customer_name").notNull(),
+    notes: text(),
     startsAt: instant("starts_at").notNull(),
     endsAt: instant("ends_at").notNull(),
     status: appointmentStatus().notNull().default("PENDING"),
@@ -158,13 +171,29 @@ export const appointments = pgTable(
     startedAt: instant("started_at"),
     completedAt: instant("completed_at"),
     createdByStaffId: uuid("created_by_staff_id").references(() => barbers.id),
+    voidedAt: instant("voided_at"),
+    voidedByStaffId: uuid("voided_by_staff_id").references(() => barbers.id),
+    voidedReason: text("voided_reason"),
+    ownerAlertAt: instant("owner_alert_at"),
+    errorReportedAt: instant("error_reported_at"),
+    errorReportedByStaffId: uuid("error_reported_by_staff_id").references(() => barbers.id),
+    errorReportReason: text("error_report_reason"),
     completedByStaffId: uuid("completed_by_staff_id").references(() => barbers.id),
     shortDurationFlag: boolean("short_duration_flag").notNull().default(false),
+    groupId: uuid("group_id"),
+    isServicePendingDefinition: boolean("is_service_pending_definition").notNull().default(false),
+    turnDate: date("turn_date"),
+    turnArea: staffArea("turn_area"),
+    dailyTurnNumber: integer("daily_turn_number"),
   },
   (t) => [
     check("appointments_range", sql`${t.endsAt} > ${t.startsAt}`),
     index("appointments_barber_starts_idx").on(t.barberId, t.startsAt),
+    index("appointments_group_idx").on(t.groupId),
     uniqueIndex("appointments_one_in_chair_idx").on(t.barberId).where(sql`${t.status} = 'IN_PROGRESS'`),
+    uniqueIndex("appointments_daily_turn_idx").on(t.turnDate, t.turnArea, t.dailyTurnNumber),
+    foreignKey({ name: "appointments_daily_turn_fk", columns: [t.turnDate, t.turnArea, t.dailyTurnNumber], foreignColumns: [dailyTurns.turnDate, dailyTurns.area, dailyTurns.dailyTurnNumber] }),
+    check("appointments_daily_turn_complete", sql`num_nonnulls(${t.turnDate}, ${t.turnArea}, ${t.dailyTurnNumber}) in (0, 3)`),
   ],
 );
 
@@ -276,3 +305,24 @@ export const assistantPauses = pgTable(
   },
   (t) => [check("assistant_pauses_reason", sql`${t.reason} IN ('luis', 'handoff')`)],
 );
+
+/** Una revisión pertenece a la versión concreta de la alerta, no borra su auditoría. */
+export const ownerAlertReviews = pgTable("owner_alert_reviews", {
+  kind: text().notNull(),
+  subjectId: uuid("subject_id").notNull(),
+  eventAt: instant("event_at").notNull(),
+  reviewedAt: instant("reviewed_at").notNull().defaultNow(),
+  reviewedByStaffId: uuid("reviewed_by_staff_id").notNull().references(() => barbers.id),
+}, (t) => [
+  primaryKey({ columns: [t.kind, t.subjectId, t.eventAt] }),
+  check("owner_alert_reviews_kind", sql`${t.kind} in ('report', 'waiting-void', 'cut-void', 'short-cut')`),
+]);
+
+export const ownerServiceAudits = pgTable("owner_service_audits", {
+  id: uuid().primaryKey().defaultRandom(),
+  actorId: uuid("actor_id").notNull().references(() => barbers.id),
+  serviceId: uuid("service_id").notNull(),
+  changedAt: instant("changed_at").notNull(),
+  before: jsonb(),
+  after: jsonb().notNull(),
+});

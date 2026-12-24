@@ -4,6 +4,7 @@ import { ArrowLeft, CalendarCheck2, Check, Clock, Sparkles, UserRound } from "lu
 import Link from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { AREA_LABEL, coversArea, ownerLast, SERVICE_AREAS, type Barber, type Service, type ServiceArea } from "@/core/entities/catalog";
+import { turnDurationMinutes } from "@/core/scheduling/turn-duration";
 import { ANY_BARBER } from "@/presentation/lib/booking-flow";
 import { groupByDayPart } from "@/presentation/lib/days";
 import { formatDayParts, formatLongDate, formatPrice, formatTime } from "@/presentation/lib/format";
@@ -69,6 +70,7 @@ export function PanelBooking(props: {
   initialSlots: PanelSlotsResult;
   loadSlots: GetPanelSlotsAction;
   createAction: CreatePanelAppointmentAction;
+  embedded?: boolean;
 }) {
   const areasWithServices = SERVICE_AREAS.filter((a) => props.services.some((s) => (s.area ?? "barberia") === a));
   const initialArea: ServiceArea = areasWithServices[0] ?? "barberia";
@@ -90,7 +92,7 @@ export function PanelBooking(props: {
   const areaServices = props.services.filter((s) => (s.area ?? "barberia") === area);
   const areaBarbers = ownerLast(props.barbers.filter((b) => coversArea(b, area)));
   const chosenServices = props.services.filter((s) => serviceIds.includes(s.id));
-  const totalMinutes = chosenServices.reduce((sum, s) => sum + s.durationMinutes, 0);
+  const totalMinutes = chosenServices.length ? turnDurationMinutes(chosenServices.reduce((sum, s) => sum + s.durationMinutes, 0), area) : 0;
   const totalCents = chosenServices.reduce((sum, s) => sum + s.priceCents, 0);
   const chosenBarber = areaBarbers.find((b) => b.id === barberChoice);
   const dayButtonRef = useRef<HTMLButtonElement>(null);
@@ -153,7 +155,7 @@ export function PanelBooking(props: {
   if (props.services.length === 0) {
     return (
       <>
-        <Header date={date} />
+        {!props.embedded && <PanelBookingHeader date={date} />}
         <section className="mt-4 rounded-md border border-light-outline bg-light-card p-6 text-on-light-card">
           <h2 className="font-heading text-2xl">Aún no hay servicios visibles</h2>
           <p className="mt-2 text-sm text-light-muted">
@@ -176,7 +178,7 @@ export function PanelBooking(props: {
   if (showConfirmation) {
     return (
       <>
-        <Header date={state.date} />
+        {!props.embedded && <PanelBookingHeader date={state.date} />}
         <section
           aria-live="polite"
           className="mt-4 max-w-xl rounded-md border border-light-outline bg-light-card p-5 text-on-light-card sm:p-6"
@@ -231,10 +233,7 @@ export function PanelBooking(props: {
 
   return (
     <>
-      <Header date={date} />
-      <p className="mt-3 text-sm text-light-muted">
-        Registra citas manuales o atenciones de paso verificando las horas libres reales. Nacen confirmadas al instante.
-      </p>
+      {!props.embedded && <PanelBookingHeader date={date} />}
 
       <form
         aria-label="Reservar cita manual"
@@ -305,7 +304,7 @@ export function PanelBooking(props: {
                     >
                       <span className="min-w-0">
                         <span className="block font-semibold wrap-anywhere">{s.name}</span>
-                        <span className="block text-xs text-light-muted tabular-nums">{s.durationMinutes} min</span>
+                        <span className="block text-xs text-light-muted tabular-nums">{turnDurationMinutes(s.durationMinutes, area)} min</span>
                       </span>
                       <span className="flex shrink-0 items-center gap-2">
                         <span className="text-sm font-semibold tabular-nums">{formatPrice(s.priceCents)}</span>
@@ -583,7 +582,7 @@ export function PanelBooking(props: {
                 </p>
               ) : (
                 <p id="panel-booking-phone-hint" className="mt-1 text-xs text-light-muted">
-                  Si es una atención al paso sin número, puedes dejarlo vacío.
+                  Si no tienes el número, puedes dejarlo vacío.
                 </p>
               )}
             </div>
@@ -614,7 +613,7 @@ export function PanelBooking(props: {
   );
 }
 
-function Header({ date }: { date: string }) {
+export function PanelBookingHeader({ date }: { date: string }) {
   return (
     <header className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-light-outline bg-light-card px-4 py-2.5 text-on-light-card sm:px-6">
       <h1 className="font-heading text-3xl">Reservar</h1>

@@ -1,4 +1,4 @@
-import type { Barber, Service, ServiceArea } from "../entities/catalog";
+import { isPendingServiceName, type Barber, type Service, type ServiceArea } from "../entities/catalog";
 import { InvalidAppointmentError, InvalidCatalogError } from "../errors/domain-errors";
 import type { BusinessHours } from "../scheduling/availability";
 
@@ -24,6 +24,7 @@ function assertValidPrice(priceCents: number) {
 
 export function assertValidService(service: { name: string; durationMinutes: number; priceCents: number; active?: boolean }) {
   assertValidName(service.name);
+  if (isPendingServiceName(service.name)) throw new InvalidCatalogError("Usa el estado de reserva pendiente en lugar de crear este servicio.");
   assertValidPrice(service.priceCents);
   if (service.active && service.priceCents === 0) throw new InvalidCatalogError("Pon un precio antes de mostrar el servicio. Define un precio mayor a S/ 0.00 para la web y WhatsApp.");
   const { durationMinutes } = service;

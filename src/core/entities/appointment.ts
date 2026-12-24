@@ -1,7 +1,10 @@
 import { InvalidAppointmentError, InvalidStatusChangeError } from "../errors/domain-errors";
 import { BORN_CONFIRMED_UNDER_MINUTES, CUSTOMER_CANCEL_MIN_MINUTES } from "../scheduling/booking-policy";
 import { shopDateOf, shopDayRange } from "../scheduling/availability";
+import { turnDurationMinutes } from "../scheduling/turn-duration";
 import { MINUTE_MS, TimeSlot } from "./time-slot";
+import type { ServiceArea } from "./catalog";
+import type { StaffArea } from "./staff-access";
 
 export const AppointmentStatus = {
   PENDING: "PENDING",
@@ -62,6 +65,14 @@ export interface AppointmentProps {
   products: readonly ProductLine[];
   source?: AppointmentSource;
   startedAt?: Date | null;
+  groupId?: string | null;
+  isServicePendingDefinition?: boolean;
+  turnDate?: string | null;
+  dailyTurnNumber?: number | null;
+  /** Preferencia de corte o aclaración del cliente, visible para el barbero. */
+  notes?: string | null;
+  createdAt?: Date | null;
+  completedAt?: Date | null;
 }
 
 export const APPOINTMENT_SOURCES = ["LEGACY", "WHATSAPP", "PANEL", "WALK_IN"] as const;
@@ -79,40 +90,48 @@ export class Appointment {
     readonly products: readonly ProductLine[],
     readonly source: AppointmentSource,
     readonly startedAt: Date | null,
+    readonly groupId: string | null,
+    readonly isServicePendingDefinition: boolean,
+    readonly turnDate: string | null,
+    readonly dailyTurnNumber: number | null,
+    readonly notes: string | null,
+    readonly createdAt: Date | null,
+    readonly completedAt: Date | null,
   ) {}
 
   /**
    * Nueva reserva: dura la suma de sus servicios. Nace PENDING si se reserva con 2 h o más de antelación y
    * CONFIRMED si es con menos (el "cazador de huecos" no tiene tiempo de confirmar: ya viene).
    */
-  static book(input: Omit<AppointmentProps, "slot" | "status"> & { start: Date; bookedAt: Date }): Appointment {
-    if (input.services.length === 0) {
+  static book(input: Omit<AppointmentProps, "slot" | "status"> & { start: Date; bookedAt: Date; area?: ServiceArea | StaffArea }): Appointment {
+    if (input.services.length === 0 && !input.isServicePendingDefinition) {
       throw new InvalidAppointmentError("La cita necesita al menos un servicio.");
     }
     if (input.products.some((p) => !Number.isInteger(p.quantity) || p.quantity < 1)) {
       throw new InvalidAppointmentError("La cantidad de cada producto debe ser un entero positivo.");
     }
-    const slot = TimeSlot.ofMinutes(input.start, totalDuration(input.services));
+    const slot = TimeSlot.ofMinutes(input.start, totalDuration(input.services, input.area));
     const soon = input.start.getTime() - input.bookedAt.getTime() < BORN_CONFIRMED_UNDER_MINUTES * MINUTE_MS;
-    return Appointment.restore({ ...input, slot, status: soon ? AppointmentStatus.CONFIRMED : AppointmentStatus.PENDING });
+    return Appointment.restore({ ...input, createdAt: input.bookedAt, slot, status: soon ? AppointmentStatus.CONFIRMED : AppointmentStatus.PENDING });
   }
 
   /** Reserva manual desde el panel del barbero: nace confirmada sin importar cuánta antelación falte. */
-  static bookConfirmed(input: Omit<AppointmentProps, "slot" | "status"> & { start: Date }): Appointment {
+  static bookConfirmed(input: Omit<AppointmentProps, "slot" | "status"> & { start: Date; area?: ServiceArea | StaffArea }): Appointment {
     if (input.services.length === 0) {
       throw new InvalidAppointmentError("La cita necesita al menos un servicio.");
     }
     if (input.products.some((p) => !Number.isInteger(p.quantity) || p.quantity < 1)) {
       throw new InvalidAppointmentError("La cantidad de cada producto debe ser un entero positivo.");
     }
-    const slot = TimeSlot.ofMinutes(input.start, totalDuration(input.services));
+    const slot = TimeSlot.ofMinutes(input.start, totalDuration(input.services, input.area));
     return Appointment.restore({ ...input, slot, status: AppointmentStatus.CONFIRMED });
   }
 
   /** Reconstruye una cita ya persistida (uso de los repositorios). */
   static restore(p: AppointmentProps): Appointment {
     return new Appointment(p.id, p.barberId, p.customerId, p.customerName, p.slot, p.status, p.services, p.products,
-      p.source ?? "LEGACY", p.startedAt ?? null);
+      p.source ?? "LEGACY", p.startedAt ?? null, p.groupId ?? null, p.isServicePendingDefinition ?? false, p.turnDate ?? null, p.dailyTurnNumber ?? null,
+      p.notes ?? null, p.createdAt ?? null, p.completedAt ?? null);
   }
 
   changeStatus(status: AppointmentStatus): Appointment {
@@ -157,6 +176,6 @@ export function inChairSlot(slot: TimeSlot, startedAt: Date, now: Date): TimeSlo
   );
 }
 
-export function totalDuration(services: readonly { durationMinutes: number }[]): number {
-  return services.reduce((sum, s) => sum + s.durationMinutes, 0);
+export function totalDuration(services: readonly { durationMinutes: number; area?: ServiceArea }[], area?: ServiceArea | StaffArea): number {
+  return turnDurationMinutes(services.length ? services.reduce((sum, s) => sum + s.durationMinutes, 0) : undefined, area ?? services[0]?.area);
 }

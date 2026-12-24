@@ -3,6 +3,7 @@ import { type Customer, normalizePhone } from "@/core/entities/customer";
 import { TimeSlot } from "@/core/entities/time-slot";
 import {
   BookingWindowError,
+  InvalidAppointmentError,
   NotFoundError,
   SlotUnavailableError,
   TooManyActiveAppointmentsError,
@@ -19,6 +20,8 @@ export interface CreateAppointmentInput {
   barberId: string | null;
   serviceIds: readonly string[];
   allowConsultation?: boolean;
+  pendingService?: boolean;
+  notes?: string;
   products?: readonly { productId: string; quantity: number }[];
   customer: { name: string; phone: string };
   start: Date;
@@ -40,7 +43,11 @@ export class CreateAppointmentUseCase {
   constructor(private readonly deps: CreateAppointmentDeps) {}
 
   async execute(input: CreateAppointmentInput): Promise<BookingResult> {
-    const services = await loadBookableServices(this.deps.services, input.serviceIds, input.allowConsultation);
+    if (input.pendingService && (input.source !== "WHATSAPP" || input.serviceIds.length > 0)) {
+      throw new InvalidAppointmentError("El turno por definir solo admite una reserva individual de barbería sin servicio seleccionado.");
+    }
+    const services = input.pendingService ? [] : await loadBookableServices(this.deps.services, input.serviceIds, input.allowConsultation);
+    const area = input.pendingService ? "barberia" : bookingArea(services);
     const bookedAt = this.deps.now();
 
     const { notBefore, notAfter } = bookingWindow(bookedAt);
@@ -53,8 +60,8 @@ export class CreateAppointmentUseCase {
       this.deps,
       input.barberId,
       shopDateOf(input.start),
-      totalDuration(services),
-      bookingArea(services),
+      totalDuration(services, area),
+      area,
       { now: bookedAt, primaryAreaOnly: input.source === "WHATSAPP" },
     );
     const candidates = byBarber
@@ -79,7 +86,7 @@ export class CreateAppointmentUseCase {
     }));
 
     // Las citas en riesgo no ocupan agenda: el hueco aparece libre, pero tomarlo desplaza a su cliente.
-    const slot = TimeSlot.ofMinutes(input.start, totalDuration(services));
+    const slot = TimeSlot.ofMinutes(input.start, totalDuration(services, area));
     const options = await Promise.all(
       candidates.map(async ({ barberId, isOwner }) => ({
         barberId,
@@ -103,6 +110,9 @@ export class CreateAppointmentUseCase {
         services: lines,
         products,
         source: input.source,
+        area,
+        isServicePendingDefinition: input.pendingService,
+        notes: input.notes?.trim() || null,
       });
       try {
         await this.deps.appointments.save(appointment, displacing);
