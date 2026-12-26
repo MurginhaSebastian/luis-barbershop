@@ -14,6 +14,7 @@ interface StationDayDeps {
   appointments: IAppointmentRepository;
   services: IServiceRepository;
   schedule: IScheduleRepository;
+  closeDueTurns?: (now: Date, staffId?: string) => Promise<number>;
   ownerAlerts?: (ids: string[]) => Promise<Map<string, StationAlert>>;
   shortAppointments: (ids: string[]) => Promise<Set<string>>;
   countCompleted: (staffId: string, range: TimeSlot) => Promise<number>;
@@ -25,6 +26,7 @@ export class GetStationDayUseCase {
   async execute(actor: StaffSession, profile: StationProfile, now: Date) {
     if (!canViewStation(actor, profile.staffId)) return null;
     const canOperate = canOperateStation(actor, profile.staffId);
+    await this.deps.closeDueTurns?.(now, profile.staffId);
     const range = shopDayRange(shopDateOf(now));
     const [appointments, services, completedCount, hours, blocks] = await Promise.all([
       this.deps.appointments.findByBarberInRange(profile.staffId, range),

@@ -1,6 +1,6 @@
 import { InvalidAppointmentError, InvalidStatusChangeError } from "../errors/domain-errors";
 import { BORN_CONFIRMED_UNDER_MINUTES, CUSTOMER_CANCEL_MIN_MINUTES } from "../scheduling/booking-policy";
-import { shopDateOf, shopDayRange } from "../scheduling/availability";
+import { turnDeadline } from "../scheduling/turn-autoclose";
 import { turnDurationMinutes } from "../scheduling/turn-duration";
 import { MINUTE_MS, TimeSlot } from "./time-slot";
 import type { ServiceArea } from "./catalog";
@@ -160,7 +160,7 @@ export class Appointment {
   }
 
   occupiedSlot(now: Date): TimeSlot | null {
-    if (this.status === AppointmentStatus.IN_PROGRESS && this.startedAt) return inChairSlot(this.slot, this.startedAt, now);
+    if (this.status === AppointmentStatus.IN_PROGRESS && this.startedAt) return inChairSlot(this.slot, this.startedAt, now, this.extensionMinutes);
     return this.blocksSchedule() ? this.slot : null;
   }
 
@@ -172,14 +172,10 @@ export class Appointment {
   }
 }
 
-export function inChairSlot(slot: TimeSlot, startedAt: Date, now: Date): TimeSlot {
-  // Si se supera la estimación, ya no hay hora de salida fiable. No se promete otro turno hoy hasta finalizar.
-  const estimatedEnd = Math.max(slot.end.getTime(), startedAt.getTime() + slot.durationMinutes * MINUTE_MS);
-  const end = now.getTime() >= estimatedEnd ? shopDayRange(shopDateOf(now)).end.getTime() : estimatedEnd;
-  return TimeSlot.create(
-    new Date(Math.min(slot.start.getTime(), startedAt.getTime())),
-    new Date(end),
-  );
+export function inChairSlot(slot: TimeSlot, startedAt: Date, _now: Date, extensionMinutes = 0): TimeSlot {
+  const start = Math.min(slot.start.getTime(), startedAt.getTime());
+  const end = turnDeadline(startedAt, slot.durationMinutes, extensionMinutes).getTime();
+  return TimeSlot.create(new Date(start), new Date(Math.max(start + 1, end)));
 }
 
 export function totalDuration(services: readonly { durationMinutes: number; area?: ServiceArea }[], area?: ServiceArea | StaffArea): number {

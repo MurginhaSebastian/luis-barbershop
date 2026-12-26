@@ -16,6 +16,7 @@ export interface AvailabilityDeps {
   appointments: IAppointmentRepository;
   now: () => Date;
   findCapacityBlocks?: (barberId: string, range: TimeSlot) => Promise<TimeSlot[]>;
+  closeDueTurns?: (now: Date, staffId?: string) => Promise<number>;
   projectQueue?: (barberId: string, now: Date) => Promise<TimeSlot | null>;
 }
 
@@ -47,6 +48,7 @@ export async function findFreeSlots(
   const range = shopDayRange(date);
   const { notBefore, notAfter } = bookingWindow(now, options?.immediate ? 0 : undefined);
   if (range.end <= notBefore || range.start > notAfter) return [];
+  await deps.closeDueTurns?.(now, barberId);
   const [hours, blocks, appointments, projectedQueue, capacityBlocks] = await Promise.all([
     findEffectiveHours(deps.schedule, barberId, shopWeekday(date)),
     deps.schedule.findBlocks(barberId, range),

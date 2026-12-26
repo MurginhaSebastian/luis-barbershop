@@ -33,7 +33,7 @@ async function alternatives(db: Reader, staffId: string | null, range: TimeSlot,
     const busy = await db.select().from(appointments).where(and(eq(appointments.barberId, peer.id),
       or(and(inArray(appointments.status, pending), lt(appointments.startsAt, range.end), gt(appointments.endsAt, range.start)),
         eq(appointments.status, "IN_PROGRESS"))));
-    if (busy.some((a) => a.status !== "IN_PROGRESS" || (a.startedAt && inChairSlot(TimeSlot.create(a.startsAt, a.endsAt), a.startedAt, now).overlaps(range)))) continue;
+    if (busy.some((a) => a.status !== "IN_PROGRESS" || (a.startedAt && inChairSlot(TimeSlot.create(a.startsAt, a.endsAt), a.startedAt, now, a.extensionMinutes).overlaps(range)))) continue;
     const queue = await db.select({ id: waitingQueue.id }).from(waitingQueue).where(and(eq(waitingQueue.status, "WAITING"), or(eq(waitingQueue.staffId, peer.id), and(isNull(waitingQueue.staffId), eq(waitingQueue.area, peer.area)))));
     if (queue.length && shopDateOf(now) === date) continue;
     result.push({ id: peer.id, name: peer.name });
