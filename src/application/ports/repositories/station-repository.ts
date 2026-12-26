@@ -5,6 +5,8 @@ export type StationCommand =
   | { action: "walk-in"; staffId: string; serviceId?: string | null; customerName?: string }
   | { action: "seat"; staffId: string; appointmentId: string }
   | { action: "finish" | "define-service"; staffId: string; appointmentId: string; serviceId?: string }
+  | { action: "extend"; staffId: string; appointmentId: string }
+  | { action: "assign-service"; staffId: string; appointmentId: string; serviceId: string }
   | { action: "void" | "report-error"; staffId: string; appointmentId: string; reason?: string }
   | { action: "seat-queue"; staffId: string; waitingId?: string };
 
@@ -38,6 +40,9 @@ export interface StationAppointment extends Partial<StationAlert> {
   source: AppointmentSource;
   startedAt: Date | null;
   durationMinutes: number;
+  extensionMinutes?: number;
+  autoClosed?: boolean;
+  needsServiceAssignment?: boolean;
   shortDurationFlag?: boolean;
   isServicePendingDefinition?: boolean;
   groupId?: string | null;

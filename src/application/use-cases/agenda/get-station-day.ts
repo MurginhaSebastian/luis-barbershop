@@ -15,6 +15,7 @@ interface StationDayDeps {
   services: IServiceRepository;
   schedule: IScheduleRepository;
   closeDueTurns?: (now: Date, staffId?: string) => Promise<number>;
+  pendingAssignments?: (staffId: string) => Promise<import("@/core/entities/appointment").Appointment[]>;
   ownerAlerts?: (ids: string[]) => Promise<Map<string, StationAlert>>;
   shortAppointments: (ids: string[]) => Promise<Set<string>>;
   countCompleted: (staffId: string, range: TimeSlot) => Promise<number>;
@@ -28,12 +29,13 @@ export class GetStationDayUseCase {
     const canOperate = canOperateStation(actor, profile.staffId);
     await this.deps.closeDueTurns?.(now, profile.staffId);
     const range = shopDayRange(shopDateOf(now));
-    const [appointments, services, completedCount, hours, blocks] = await Promise.all([
+    const [appointments, services, completedCount, hours, blocks, pendingAssignments] = await Promise.all([
       this.deps.appointments.findByBarberInRange(profile.staffId, range),
       canOperate || actor.role === "OWNER" ? this.deps.services.findAllActive() : [],
       this.deps.countCompleted(profile.staffId, range),
       loadBusinessHoursStatus(this.deps.schedule, profile.staffId, now),
       this.deps.schedule.findBlocksFrom?.(now) ?? [],
+      canOperate ? this.deps.pendingAssignments?.(profile.staffId) ?? [] : [],
     ]);
     const today = appointments.filter((a) => a.slot.overlaps(range));
     const flags = actor.role === "OWNER" ? await this.deps.shortAppointments(today.map(({ id }) => id)) : null;
@@ -42,6 +44,7 @@ export class GetStationDayUseCase {
       id: a.id, staffId: a.barberId, customerName: a.customerName, services: a.isServicePendingDefinition ? ["Por definir"] : a.services.map(({ name }) => name),
       start: a.slot.start, end: a.slot.end, status: a.status, source: a.source, startedAt: a.startedAt,
       durationMinutes: a.slot.durationMinutes,
+      extensionMinutes: a.extensionMinutes, autoClosed: a.autoClosed, needsServiceAssignment: a.needsServiceAssignment,
       notes: a.notes,
       isServicePendingDefinition: a.isServicePendingDefinition,
       groupId: a.groupId,
@@ -63,6 +66,7 @@ export class GetStationDayUseCase {
       freeUntil: upcoming?.start ?? null,
       timeline,
       completedCount,
+      pendingAssignments: pendingAssignments.map(view),
       canOperate,
       canManageQueued: canOperate || actor.role === "OWNER",
       isWithinBusinessHours: hours.isWithinBusinessHours,

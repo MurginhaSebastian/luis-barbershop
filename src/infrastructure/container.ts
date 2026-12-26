@@ -150,6 +150,7 @@ export function getUseCases() {
     operateStation: new OperateStationUseCase(stations, deps.now),
     getStationDay: new GetStationDayUseCase({
       ...deps,
+      pendingAssignments: (staffId) => deps.appointments.findNeedsServiceAssignment(staffId),
       shortAppointments: (ids) => stations.shortAppointments(ids),
       ownerAlerts: (ids) => stations.ownerAlerts(ids),
       countCompleted: (staffId, range) => stations.countCompleted(staffId, range),

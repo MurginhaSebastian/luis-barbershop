@@ -56,6 +56,7 @@ export function StationCard({ day, asOf, staff, waiting = [], capacity, capacity
   const finishDialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const [serviceId, setServiceId] = useState("");
+  const [pendingServices, setPendingServices] = useState<Record<string, string>>({});
   const [name, setName] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -104,7 +105,7 @@ export function StationCard({ day, asOf, staff, waiting = [], capacity, capacity
     }
   }
 
-  const estimate = live?.durationMinutes ?? turnDurationMinutes(undefined, profile.area);
+  const estimate = (live?.durationMinutes ?? turnDurationMinutes(undefined, profile.area)) + (live?.extensionMinutes ?? 0);
   const elapsed = live?.startedAt ? Math.max(0, (Math.max(clock, asOf) - live.startedAt.getTime()) / 60_000) : 0;
   const remaining = Math.max(0, Math.ceil(estimate - elapsed));
   const staffId = profile.staffId;
@@ -161,6 +162,7 @@ export function StationCard({ day, asOf, staff, waiting = [], capacity, capacity
               </div>
             </div>
           )}
+          {canFinish && <button type="button" disabled={busy} className="text-xs underline text-dark-muted" onClick={() => void operate({ action: "extend", staffId, appointmentId: live.id })}>+15 min</button>}
           {canFinish && <div className="flex items-center gap-2">
             <button type="button" className={actionClass + " min-w-0 flex-1"} disabled={busy}
               onClick={() => live.isServicePendingDefinition ? finishDialog.current?.showModal() : void operate({ action: "finish", staffId, appointmentId: live.id })}>✓ Terminar corte</button>
@@ -192,6 +194,13 @@ export function StationCard({ day, asOf, staff, waiting = [], capacity, capacity
           </button>}
         </>
       )}
+      {canOperate && day.pendingAssignments.length > 0 && <section className="space-y-2 rounded-lg border border-dark-outline p-3" aria-label="Servicios pendientes">
+        <h3 className="text-sm font-semibold text-amber-200">Servicios pendientes ({day.pendingAssignments.length})</h3>
+        {day.pendingAssignments.map((item) => <div key={item.id} className="space-y-1 border-t border-dark-outline pt-2">
+          <p className="text-sm">{item.customerName} · {shopTime(item.start)}</p>
+          <div className="flex gap-2"><select aria-label={`Servicio de ${item.customerName}`} value={pendingServices[item.id] ?? ""} onChange={(event) => setPendingServices((values) => ({ ...values, [item.id]: event.target.value }))} className="min-w-0 flex-1 rounded border border-dark-outline bg-dark-canvas p-2 text-sm"><option value="">Elige servicio</option>{services.map((service) => <option key={service.id} value={service.id}>{service.name}</option>)}</select><button type="button" disabled={busy || !pendingServices[item.id]} className="rounded border border-dark-outline px-2 text-sm disabled:opacity-50" onClick={() => void operate({ action: "assign-service", staffId, appointmentId: item.id, serviceId: pendingServices[item.id] })}>Guardar</button></div>
+        </div>)}
+      </section>}
       {canOperate && !isWithinBusinessHours && businessHoursMessage && (
         <p className="text-xs text-dark-muted" role="status">{businessHoursMessage}</p>
       )}

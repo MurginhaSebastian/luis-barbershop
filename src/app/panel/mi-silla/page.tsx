@@ -40,6 +40,7 @@ async function StaffDay({ searchParams }: Pick<PageProps<"/panel/mi-silla">, "se
   const date = z.iso.date().catch(today).parse(params.dia);
   const view = z.enum(["dia", "semana"]).catch("dia").parse(params.vista);
   const useCases = getUseCases();
+  await useCases.closeDueTurns(now, staffId);
   const [day, calendar, closure, waiting, capacity, projectedCapacity] = await Promise.all([
     useCases.getStationDay.execute(account, profile, now),
     useCases.getAgenda.executePersonal(account, date, view),

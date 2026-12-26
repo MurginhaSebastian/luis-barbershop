@@ -11,6 +11,8 @@ const commandSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("seat"), staffId, appointmentId: z.uuid() }),
   z.strictObject({ action: z.literal("finish"), staffId, appointmentId: z.uuid(), serviceId: z.uuid().optional() }),
   z.strictObject({ action: z.literal("define-service"), staffId, appointmentId: z.uuid(), serviceId: z.uuid() }),
+  z.strictObject({ action: z.literal("extend"), staffId, appointmentId: z.uuid() }),
+  z.strictObject({ action: z.literal("assign-service"), staffId, appointmentId: z.uuid(), serviceId: z.uuid() }),
   z.strictObject({ action: z.literal("void"), staffId, appointmentId: z.uuid(), reason: z.string().trim().max(500).optional() }),
   z.strictObject({ action: z.literal("report-error"), staffId, appointmentId: z.uuid(), reason: z.string().trim().max(500).optional() }),
   z.strictObject({ action: z.literal("seat-queue"), staffId, waitingId: z.uuid().optional() }),

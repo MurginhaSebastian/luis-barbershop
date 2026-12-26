@@ -129,6 +129,10 @@ export class DrizzleAppointmentRepository implements IAppointmentRepository {
     return this.withLines(rows);
   }
 
+  async findNeedsServiceAssignment(staffId: string): Promise<Appointment[]> {
+    return this.withLines(await this.db.select().from(appointments).where(and(eq(appointments.barberId, staffId), eq(appointments.status, "COMPLETED"), eq(appointments.needsServiceAssignment, true))).orderBy(asc(appointments.completedAt)));
+  }
+
   async findRecentCompleted(customerId: string): Promise<Appointment[]> {
     const rows = await this.db.select().from(appointments)
       .where(and(eq(appointments.customerId, customerId), eq(appointments.status, AppointmentStatus.COMPLETED), eq(appointments.needsServiceAssignment, false)))
