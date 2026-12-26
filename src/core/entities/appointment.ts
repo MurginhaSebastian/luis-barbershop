@@ -73,6 +73,9 @@ export interface AppointmentProps {
   notes?: string | null;
   createdAt?: Date | null;
   completedAt?: Date | null;
+  autoClosed?: boolean;
+  needsServiceAssignment?: boolean;
+  extensionMinutes?: number;
 }
 
 export const APPOINTMENT_SOURCES = ["LEGACY", "WHATSAPP", "PANEL", "WALK_IN"] as const;
@@ -97,6 +100,9 @@ export class Appointment {
     readonly notes: string | null,
     readonly createdAt: Date | null,
     readonly completedAt: Date | null,
+    readonly autoClosed: boolean,
+    readonly needsServiceAssignment: boolean,
+    readonly extensionMinutes: number,
   ) {}
 
   /**
@@ -131,7 +137,7 @@ export class Appointment {
   static restore(p: AppointmentProps): Appointment {
     return new Appointment(p.id, p.barberId, p.customerId, p.customerName, p.slot, p.status, p.services, p.products,
       p.source ?? "LEGACY", p.startedAt ?? null, p.groupId ?? null, p.isServicePendingDefinition ?? false, p.turnDate ?? null, p.dailyTurnNumber ?? null,
-      p.notes ?? null, p.createdAt ?? null, p.completedAt ?? null);
+      p.notes ?? null, p.createdAt ?? null, p.completedAt ?? null, p.autoClosed ?? false, p.needsServiceAssignment ?? false, p.extensionMinutes ?? 0);
   }
 
   changeStatus(status: AppointmentStatus): Appointment {
