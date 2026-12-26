@@ -1,4 +1,6 @@
 import type { AppointmentStatus } from "@/core/entities/appointment";
+import { shopDateOf, shopInstant } from "@/core/scheduling/availability";
+import { AUTO_CLOSE_MINUTE } from "@/core/scheduling/turn-autoclose";
 import { SHOP_UTC_OFFSET_MINUTES } from "@/core/scheduling/booking-policy";
 
 const OPERATIONAL: ReadonlySet<AppointmentStatus> = new Set(["PENDING", "CONFIRMED", "AT_RISK", "IN_PROGRESS", "COMPLETED", "NO_SHOW"]);
@@ -13,11 +15,26 @@ export interface Interval {
   end: string;
 }
 
-export type CalendarInterval = Interval & { actualStart?: string; actualEnd?: string };
+export type CalendarInterval = Interval & { actualStart?: string; actualEnd?: string; status?: AppointmentStatus; autoClosed?: boolean };
 
-export function attendanceInterval(item: CalendarInterval): Interval {
+function rawAttendance(item: CalendarInterval): Interval {
   return item.actualStart && item.actualEnd && Date.parse(item.actualEnd) > Date.parse(item.actualStart)
     ? { start: item.actualStart, end: item.actualEnd } : { start: item.start, end: item.end };
+}
+
+export function attendanceInterval(item: CalendarInterval): Interval {
+  const interval = rawAttendance(item);
+  if (!item.actualEnd && item.status !== "COMPLETED" && item.status !== "IN_PROGRESS") return interval;
+  const start = Date.parse(interval.start);
+  const end = Date.parse(interval.end);
+  const closing = shopInstant(shopDateOf(new Date(start)), AUTO_CLOSE_MINUTE).getTime();
+  if (end <= closing && end - start <= 240 * 60_000) return interval;
+  const estimated = Math.max(1, Math.min(240, minutesBetween(item.start, item.end)));
+  return { start: interval.start, end: new Date(Math.max(start + 60_000, Math.min(end, closing, start + estimated * 60_000))).toISOString() };
+}
+
+export function attendanceWasClipped(item: CalendarInterval): boolean {
+  return Date.parse(attendanceInterval(item).end) < Date.parse(rawAttendance(item).end);
 }
 
 /** Escala de la grilla del calendario: 1 px por minuto (60 px por hora). */

@@ -6,7 +6,7 @@ import { useLayoutEffect, useRef, useState, useTransition } from "react";
 import type { AgendaItem } from "@/application/use-cases/agenda/get-agenda";
 import { formatLongDate, formatPrice, formatTime } from "@/presentation/lib/format";
 import { cn } from "@/presentation/lib/utils";
-import { attendanceInterval } from "@/presentation/lib/timeline";
+import { attendanceInterval, attendanceWasClipped } from "@/presentation/lib/timeline";
 import { AppointmentActions, type ChangeStatusAction } from "./appointment-actions";
 import { CutCorrection } from "./cut-correction";
 import { STATUS } from "./appointment-status";
@@ -78,6 +78,8 @@ export function AppointmentDialog(props: { item?: AgendaItem; anchor?: HTMLEleme
           <p className="mt-3 first-letter:uppercase">
             {formatLongDate(interval?.start ?? item.start)} · <span className="tabular-nums">{formatTime(interval?.start ?? item.start)} – {formatTime(interval?.end ?? item.end)}</span> ({minutes} min)
           </p>
+          {(item.autoClosed || attendanceWasClipped(item)) && <p className="text-sm text-light-muted">Sin cierre manual · horario estimado</p>}
+          {item.needsServiceAssignment && <p className="text-sm text-light-muted">Servicio pendiente de asignar desde Estaciones.</p>}
           {item.groupLabel && <p className="text-sm text-light-muted">{item.groupLabel}</p>}
           {item.phone ? (
             <p className="text-body-md tabular-nums">

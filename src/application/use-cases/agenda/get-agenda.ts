@@ -18,6 +18,8 @@ export interface AgendaItem {
   end: string;
   actualStart?: string;
   actualEnd?: string;
+  autoClosed?: boolean;
+  needsServiceAssignment?: boolean;
   notes?: string;
   status: AppointmentStatus;
   customerName: string;
@@ -63,7 +65,7 @@ export interface Agenda {
 }
 
 export type AgendaView = "dia" | "semana" | "mes";
-export type PersonalCalendarItem = Pick<AgendaItem, "id" | "start" | "end" | "status" | "customerName" | "barberName" | "services" | "groupLabel" | "actualStart" | "actualEnd" | "notes">;
+export type PersonalCalendarItem = Pick<AgendaItem, "id" | "start" | "end" | "status" | "customerName" | "barberName" | "services" | "groupLabel" | "actualStart" | "actualEnd" | "autoClosed" | "needsServiceAssignment" | "notes">;
 export type CalendarAgenda = Pick<Agenda, "view" | "days" | "open" | "blocks" | "activeBarbers" | "waiting"> & { items: PersonalCalendarItem[] };
 
 /** Lunes (inclusive) de la semana de esa fecha. */
@@ -127,7 +129,7 @@ export class GetAgendaUseCase {
         .toSorted((a, b) => a.slot.start.getTime() - b.slot.start.getTime())
         .map((a) => ({
           id: a.id, start: a.slot.start.toISOString(), end: a.slot.end.toISOString(), status: a.status,
-          ...actualAttendance(a), ...(a.notes && { notes: a.notes }),
+          ...actualAttendance(a), ...(a.autoClosed && { autoClosed: true }), ...(a.needsServiceAssignment && { needsServiceAssignment: true }), ...(a.notes && { notes: a.notes }),
           customerName: a.customerName, barberName: actor.name, services: a.isServicePendingDefinition ? ["Por definir"] : a.services.map((line) => line.name),
           ...(a.groupId && { groupLabel: "Grupo" }),
         })),
@@ -171,7 +173,7 @@ export class GetAgendaUseCase {
           start: a.slot.start.toISOString(),
           end: a.slot.end.toISOString(),
           status: a.status,
-          ...actualAttendance(a), ...(a.notes && { notes: a.notes }),
+          ...actualAttendance(a), ...(a.autoClosed && { autoClosed: true }), ...(a.needsServiceAssignment && { needsServiceAssignment: true }), ...(a.notes && { notes: a.notes }),
           staffId: a.barberId, source: a.source,
           customerName: a.customerName,
           phone: numericPhone(customers.find((c) => c.id === a.customerId)?.phone),
