@@ -6,6 +6,7 @@ import { formatMinuteOfDay, WEEKDAYS } from "@/presentation/lib/format";
 import { cn } from "@/presentation/lib/utils";
 import type { AdminAction, AdminState } from "./admin-state";
 import { FormStatus } from "./form-status";
+import { MeridiemTimeInput } from "./meridiem-time-input";
 
 const MONDAY_FIRST = [1, 2, 3, 4, 5, 6, 0];
 const NAMES = ["open1", "close1", "open2", "close2"] as const;
@@ -93,7 +94,7 @@ export function HoursEditor({ weeklyHours, action, own = false, saveWeek }: {
 
   const dirty = MONDAY_FIRST.filter((d) => !same(days[d], saved[d]));
   const patch = (weekday: number, change: Partial<Day>) => setDays((all) => ({ ...all, [weekday]: { ...all[weekday], ...change } }));
-  const setValue = (weekday: number, name: Name, value: string) => patch(weekday, { values: { ...days[weekday].values, [name]: value } });
+  const setValue = (weekday: number, name: Name, value: string) => setDays((all) => ({ ...all, [weekday]: { ...all[weekday], values: { ...all[weekday].values, [name]: value } } }));
 
   function saveAll() {
     if (dirty.length === 0) return;
@@ -146,17 +147,16 @@ export function HoursEditor({ weeklyHours, action, own = false, saveWeek }: {
           const day = days[weekday];
           const second = showSecond[weekday];
           const field = (name: Name) => (
-            <div key={name} className="min-w-0 flex-1 sm:w-28 sm:flex-none">
+            <div key={name} className="min-w-0 flex-1 sm:w-40 sm:flex-none">
               <label htmlFor={`${id}-${weekday}-${name}`} className="sr-only">
                 {LABELS[name]}
               </label>
-              <input
+              <MeridiemTimeInput
                 id={`${id}-${weekday}-${name}`}
-                name={name}
-                type="time"
+                label={LABELS[name]}
                 value={day.values[name]}
                 disabled={!day.open}
-                onChange={(e) => setValue(weekday, name, e.target.value)}
+                onChange={(time) => setValue(weekday, name, time)}
                 className={TIME_FIELD}
               />
             </div>

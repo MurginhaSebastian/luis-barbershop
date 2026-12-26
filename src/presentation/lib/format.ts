@@ -10,6 +10,8 @@ export const WEEKDAYS = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "
 
 export const formatPrice = (cents: number) => price.format(cents / 100);
 export const formatTime = shopTime;
+const clock12 = new Intl.DateTimeFormat("es-PE", { timeZone: TIME_ZONE, hour: "numeric", minute: "2-digit", hour12: true });
+export const formatTime12 = (iso: string | Date) => clock12.format(new Date(iso));
 export const formatLongDate = (iso: string | Date) => longDate.format(new Date(iso));
 
 /** 600 → "10:00" (minutos desde medianoche local). */

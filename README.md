@@ -31,6 +31,7 @@ la web desde un panel propio. Precios en soles, horario de Lima.
   un turno próximo, registrar una atención al paso y terminarla. El servidor aísla citas y operaciones por perfil.
 - «Equipo y Accesos» reúne nombre, área, estación, estado, enlace y QR de WhatsApp y gestión manual del PIN
   (seis dígitos para OWNER, cuatro para STAFF), con autorización del dueño y revocación de sesiones anteriores.
+- Horarios generales y propios, bloqueos por horas y pausas de nuevos cortes muestran un reloj de 12 horas con selector a. m./p. m. Los formularios conservan `HH:mm` en hora de Lima al guardar.
 - «Al paso» respeta la jornada vigente de Horarios y los bloqueos generales o individuales. Se deshabilita fuera
   de horario e indica la próxima apertura. Una atención en curso puede terminar siempre y bloquea los huecos
   del bot hasta que se registre su finalización.

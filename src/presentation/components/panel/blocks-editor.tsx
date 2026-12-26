@@ -6,7 +6,7 @@ import { useState, useTransition } from "react";
 import type { BlockItem } from "@/application/use-cases/admin/manage-schedule";
 import type { Barber } from "@/core/entities/catalog";
 import { shopDateOf } from "@/core/scheduling/availability";
-import { formatDayParts, formatTime } from "@/presentation/lib/format";
+import { formatDayParts, formatTime12 } from "@/presentation/lib/format";
 import { cn } from "@/presentation/lib/utils";
 import type { AdminAction, AdminState } from "./admin-state";
 import { FormDialog } from "./catalog-grid";
@@ -45,7 +45,7 @@ function BlockCard({ block, remove }: { block: BlockItem; remove: (id: string) =
         <div className="min-w-0">
           <p className="font-semibold wrap-anywhere">{block.reason ? `${dates} · ${block.reason}` : dates}</p>
           <p className="text-sm text-light-muted wrap-anywhere">
-            {who} · {formatTime(block.start)} – {formatTime(block.end)}
+            {who} · {formatTime12(block.start)} – {formatTime12(block.end)}
           </p>
         </div>
         <button type="button" disabled={pending} onClick={onRemove} aria-label={`Quitar bloqueo de ${who}`} className={SECONDARY}>

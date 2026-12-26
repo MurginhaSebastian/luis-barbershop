@@ -1,6 +1,6 @@
 # Validación local de los cambios acumulados
 
-Usar PostgreSQL local. Mantener `feat/cola-espera-ausencias-grupos-modo-dueno` hasta finalizar la validación manual. Los datos de Playwright viven en `barbershop_e2e` y los escenarios de Vitest no requieren proveedores de IA reales.
+Usar PostgreSQL local. La rama acumulada de operaciones está integrada en `main`. Los datos de Playwright viven en `barbershop_e2e` y los escenarios de Vitest no requieren proveedores de IA reales.
 
 ## Preparación
 
@@ -43,6 +43,8 @@ Panel en [localhost:3000/panel](http://localhost:3000/panel). Abrir otra ventana
 - [ ] Probar espera individual, varios y cola general. Agregar hasta el cierre, comprobar el aviso y terminar las atenciones existentes. Probar eliminar con motivo y reasignar en la misma área.
 - [ ] Alternar los permisos de Keyler en Equipo y Accesos y volver a cargar su sesión. Enviar reporte, revisar el aviso como Luis y comprobar el estado tras recargar.
 - [ ] Ausente hoy, reactivación, permisos futuros, conflictos y pausa/reanudación de nuevos cortes. Verificar separación entre Barbería y Spa.
+- [ ] En Estaciones de hoy → Pausar nuevos cortes → Franja horaria, elegir `02:00 p. m.` hasta `03:30 p. m.`. Comprobar que se guardan las 14:00–15:30 de Lima.
+- [ ] En Horarios, editar el horario semanal general, propio y un bloqueo por horas con el selector a. m./p. m.; comprobar que 12:00 a. m. equivale a medianoche y 12:00 p. m. a mediodía.
 - [ ] Reservar dos o tres personas en paralelo o seguidas, comprobar grupo, cancelación y cambio de hora.
 - [ ] Cliente simulado: solicitar reserva y confirmar dos veces; preguntar por otro barbero antes y después de reservar; escribir «Pero ya quedé a las 2:30 hoy» en otro chat y abrir Chats para ver el aviso.
 - [ ] Cliente simulado: «Mi hijo está durmiendo, luego te digo qué corte», «Buzz cut con taper fade», «Fade, pero quisiera ondulado», «Corte de barbería». Comprobar servicio, observaciones, precio, fecha legible y hora antes de confirmar. Probar «Ok», «Gracias», «Vale», «Listo».

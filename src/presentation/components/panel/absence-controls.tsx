@@ -1,6 +1,7 @@
 "use client";
 
 import { CapacityControls } from "./capacity-controls";
+import { MeridiemTimeInput } from "./meridiem-time-input";
 
 import { useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
@@ -100,9 +101,9 @@ export function AbsenceForm({ professionals, today, initialStaff, quick, keepOpe
           <label>Hasta<input className={field} name="to" type="date" defaultValue={today} min={today} required /></label>
         </div>
         <label className="flex gap-2"><input type="checkbox" checked={partial} onChange={(e) => setPartial(e.target.checked)} />Solo unas horas</label>
-        {partial && <div className="grid grid-cols-2 gap-3">
-          <label>Hora de inicio<input className={field} name="fromTime" type="time" required /></label>
-          <label>Hora de fin<input className={field} name="toTime" type="time" required /></label>
+        {partial && <div className="grid gap-3 sm:grid-cols-2">
+          <div><span>Hora de inicio</span><MeridiemTimeInput label="Hora de inicio" className={field} name="fromTime" required /></div>
+          <div><span>Hora de fin</span><MeridiemTimeInput label="Hora de fin" className={field} name="toTime" required /></div>
         </div>}
         <label className="block">Motivo<input className={field} name="reason" defaultValue="Permiso" list="absence-reasons" maxLength={120} /></label>
         <datalist id="absence-reasons"><option value="Permiso" /><option value="Vacaciones" /><option value="Cierre anticipado" /></datalist>

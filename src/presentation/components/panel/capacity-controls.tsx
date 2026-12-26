@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { MeridiemTimeInput } from "./meridiem-time-input";
 
 export function CapacityControls({ staffId, paused }: { staffId: string | null; paused: boolean }) {
   const router = useRouter();
@@ -33,7 +34,7 @@ export function CapacityControls({ staffId, paused }: { staffId: string | null; 
     }}>
       <p className="text-sm">{staffId ? "Esta silla" : "Todo el local"} · resto del día</p>
       <label className="flex gap-2 text-sm"><input type="checkbox" checked={partial} onChange={(event) => setPartial(event.target.checked)} /> Franja horaria</label>
-      {partial && <div className="grid grid-cols-2 gap-2 text-sm"><label>Desde<input required name="fromTime" type="time" className="block w-full rounded border border-current bg-transparent p-1" /></label><label>Hasta<input required name="toTime" type="time" className="block w-full rounded border border-current bg-transparent p-1" /></label></div>}
+      {partial && <div className="grid gap-2 text-sm">{[["Desde", "fromTime"], ["Hasta", "toTime"]].map(([label, name]) => <div key={name}><span>{label}</span><MeridiemTimeInput label={label} name={name} required className="min-h-9 rounded border border-current bg-transparent p-1" /></div>)}</div>}
       <button type="submit" disabled={busy} className={button}>Confirmar pausa</button>
     </form>}
     {error && <p role="alert" className="text-sm">{error}</p>}

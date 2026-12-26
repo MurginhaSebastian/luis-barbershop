@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { formatDayParts } from "../src/presentation/lib/format";
-import { resetCatalog } from "./database";
+import { resetCatalog, withE2eDatabase } from "./database";
 import { chooseBarber, chooseServices, loginOwner, openFirstPending, pendingCards, seedBotBooking } from "./helpers";
 
 test.beforeEach(() => resetCatalog());
@@ -354,8 +354,8 @@ test.describe("horario", () => {
     const monday = card(page, "Lunes");
     await monday.getByLabel("Abre", { exact: true }).fill("11:00");
     await monday.getByLabel("Cierra", { exact: true }).fill("12:00");
-    await monday.getByLabel("Abre (2.º tramo)").fill("");
-    await monday.getByLabel("Cierra (2.º tramo)").fill("");
+    await monday.getByLabel("Abre (2.º tramo)", { exact: true }).fill("");
+    await monday.getByLabel("Cierra (2.º tramo)", { exact: true }).fill("");
     await saveHours(page);
     await expect(monday.getByText("Guardado.")).toBeVisible();
 
@@ -372,10 +372,12 @@ test.describe("horario", () => {
     const monday = card(page, "Lunes");
     await monday.getByLabel("Abre", { exact: true }).fill("14:00");
     await monday.getByLabel("Cierra", { exact: true }).fill("10:00");
+    await monday.getByLabel("Período de Cierra", { exact: true }).selectOption("am");
     await saveHours(page);
     await expect(monday.getByRole("alert")).toContainText("posterior a la de apertura");
 
     await monday.getByLabel("Abre", { exact: true }).fill("10:00");
+    await monday.getByLabel("Período de Abre", { exact: true }).selectOption("am");
     await monday.getByLabel("Cierra", { exact: true }).fill("16:00");
     await saveHours(page);
     await expect(monday.getByRole("alert")).toContainText("no pueden pisarse");
@@ -387,18 +389,33 @@ test.describe("horario", () => {
     const monday = card(page, "Lunes");
     await monday.getByLabel("Abre", { exact: true }).fill("10:00");
     await monday.getByLabel("Cierra", { exact: true }).fill("14:00");
-    await monday.getByLabel("Abre (2.º tramo)").fill("16:00");
-    await monday.getByLabel("Cierra (2.º tramo)").fill("18:00");
+    const afternoonOpen = monday.getByLabel("Abre (2.º tramo)", { exact: true });
+    await afternoonOpen.click();
+    await afternoonOpen.press("ControlOrMeta+A");
+    await afternoonOpen.pressSequentially("04:00");
+    await monday.getByLabel("Período de Abre (2.º tramo)", { exact: true }).selectOption("pm");
+    const afternoonClose = monday.getByLabel("Cierra (2.º tramo)", { exact: true });
+    await afternoonClose.click();
+    await afternoonClose.press("ControlOrMeta+A");
+    await afternoonClose.pressSequentially("06:00");
+    await monday.getByLabel("Período de Cierra (2.º tramo)", { exact: true }).selectOption("pm");
+    await expect(monday.getByLabel("Abre (2.º tramo)", { exact: true })).toHaveValue("04:00");
+    await expect(monday.getByLabel("Período de Abre (2.º tramo)", { exact: true })).toHaveValue("pm");
+    await expect(monday.getByLabel("Cierra (2.º tramo)", { exact: true })).toHaveValue("06:00");
+    await expect(monday.getByLabel("Período de Cierra (2.º tramo)", { exact: true })).toHaveValue("pm");
     await card(page, "Martes").getByRole("switch").uncheck();
     await saveHours(page);
     await expect(monday.getByText("Guardado.")).toBeVisible();
     await expect(card(page, "Martes").getByText("Guardado.")).toBeVisible();
+    const savedHours = await withE2eDatabase(async (db) => (await db.query("SELECT open_minute, close_minute FROM business_hours WHERE weekday=1 ORDER BY open_minute")).rows);
+    expect(savedHours).toEqual([{ open_minute: 600, close_minute: 840 }, { open_minute: 960, close_minute: 1080 }]);
     // Un día sin cambios no se envía.
     await expect(card(page, "Miércoles").getByText("Guardado.")).toHaveCount(0);
 
     await page.reload();
     await expect(card(page, "Martes").getByRole("switch")).not.toBeChecked();
-    await expect(card(page, "Lunes").getByLabel("Abre (2.º tramo)")).toHaveValue("16:00");
+    await expect(card(page, "Lunes").getByLabel("Abre (2.º tramo)", { exact: true })).toHaveValue("04:00");
+    await expect(card(page, "Lunes").getByLabel("Período de Abre (2.º tramo)", { exact: true })).toHaveValue("pm");
 
     await chooseServices(page, [/Corte clásico/]);
     await chooseBarber(page, "Luis");
@@ -477,8 +494,8 @@ test.describe("bloqueos", () => {
     await form.getByLabel("Desde").fill(date);
     await form.getByLabel("Hasta").fill(date);
     await form.getByLabel("Solo unas horas").check();
-    await form.getByLabel("Hora de inicio").fill("10:00");
-    await form.getByLabel("Hora de fin").fill("11:00");
+    await form.getByLabel("Hora de inicio", { exact: true }).fill("10:00");
+    await form.getByLabel("Hora de fin", { exact: true }).fill("11:00");
     await form.getByRole("button", { name: "Añadir bloqueo" }).click();
     await expect(form.getByText("Bloqueo añadido.")).toBeVisible();
 

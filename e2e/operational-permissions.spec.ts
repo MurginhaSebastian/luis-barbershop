@@ -123,3 +123,22 @@ test("los permisos de anulación y espera se aplican en el servidor y muestran r
     expect(audited).toEqual({ status: "CANCELLED", audit: true, alert: true });
   } finally { await context.close(); }
 });
+
+test("la pausa por franja usa a. m. y p. m. y conserva las horas de 24 horas al guardar", async ({ page }) => {
+  await page.goto("/panel/entrar");
+  await page.getByText("Acceso de Luis con contraseña maestra", { exact: true }).click();
+  await page.getByLabel("Clave").fill(PANEL_PASSWORD);
+  await page.getByRole("button", { name: "Entrar", exact: true }).click();
+  const control = page.getByText("Nuevos cortes del local", { exact: true }).locator("..");
+  await control.getByRole("button", { name: "Pausar nuevos cortes" }).click();
+  await control.getByLabel("Franja horaria").check();
+  await control.getByLabel("Desde", { exact: true }).fill("02:00");
+  await control.getByLabel("Período de Desde", { exact: true }).selectOption("pm");
+  await control.getByLabel("Hasta", { exact: true }).fill("03:30");
+  await control.getByLabel("Período de Hasta", { exact: true }).selectOption("pm");
+  await expect(control.getByLabel("Desde", { exact: true })).toHaveValue("02:00");
+  await page.route("**/api/panel/capacity", (route) => route.fulfill({ json: { ok: true } }));
+  const request = page.waitForRequest((req) => req.url().endsWith("/api/panel/capacity") && req.method() === "POST");
+  await control.getByRole("button", { name: "Confirmar pausa" }).click();
+  expect((await request).postDataJSON()).toEqual({ action: "pause", staffId: null, fromTime: "14:00", toTime: "15:30" });
+});
