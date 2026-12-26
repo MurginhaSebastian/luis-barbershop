@@ -1010,7 +1010,7 @@ describe.skipIf(!baseUrl)("repositorios Drizzle (Postgres)", () => {
       expect(await station.operate(actor, turn, () => now)).toBe("ok");
       const [live] = await db.select().from(schema.appointments);
       await deps.schedule.saveBusinessHours(1, []);
-      expect(await station.operate(actor, { action: "finish", staffId: BARBER, appointmentId: live.id }, () => utc("16:15"))).toBe("ok");
+      expect(await station.operate(actor, { action: "finish", staffId: BARBER, appointmentId: live.id }, () => utc("15:45"))).toBe("ok");
       expect(await statuses()).toEqual(["COMPLETED"]);
     });
 
@@ -1057,10 +1057,10 @@ describe.skipIf(!baseUrl)("repositorios Drizzle (Postgres)", () => {
       await db.insert(schema.barbers).values({ id: OTHER_BARBER, name: "Barbero B" });
       const actor = { staffId: BARBER, role: "STAFF", tokenVersion: 1 } as const;
       const startedAt = utc("14:50");
-      const completedAt = utc("15:35");
+      const completedAt = utc("15:15");
       const turn = { action: "seat", staffId: BARBER, appointmentId: appointment.id } as const;
       expect(await station.operate(actor, turn, () => startedAt)).toBe("ok");
-      expect(await at("15:31")).toMatchObject({ completed: 0 });
+      expect(await at("15:10")).toMatchObject({ completed: 0 });
       expect(await deps.appointments.findById(appointment.id)).toMatchObject({ status: "IN_PROGRESS", startedAt });
       const finish = { ...turn, action: "finish" } as const;
       expect(await station.operate({ ...actor, staffId: OTHER_BARBER }, finish, () => completedAt)).toBe("forbidden");

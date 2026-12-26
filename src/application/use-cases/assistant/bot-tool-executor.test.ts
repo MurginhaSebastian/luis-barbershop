@@ -326,13 +326,13 @@ describe("consultar_huecos_dinamicos", () => {
     expect(await call("consultar_huecos_dinamicos", args)).toMatchObject({ ok: true, data: { requestedTimeAvailable: true } });
   });
 
-  test("un corte en curso que supera su estimación bloquea el resto del día hasta finalizar", async () => {
+  test("un corte que superó su estimación libera los huecos posteriores", async () => {
     w.book(id(68), OTHER, lima("10:00"));
     const reservation = w.appointments.get(id(68))!;
     w.appointments.set(id(68), Appointment.restore({ ...reservation, status: AppointmentStatus.IN_PROGRESS, source: "WALK_IN", startedAt: lima("10:00") }));
     at("10:51");
     const args = { serviceIds: [CORTE], date: "2026-11-12", barberId: LUIS, time: "11:00" };
-    expect(await call("consultar_huecos_dinamicos", args)).toMatchObject({ ok: true, data: { slots: [], requestedTimeAvailable: false } });
+    expect(await call("consultar_huecos_dinamicos", args)).toMatchObject({ ok: true, data: { requestedTimeAvailable: true } });
     w.appointments.set(id(68), Appointment.restore({ ...reservation, status: AppointmentStatus.COMPLETED }));
     expect(await call("consultar_huecos_dinamicos", args)).toMatchObject({ ok: true, data: { requestedTimeAvailable: true } });
   });

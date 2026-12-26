@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { freeGaps, gridHours, isOperational, limaMinuteOfDay, placeDay, toGrid } from "./timeline";
+import { attendanceInterval, attendanceWasClipped, freeGaps, gridHours, isOperational, limaMinuteOfDay, placeDay, toGrid } from "./timeline";
 
 const at = (hhmm: string) => `2026-11-12T${hhmm}:00-05:00`;
 const item = (id: string, from: string, to: string) => ({ id, start: at(from), end: at(to) });
@@ -65,4 +65,14 @@ describe("freeGaps", () => {
     expect(gaps([iv("10:20", "13:50")])).toEqual(["900-1200"]);
     expect(gaps([iv("10:20", "13:50")], 10)).toEqual(["600-620", "830-840", "900-1200"]);
   });
+});
+
+test("una atención histórica de 4338 minutos conserva su registro y ocupa solo el bloque estimado", () => {
+  const start = at("16:00");
+  const end = new Date(Date.parse(start) + 4338 * 60_000).toISOString();
+  const historical = { ...item("anomaly", "16:00", "16:50"), actualStart: start, actualEnd: end, status: "COMPLETED" as const };
+  expect(attendanceWasClipped(historical)).toBe(true);
+  expect(placeDay([historical], { startMinute: 600 })[0].height).toBe(50);
+  expect(gridHours([attendanceInterval(historical)]).endMinute).toBe(1020);
+  expect(historical.actualEnd).toBe(end);
 });

@@ -112,7 +112,7 @@ export class GetAgendaUseCase {
 
   /** Calendario personal sin teléfonos, importes ni consultas de citas ajenas. */
   async executePersonal(actor: StaffSession & { name: string }, date: string, view: "dia" | "semana"): Promise<CalendarAgenda> {
-    await this.deps.closeDueTurns?.(this.deps.now());
+    await this.deps.closeDueTurns?.(this.deps.now(), actor.staffId);
     const days = visibleDays(date, view);
     const range = TimeSlot.create(shopDayRange(days[0]).start, shopDayRange(days[days.length - 1]).end);
     const weekdays = [...new Set(days.map(shopWeekday))];

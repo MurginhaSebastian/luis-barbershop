@@ -32,3 +32,20 @@ test("las atenciones consecutivas de una silla usan sus horas reales en el calen
   expect(a.y + a.height).toBeLessThanOrEqual(b.y + 1);
   expect(b.y + b.height).toBeLessThanOrEqual(c.y + 1);
 });
+
+test("un registro histórico de 4338 minutos no desborda la agenda", async ({ page }) => {
+  const day = shopDateOf(new Date());
+  const staff = "10000000-0000-4000-8000-000000000001";
+  const start = `${day}T16:00:00-05:00`;
+  const completedAt = new Date(Date.parse(start) + 4338 * 60_000).toISOString();
+  await withE2eDatabase(async (db) => {
+    const customer = crypto.randomUUID();
+    await db.query("INSERT INTO customers (id, name) VALUES ($1, 'Histórico')", [customer]);
+    await db.query(`INSERT INTO appointments (id, barber_id, customer_id, customer_name, starts_at, ends_at, started_at, completed_at, status, source)
+      VALUES ($1,$2,$3,'Corte histórico',$4,$5,$4,$6,'COMPLETED','WALK_IN')`, [crypto.randomUUID(), staff, customer, start, `${day}T16:50:00-05:00`, completedAt]);
+  });
+  await loginOwner(page);
+  const block = page.getByRole("button", { name: /Corte histórico.*Sin cierre manual/i });
+  await expect(block).toBeVisible();
+  expect((await block.boundingBox())?.height).toBeLessThanOrEqual(60);
+});
