@@ -225,6 +225,13 @@
       "when": 1798113344478,
       "tag": "0031_owner_service_audit",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1798267846614,
+      "tag": "0032_turn_autoclose",
+      "breakpoints": true
     }
   ]
 }

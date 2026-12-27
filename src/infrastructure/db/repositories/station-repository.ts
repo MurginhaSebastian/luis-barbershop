@@ -3,14 +3,15 @@ import type { IStationRepository, StationAlert, StationCommand, StationResult } 
 import { loadBusinessHoursStatus } from "@/application/use-cases/agenda/station-business-hours";
 import { canOperateStation, canSeat, isShortService, WAITING_FOR_CHAIR } from "@/core/entities/station";
 import type { StaffSession } from "@/core/entities/staff-access";
-import { CONSULTATION_CUT_ID } from "@/core/entities/catalog";
+import { CONSULTATION_CUT_ID, isPendingServiceName } from "@/core/entities/catalog";
 import { MINUTE_MS, TimeSlot } from "@/core/entities/time-slot";
 import { OutsideBusinessHoursError } from "@/core/errors/domain-errors";
 import type { Db } from "../client";
 import { appointments, appointmentServices, barbers, customers, services } from "../schema";
-import { isOverlapViolation, lockBarber } from "./appointment-repository";
+import { closeDueTurnForBarber, isOverlapViolation, lockBarber } from "./appointment-repository";
 import { scheduleQueries } from "./schedule-repository";
 import { waitingQueue } from "../queue-schema";
+import { turnDeadline, TURN_EXTENSION_MINUTES } from "@/core/scheduling/turn-autoclose";
 import { turnDurationMinutes } from "@/core/scheduling/turn-duration";
 import { activeCapacityRestriction } from "./capacity-repository";
 import { lockWaitingQueue, nextWaiting } from "./queue-repository";
@@ -63,6 +64,7 @@ export class DrizzleStationRepository implements IStationRepository {
         if (command.action === "walk-in" || command.action === "seat-queue") await tx.execute(sql`LOCK TABLE business_hours, staff_weekly_hours, schedule_blocks IN SHARE MODE`);
         const now = clock();
         const scope = eq(appointments.barberId, station.id);
+        await closeDueTurnForBarber(tx, station.id, now);
         const [occupied] = await tx.select().from(appointments)
           .where(and(scope, eq(appointments.status, "IN_PROGRESS")));
         if (command.action === "void" || command.action === "report-error") {
@@ -79,6 +81,27 @@ export class DrizzleStationRepository implements IStationRepository {
               voidedReason: command.reason?.trim() || null, ownerAlertAt: actor.role === "STAFF" ? now : target.ownerAlertAt })
               .where(eq(appointments.id, target.id));
           }
+          return "ok";
+        }
+        if (command.action === "assign-service") {
+          const [target] = await tx.select().from(appointments).where(and(scope, eq(appointments.id, command.appointmentId), eq(appointments.status, "COMPLETED"), eq(appointments.needsServiceAssignment, true))).for("update");
+          if (!target) return "conflict";
+          const [service] = await tx.select().from(services).where(and(eq(services.id, command.serviceId), eq(services.active, true), eq(services.area, station.area === "SPA" ? "spa" : "barberia"))).for("share");
+          if (!service || service.id === CONSULTATION_CUT_ID || isPendingServiceName(service.name) || service.priceCents <= 0) return "not-found";
+          const lines = await tx.select({ serviceId: appointmentServices.serviceId }).from(appointmentServices).where(eq(appointmentServices.appointmentId, target.id));
+          if (lines.some((line) => line.serviceId !== CONSULTATION_CUT_ID)) return "conflict";
+          await tx.delete(appointmentServices).where(eq(appointmentServices.appointmentId, target.id));
+          await tx.insert(appointmentServices).values({ appointmentId: target.id, position: 0, serviceId: service.id, name: service.name, durationMinutes: service.durationMinutes, priceCents: service.priceCents });
+          await tx.update(appointments).set({ needsServiceAssignment: false, isServicePendingDefinition: false }).where(eq(appointments.id, target.id));
+          return "ok";
+        }
+        if (command.action === "extend") {
+          if (!occupied || occupied.id !== command.appointmentId || !occupied.startedAt) return "conflict";
+          const duration = TimeSlot.create(occupied.startsAt, occupied.endsAt).durationMinutes;
+          const previous = turnDeadline(occupied.startedAt, duration, occupied.extensionMinutes);
+          const next = turnDeadline(occupied.startedAt, duration, occupied.extensionMinutes + TURN_EXTENSION_MINUTES);
+          if (previous <= now || next <= previous) return "no-time";
+          await tx.update(appointments).set({ extensionMinutes: occupied.extensionMinutes + TURN_EXTENSION_MINUTES }).where(eq(appointments.id, occupied.id));
           return "ok";
         }
         if (command.action === "finish" || command.action === "define-service") {
@@ -100,7 +123,7 @@ export class DrizzleStationRepository implements IStationRepository {
             .where(eq(appointmentServices.appointmentId, occupied.id));
           const duration = turnDurationMinutes(Number(estimate.minutes), station.area);
           await tx.update(appointments).set({
-            status: "COMPLETED", completedAt: now, completedByStaffId: actor.staffId,
+            status: "COMPLETED", completedAt: now, completedByStaffId: actor.staffId, autoClosed: false, needsServiceAssignment: false,
             shortDurationFlag: isShortService(occupied.startedAt, now, duration),
           }).where(eq(appointments.id, occupied.id));
           return "ok";

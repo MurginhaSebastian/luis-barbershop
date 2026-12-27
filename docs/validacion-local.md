@@ -50,3 +50,12 @@ Panel en [localhost:3000/panel](http://localhost:3000/panel). Abrir otra ventana
 - [ ] Cliente simulado: «Mi hijo está durmiendo, luego te digo qué corte», «Buzz cut con taper fade», «Fade, pero quisiera ondulado», «Corte de barbería». Comprobar servicio, observaciones, precio, fecha legible y hora antes de confirmar. Probar «Ok», «Gracias», «Vale», «Listo».
 - [ ] Probar coexistencia y reactivación, Modo Dueño por texto y audio con mocks. Comprobar citas sin teléfono y confirmación requerida. Con STT sin clave debe ofrecer texto; la transcripción real requiere un proveedor y audio configurados.
 - [ ] Comprobar perfiles, PIN, permisos entre cuentas, QR, landing y catálogo existentes. Registrar pantalla, pasos y resultado de cualquier diferencia encontrada antes de repetir ajustes.
+
+## Autocierre y normalización de turnos antiguos
+
+La migración `0032_turn_autoclose.sql` añade los campos `auto_closed`, `needs_service_assignment` y `extension_minutes` con sus valores iniciales. Se reutiliza `completed_at` como hora de finalización; la reserva original y sus precios permanecen registrados. El cron existente `/api/cron/vencer` revisa los turnos abiertos en cada ejecución, y la lectura de Agenda, estaciones o disponibilidad vuelve a comprobarlos. El límite diario es 21:00 de Lima.
+
+1. En local, ejecuta `npm run db:migrate` y revisa Estaciones o Agenda.
+2. Antes de normalizar en producción, guarda un `pg_dump` y prueba la restauración. Puedes inventariar los turnos abiertos con la consulta de solo lectura `SELECT id, starts_at, started_at, ends_at FROM appointments WHERE status = 'IN_PROGRESS' ORDER BY starts_at;`.
+3. Aplica la migración aditiva y deja que el cron autenticado existente realice el barrido; también puedes abrir Estaciones para ejecutarlo de forma inmediata. Un registro antiguo se cerrará con su hora estimada, quedará marcado como automático y, si carece de servicio, aparecerá en Servicios pendientes para asignarlo manualmente. No se necesita un `UPDATE` manual ni eliminar citas.
+4. Revisa los registros sin servicio desde Estaciones de hoy o Mi silla y selecciona el servicio real.

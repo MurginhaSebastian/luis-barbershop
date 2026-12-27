@@ -95,7 +95,8 @@ function OwnerTabs({ current }: { current: "estaciones" | "calendario" }) {
 async function OwnerStations({ owner, now, params }: {
   owner: StaffSession; now: Date; params: Awaited<PageProps<"/panel">["searchParams"]>;
 }) {
-  const { listActiveStations, getStationDay } = getUseCases();
+  const { listActiveStations, getStationDay, closeDueTurns } = getUseCases();
+  await closeDueTurns(now);
   const queue = new DrizzleQueueRepository(getDb());
   const capacity = new DrizzleCapacityRepository(getDb());
   const [profiles, waiting, globalCapacity, alerts, projectedCapacity] = await Promise.all([listActiveStations(), queue.list(), capacity.upcoming(null, now), new DrizzleOwnerAlertRepository(getDb()).list(owner), projectStationCapacity(getDb(), now)]);

@@ -22,7 +22,7 @@ async function projectedQueue(db: Pick<Db, "select">, now: Date, excludingWaitin
   ]);
   const chairs = await Promise.all(staff.map(async (chair) => {
     const current = live.find((row) => row.barberId === chair.id);
-    const occupied = current?.startedAt ? inChairSlot(TimeSlot.create(current.startsAt, current.endsAt), current.startedAt, now) : null;
+    const occupied = current?.startedAt ? inChairSlot(TimeSlot.create(current.startsAt, current.endsAt), current.startedAt, now, current.extensionMinutes) : null;
     const [hours, restrictions] = await Promise.all([
       loadBusinessHoursStatus(scheduleQueries(db), chair.id, now),
       findCapacityBlocks(db, chair.id, TimeSlot.create(now, dayEnd)),

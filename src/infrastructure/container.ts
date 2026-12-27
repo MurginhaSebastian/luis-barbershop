@@ -28,7 +28,7 @@ import { GetChatsUseCase } from "@/application/use-cases/chats/get-chats";
 import { GetCatalogUseCase } from "@/application/use-cases/catalog/get-catalog";
 import { aiAssistantEnabled, selectAssistant } from "./assistant/select-assistant";
 import { getDb, getWhatsAppQueueDb } from "./db/client";
-import { DrizzleAppointmentRepository } from "./db/repositories/appointment-repository";
+import { closeDueTurns, DrizzleAppointmentRepository } from "./db/repositories/appointment-repository";
 import { DrizzleStationRepository } from "./db/repositories/station-repository";
 import { DrizzleStaffRepository } from "./db/repositories/staff-repository";
 import { DrizzleBarberRepository, DrizzleProductRepository, DrizzleServiceRepository } from "./db/repositories/catalog-repositories";
@@ -69,6 +69,7 @@ export function getUseCases() {
     customers: new DrizzleCustomerRepository(db),
     schedule: new DrizzleScheduleRepository(db),
     appointments: new DrizzleAppointmentRepository(db),
+    closeDueTurns: (now: Date, staffId?: string) => closeDueTurns(db, now, staffId),
     projectQueue: (id: string, now: Date) => projectQueueSlot(db, id, now),
     projectWaiting: (now: Date) => projectWaitingCalendar(db, now),
     findCapacityBlocks: (id: string, range: import("@/core/entities/time-slot").TimeSlot) => capacity.findBlocks(id, range),
@@ -111,6 +112,7 @@ export function getUseCases() {
   });
   return {
     wasSentByApi: (id: string) => processedMessages.contains("out:" + id),
+    closeDueTurns: deps.closeDueTurns,
     getCatalog: new GetCatalogUseCase(deps),
     getAvailableSlots,
     createAppointment,
@@ -148,6 +150,7 @@ export function getUseCases() {
     operateStation: new OperateStationUseCase(stations, deps.now),
     getStationDay: new GetStationDayUseCase({
       ...deps,
+      pendingAssignments: (staffId) => deps.appointments.findNeedsServiceAssignment(staffId),
       shortAppointments: (ids) => stations.shortAppointments(ids),
       ownerAlerts: (ids) => stations.ownerAlerts(ids),
       countCompleted: (staffId, range) => stations.countCompleted(staffId, range),

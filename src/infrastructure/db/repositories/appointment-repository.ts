@@ -1,5 +1,8 @@
 import { and, asc, desc, eq, gt, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
 import type { IAppointmentRepository } from "@/application/ports/repositories/appointment-repository";
+import { CONSULTATION_CUT_ID } from "@/core/entities/catalog";
+import { turnDurationMinutes } from "@/core/scheduling/turn-duration";
+import { turnDeadline } from "@/core/scheduling/turn-autoclose";
 import type { Customer } from "@/core/entities/customer";
 import { Appointment, AppointmentStatus, inChairSlot } from "@/core/entities/appointment";
 import { BORN_CONFIRMED_UNDER_MINUTES } from "@/core/scheduling/booking-policy";
@@ -34,13 +37,42 @@ export function lockBarber(tx: Pick<Db, "execute">, barberId: string) {
   return tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${barberId}, 0))`);
 }
 
+/** Called under the per-barber transaction lock. Never changes historical prices or scheduled slots. */
+export async function closeDueTurnForBarber(tx: Pick<Db, "select" | "update">, barberId: string, now: Date): Promise<number> {
+  const [live] = await tx.select().from(appointments).where(and(eq(appointments.barberId, barberId), eq(appointments.status, "IN_PROGRESS")));
+  if (!live) return 0;
+  const [barber] = await tx.select({ area: barbers.area }).from(barbers).where(eq(barbers.id, barberId));
+  const lines = await tx.select({ id: appointmentServices.serviceId, duration: appointmentServices.durationMinutes }).from(appointmentServices).where(eq(appointmentServices.appointmentId, live.id));
+  const pending = live.isServicePendingDefinition || !lines.length || lines.some((line) => line.id === CONSULTATION_CUT_ID);
+  const duration = turnDurationMinutes(pending ? undefined : lines.reduce((total, line) => total + line.duration, 0), barber?.area);
+  const end = turnDeadline(live.startedAt ?? live.startsAt, duration, live.extensionMinutes);
+  if (end > now) return 0;
+  const result = await tx.update(appointments).set({ status: "COMPLETED", completedAt: end, autoClosed: true,
+    needsServiceAssignment: pending, isServicePendingDefinition: pending, shortDurationFlag: false })
+    .where(and(eq(appointments.id, live.id), eq(appointments.status, "IN_PROGRESS")));
+  return result.rowCount ?? 0;
+}
+
+export async function closeDueTurns(db: Db, now: Date, staffId?: string): Promise<number> {
+  const live = await db.select({ barberId: appointments.barberId }).from(appointments).where(and(eq(appointments.status, "IN_PROGRESS"), staffId ? eq(appointments.barberId, staffId) : undefined));
+  let closed = 0;
+  for (const { barberId } of live) {
+    closed += await db.transaction(async (tx) => {
+      await lockBarber(tx, barberId);
+      return closeDueTurnForBarber(tx, barberId, now);
+    });
+  }
+  return closed;
+}
+
 /** Momento en que entra en CONFIRMED, con el reloj de la base (como created_at). */
 const confirmedNow = (status: AppointmentStatus) => (status === AppointmentStatus.CONFIRMED ? { confirmedAt: sql`now()` } : {});
 
-export async function liveConflict(tx: Pick<Db, "select">, barberId: string, slot: TimeSlot): Promise<boolean> {
+export async function liveConflict(tx: Pick<Db, "select" | "update">, barberId: string, slot: TimeSlot): Promise<boolean> {
+  await closeDueTurnForBarber(tx, barberId, new Date());
   const [live] = await tx.select().from(appointments)
     .where(and(eq(appointments.barberId, barberId), eq(appointments.status, "IN_PROGRESS")));
-  return !!live?.startedAt && inChairSlot(TimeSlot.create(live.startsAt, live.endsAt), live.startedAt, new Date()).overlaps(slot);
+  return !!live?.startedAt && inChairSlot(TimeSlot.create(live.startsAt, live.endsAt), live.startedAt, new Date(), live.extensionMinutes).overlaps(slot);
 }
 
 export async function scheduleConflict(tx: Pick<Db, "select" | "execute">, barberId: string, slot: TimeSlot): Promise<boolean> {
@@ -97,18 +129,23 @@ export class DrizzleAppointmentRepository implements IAppointmentRepository {
     return this.withLines(rows);
   }
 
+  async findNeedsServiceAssignment(staffId: string): Promise<Appointment[]> {
+    return this.withLines(await this.db.select().from(appointments).where(and(eq(appointments.barberId, staffId), eq(appointments.status, "COMPLETED"), eq(appointments.needsServiceAssignment, true))).orderBy(asc(appointments.completedAt)));
+  }
+
   async findRecentCompleted(customerId: string): Promise<Appointment[]> {
     const rows = await this.db.select().from(appointments)
-      .where(and(eq(appointments.customerId, customerId), eq(appointments.status, AppointmentStatus.COMPLETED)))
+      .where(and(eq(appointments.customerId, customerId), eq(appointments.status, AppointmentStatus.COMPLETED), eq(appointments.needsServiceAssignment, false)))
       .orderBy(desc(appointments.startsAt), desc(appointments.id)).limit(2);
     return this.withLines(rows);
   }
 
   async completeFinished(at: Date): Promise<number> {
+    const closed = await closeDueTurns(this.db, at);
     const result = await this.db.update(appointments)
       .set({ status: AppointmentStatus.COMPLETED })
       .where(and(lte(appointments.endsAt, at), eq(appointments.isServicePendingDefinition, false), inArray(appointments.status, [AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED])));
-    return result.rowCount ?? 0;
+    return closed + (result.rowCount ?? 0);
   }
 
   private async withLines(rows: (typeof appointments.$inferSelect)[]): Promise<Appointment[]> {
@@ -137,6 +174,9 @@ export class DrizzleAppointmentRepository implements IAppointmentRepository {
         notes: r.notes,
         createdAt: r.createdAt,
         completedAt: r.completedAt,
+        autoClosed: r.autoClosed,
+        needsServiceAssignment: r.needsServiceAssignment,
+        extensionMinutes: r.extensionMinutes,
         slot: TimeSlot.create(r.startsAt, r.endsAt),
         status: r.status,
         source: r.source,

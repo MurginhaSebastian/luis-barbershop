@@ -8,7 +8,7 @@ import type { AppointmentStatus } from "@/core/entities/appointment";
 import { shopDateOf } from "@/core/scheduling/availability";
 import { shiftPeriod, weeks } from "@/presentation/lib/days";
 import { formatDayParts, formatTime } from "@/presentation/lib/format";
-import { attendanceInterval, CAL_PX_PER_MINUTE, freeGaps, gridHours, isOperational, limaMinuteOfDay, placeDay, type Interval } from "@/presentation/lib/timeline";
+import { attendanceInterval, attendanceWasClipped, CAL_PX_PER_MINUTE, freeGaps, gridHours, isOperational, limaMinuteOfDay, placeDay, type Interval } from "@/presentation/lib/timeline";
 import { cn } from "@/presentation/lib/utils";
 import { STATUS } from "./appointment-status";
 
@@ -77,7 +77,8 @@ function EventButton(props: { item: PersonalCalendarItem; onOpen?: Open; label?:
   const time = formatTime(interval.start);
   const actualMinutes = item.actualEnd ? Math.max(1, Math.round((Date.parse(interval.end) - Date.parse(interval.start)) / 60_000)) : null;
   const { short } = STATUS[item.status];
-  const label = `${time} ${item.customerName}, ${short} · ${item.barberName}${actualMinutes !== null ? ` · ${actualMinutes} min` : ""}`;
+  const noManualClose = item.autoClosed || attendanceWasClipped(item);
+  const label = `${time} ${item.customerName}, ${short} · ${item.barberName}${noManualClose ? " · Sin cierre manual" : ""}${actualMinutes !== null ? ` · ${actualMinutes} min` : ""}`;
   const initial = professionalInitials(item.barberName);
   const shortBlock = Boolean(props.style && actualMinutes !== null && Number(props.style.height) < 24);
   const className = cn("flex min-h-6 min-w-0 items-start gap-1 overflow-hidden rounded-sm border px-0.5 py-0.5 text-left text-xs", !props.compact && "sm:px-1.5", LOOK[item.status], shortBlock && "min-h-0 py-0 text-[10px] leading-[10px]", props.className);
@@ -89,7 +90,7 @@ function EventButton(props: { item: PersonalCalendarItem; onOpen?: Open; label?:
       </span>}
       <span className="min-w-0 flex-1 font-bold">
         <span className="block truncate">
-          <span className="tabular-nums">{time}</span> {item.customerName} {actualMinutes !== null && <span className="font-normal">· {actualMinutes} min</span>} {item.groupLabel && <span className="font-normal">· {item.groupLabel}</span>}
+          <span className="tabular-nums">{time}</span> {item.customerName} {actualMinutes !== null && <span className="font-normal">· {actualMinutes} min</span>} {item.groupLabel && <span className="font-normal">· {item.groupLabel}</span>} {noManualClose && <span className="font-normal">· Sin cierre manual</span>}
         </span>
         {props.detail && (
           <span aria-hidden className="block truncate font-normal">

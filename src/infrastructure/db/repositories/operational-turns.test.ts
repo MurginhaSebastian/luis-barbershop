@@ -9,7 +9,7 @@ import { TimeSlot } from "@/core/entities/time-slot";
 import { addDays, shopDateOf, shopInstant } from "@/core/scheduling/availability";
 import type { Db } from "../client";
 import * as schema from "../schema";
-import { DrizzleAppointmentRepository } from "./appointment-repository";
+import { closeDueTurns, DrizzleAppointmentRepository } from "./appointment-repository";
 import { DrizzleQueueRepository } from "./queue-repository";
 import { DrizzleStationRepository } from "./station-repository";
 import { DrizzleOwnerAlertRepository } from "./owner-alert-repository";
@@ -75,9 +75,65 @@ test.skipIf(!baseUrl)("cierre efectivo limita la cola y el al paso pero conserva
   expect(await queue.change(actor, first.id, { action: "define-service", serviceId: longer }, start)).toBe("no-time");
   const [live] = await db.select().from(schema.appointments);
   const finishedAt = shopInstant(day, 20 * 60 + 40);
-  expect(await stations.operate(actor, { action: "finish", staffId: barber, appointmentId: live.id }, () => finishedAt)).toBe("ok");
+  expect(await stations.operate(actor, { action: "finish", staffId: barber, appointmentId: live.id }, () => finishedAt)).toBe("conflict");
   expect(await stations.operate(actor, { action: "walk-in", staffId: barber }, () => finishedAt)).toBe("no-time");
   expect(await stations.operate(actor, { action: "seat-queue", staffId: barber }, () => finishedAt)).toBe("ok");
+});
+
+test.skipIf(!baseUrl)("autocierre de servicio real libera la silla al minuto estimado", async () => {
+  const stations = new DrizzleStationRepository(db);
+  const start = shopInstant(day, 600);
+  expect(await stations.operate(actor, { action: "walk-in", staffId: barber, serviceId: classic }, () => start)).toBe("ok");
+  expect(await closeDueTurns(db, shopInstant(day, 629))).toBe(0);
+  expect(await closeDueTurns(db, shopInstant(day, 630))).toBe(1);
+  const [closed] = await db.select().from(schema.appointments);
+  expect(closed).toMatchObject({ status: "COMPLETED", completedAt: shopInstant(day, 630), autoClosed: true, needsServiceAssignment: false });
+  expect(await closeDueTurns(db, shopInstant(day, 631))).toBe(0);
+  expect(await stations.operate(actor, { action: "walk-in", staffId: barber, serviceId: classic }, () => shopInstant(day, 630))).toBe("ok");
+});
+
+test.skipIf(!baseUrl)("Por definir libera la silla a los 50 minutos y permite asignar servicio posteriormente", async () => {
+  const stations = new DrizzleStationRepository(db);
+  const start = shopInstant(day, 600);
+  expect(await stations.operate(actor, { action: "walk-in", staffId: barber }, () => start)).toBe("ok");
+  expect(await closeDueTurns(db, shopInstant(day, 649))).toBe(0);
+  expect(await closeDueTurns(db, shopInstant(day, 650))).toBe(1);
+  const [closed] = await db.select().from(schema.appointments);
+  expect(closed).toMatchObject({ status: "COMPLETED", completedAt: shopInstant(day, 650), autoClosed: true, needsServiceAssignment: true });
+  expect(await db.select().from(schema.appointmentServices)).toEqual([]);
+  const staff: StaffSession = { staffId: barber, role: "STAFF", tokenVersion: 1 };
+  expect(await stations.operate(staff, { action: "assign-service", staffId: barber, appointmentId: closed.id, serviceId: classic }, () => shopInstant(day, 660))).toBe("ok");
+  const stored = await new DrizzleAppointmentRepository(db).findById(closed.id);
+  expect(stored).toMatchObject({ autoClosed: true, needsServiceAssignment: false, isServicePendingDefinition: false, completedAt: shopInstant(day, 650), totalCents: 3000 });
+});
+
+test.skipIf(!baseUrl)("barrido del cierre libera también un turno pendiente prorrogado", async () => {
+  const stations = new DrizzleStationRepository(db);
+  expect(await stations.operate(actor, { action: "walk-in", staffId: barber }, () => shopInstant(day, 20 * 60))).toBe("ok");
+  const [live] = await db.select().from(schema.appointments);
+  expect(await stations.operate(actor, { action: "extend", staffId: barber, appointmentId: live.id }, () => shopInstant(day, 20 * 60 + 45))).toBe("ok");
+  expect(await closeDueTurns(db, shopInstant(day, 20 * 60 + 59))).toBe(0);
+  expect(await closeDueTurns(db, shopInstant(day, 21 * 60))).toBe(1);
+  const [closed] = await db.select().from(schema.appointments);
+  expect(closed).toMatchObject({ autoClosed: true, needsServiceAssignment: true, completedAt: shopInstant(day, 21 * 60) });
+  expect(await db.select().from(schema.appointmentServices)).toEqual([]);
+});
+
+test.skipIf(!baseUrl)("prorroga de 15 minutos respeta el barrido de las 21:00 y el cierre manual conserva la hora", async () => {
+  const stations = new DrizzleStationRepository(db);
+  const start = shopInstant(day, 20 * 60 + 20);
+  expect(await stations.operate(actor, { action: "walk-in", staffId: barber, serviceId: classic }, () => start)).toBe("ok");
+  const [live] = await db.select().from(schema.appointments);
+  expect(await stations.operate(actor, { action: "extend", staffId: barber, appointmentId: live.id }, () => shopInstant(day, 20 * 60 + 45))).toBe("ok");
+  expect(await closeDueTurns(db, shopInstant(day, 20 * 60 + 50))).toBe(0);
+  expect(await new DrizzleAppointmentRepository(db).completeFinished(shopInstant(day, 21 * 60))).toBe(1);
+  const [closed] = await db.select().from(schema.appointments);
+  expect(closed).toMatchObject({ extensionMinutes: 15, autoClosed: true, completedAt: shopInstant(day, 21 * 60) });
+  const next = addDays(day, 1);
+  expect(await stations.operate(actor, { action: "walk-in", staffId: barber, serviceId: classic }, () => shopInstant(next, 600))).toBe("ok");
+  const [manual] = await db.select().from(schema.appointments).where(sql`${schema.appointments.status} = 'IN_PROGRESS'`);
+  expect(await stations.operate(actor, { action: "finish", staffId: barber, appointmentId: manual.id }, () => shopInstant(next, 615))).toBe("ok");
+  expect(await new DrizzleAppointmentRepository(db).findById(manual.id)).toMatchObject({ autoClosed: false, completedAt: shopInstant(next, 615) });
 });
 
 test.skipIf(!baseUrl)("SPA mantiene su servicio de 25 min en cola, capacidad y atención en silla", async () => {
