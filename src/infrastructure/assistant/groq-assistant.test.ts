@@ -277,7 +277,7 @@ describe("memoria persistente", () => {
     await t.assistant.handleMessage(message(style));
     expect(state.draft()).toMatchObject({ serviceIds, pendingService: isPending, notes: style });
     const booking = { serviceIds, customerName: "Diego", startTime: "2026-11-16T17:30:00-05:00", ...(isPending && { pendingService: true }), notes: style, barberId: "b1" };
-    t.executeTool.mockResolvedValueOnce({ ok: false, error: "BOOKING_OFFER", data: { booking }, message: `¿Confirmas esta reserva?\nServicio: ${isPending ? "Por definir" : "Fade"} (50 min)\nPrecio: ${isPending ? "A definir según el corte" : "S/ 35"}\nProfesional: Luis\nFecha: hoy lunes, 16 nov. a las 5:30 p. m.\nNombre: Diego` });
+    t.executeTool.mockResolvedValueOnce({ ok: false, error: "BOOKING_OFFER", data: { booking }, message: `¿Confirmas esta reserva?\nServicio: ${isPending ? "Por definir (45 min)" : "Fade (50 min)"}\nPrecio: ${isPending ? "A definir según el corte" : "S/ 35"}\nProfesional: Luis\nFecha: hoy lunes, 16 nov. a las 5:30 p. m.\nNombre: Diego` });
     await t.assistant.handleMessage(message("Nombre de Diego"));
     expect(t.executeTool).toHaveBeenLastCalledWith({ name: "reservar_cita", arguments: expect.objectContaining({ ...booking, barberId: undefined }) }, { verifiedPhone: ME, now: NOW, prepareBooking: true });
     expect(t.sendText.mock.calls.at(-1)?.[1]).toContain("Profesional: Luis");
@@ -290,11 +290,12 @@ describe("memoria persistente", () => {
     await t.assistant.handleMessage(message(request));
     expect(state.draft()).toMatchObject({ area: "barberia", pendingService: true, serviceIds: [] });
     expect(t.sendText.mock.calls.at(-1)?.[1]).toMatch(/barba, diseño o combo/);
-    expect(t.sendText.mock.calls.at(-1)?.[1]).not.toMatch(/(?:50|45) min|por definir/i);
+    expect(t.sendText.mock.calls.at(-1)?.[1]).not.toMatch(/(?:50|45)\s*min|por definir|por cotizar/i);
     const booking = { serviceIds: [], pendingService: true, barberId: "b1", customerName: "Joel", startTime: "2026-11-17T16:00:00-05:00" };
-    t.executeTool.mockResolvedValueOnce({ ok: false, error: "BOOKING_OFFER", data: { booking }, message: "¿Confirmas el corte a elegir con tu barbero? Si buscas barba, diseño o combo, avísame porque toma más tiempo." });
+    t.executeTool.mockResolvedValueOnce({ ok: false, error: "BOOKING_OFFER", data: { booking }, message: "¿Confirmas el corte Por definir (45 min) con tu barbero? Si buscas barba, diseño o combo, avísame porque toma más tiempo." });
     await t.assistant.handleMessage(message("mañana a las 4, a nombre de Joel"));
     expect(t.executeTool).toHaveBeenCalledWith({ name: "reservar_cita", arguments: expect.objectContaining({ serviceIds: [], pendingService: true, customerName: "Joel", startTime: booking.startTime }) }, expect.objectContaining({ prepareBooking: true }));
+    expect(t.sendText.mock.calls.at(-1)?.[1]).not.toMatch(/(?:50|45)\s*min|por definir|por cotizar/i);
     await t.assistant.handleMessage(message("confirmo reserva"));
     expect(t.executeTool).toHaveBeenLastCalledWith({ name: "reservar_cita", arguments: booking }, expect.objectContaining({ verifiedPhone: ME }));
   });
@@ -309,12 +310,14 @@ describe("memoria persistente", () => {
     expect(t.executeTool).not.toHaveBeenCalled();
   });
 
-  test("el catálogo que recibe Haiku excluye las etiquetas internas", async () => {
+  test("el catálogo y la lista de precios del bot excluyen las etiquetas internas", async () => {
     const t = makeAssistant([groq({ content: "Fade S/ 35" })], undefined, [FADE, { ...FADE, id: "x", name: "Por definir" }, { ...FADE, id: "y", name: "Por cotizar" }]);
     await t.assistant.handleMessage(message("¿Qué servicios tienen?"));
     const catalog = t.bodies()[0].messages[0].content.split("\n").find((line: string) => line.startsWith("CATÁLOGO. Servicios:"));
     expect(catalog).toContain("Fade");
     expect(catalog).not.toMatch(/por definir|por cotizar/i);
+    expect(t.sendText.mock.calls.at(-1)?.[1]).toContain("Fade");
+    expect(t.sendText.mock.calls.at(-1)?.[1]).not.toMatch(/por definir|por cotizar/i);
   });
 
   test("Sebastián conserva el servicio, la hora y el nombre y confirma la propuesta con texto natural", async () => {
