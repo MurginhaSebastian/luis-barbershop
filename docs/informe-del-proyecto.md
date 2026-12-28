@@ -1,7 +1,8 @@
 # D'luiss Barber Shop: informe del proyecto
 
 Documento para entender qué se ha construido, qué se pidió, cómo está hecho y qué falta, pensado para
-consultarlo con un experto. Estado al **19 de diciembre de 2026**, tras publicar las subfases 2.1 y 2.2.
+consultarlo con un experto. Estado al **27 de diciembre de 2026**, tras publicar las subfases 2.1 y 2.2,
+las mejoras operativas y la actualización de turnos pendientes y autocierre.
 Las auditorías y mediciones históricas conservan su fecha.
 
 ---
@@ -20,6 +21,9 @@ Las auditorías y mediciones históricas conservan su fecha.
   se verificaron tras cerrar el acceso público temporal a PostgreSQL.
 - El PR #3 se fusionó a `main` (`4bd1df1`). Railway terminó en SUCCESS, con las migraciones
   `0018`–`0023` aplicadas, las 30 citas existentes intactas y cuatro perfiles activos.
+- La actualización `35904ce` incorpora el corte pendiente de 45 minutos en Barbería y el script de normalización.
+  Las migraciones llegan hasta `0032`, con autocierre, prórrogas y asignación posterior de servicio. Un turno
+  histórico anómalo se corrigió en producción; la revisión posterior encontró cero pendientes y la portada respondió HTTP 200.
 
 **Repositorio.** `github.com/MurginhaSebastian/luis-barbershop`. Es **público**, por lo que no contiene
 datos reales (teléfonos, direcciones, clientes) ni contraseñas.
@@ -34,15 +38,19 @@ datos reales (teléfonos, direcciones, clientes) ni contraseñas.
 | Cobertura de la lógica | 96,5 % de sentencias, 90,9 % de ramas, 96,5 % de funciones y 97,6 % de líneas (24 de noviembre) |
 | Lighthouse | Portada: móvil 95 de rendimiento y 100 en accesibilidad, buenas prácticas y SEO; escritorio 100 en todo (24 de noviembre) |
 | Dispositivos emulados | 7: 25 pruebas pasadas, 0 fallidas y 3 omitidas de 28 (24 de noviembre) |
-| Revisión más reciente | 904 pruebas, lint, tipos y build en verde (19 de diciembre) |
+| Revisión completa del 19 de diciembre | 904 pruebas, lint, tipos y build en verde |
+| Revisión dirigida del 26–27 de diciembre | 223 pruebas de asistente, herramientas y catálogo en 3 archivos; TypeScript y build con código 0 |
 | E2E de subfases 2.1 y 2.2 | 276 aprobadas, 4 omitidas por diseño y cero fallos pendientes tras repetir únicamente los cuatro selectores corregidos |
 
 ---
 
 ### Atención por WhatsApp y cortes fuera del catálogo
 
-- Cuando falta el servicio, el asistente envía el enlace al catálogo web una vez en la conversación. Si el cliente
-  ya eligió un servicio, la reserva usa su duración habitual.
+- En Barbería, «corte de siempre», «lo de siempre», «mi corte», «un corte» o una elección pendiente reservan
+  45 minutos internamente bajo «Por definir». Solo se solicitan día, hora y nombre faltantes; se avisa que
+  barba, diseño o combo toman más tiempo. El asistente omite la duración salvo que el cliente pregunte.
+- En Spa se exige el servicio antes de reservar. Si el cliente elige un servicio real, se conserva la duración
+  definida en el catálogo. «Por definir» y «Por cotizar» se excluyen del catálogo público y de los precios del bot.
 - Cuando el cliente busca un corte fuera del catálogo, se le invita a acercarse con una foto. Si pide reservar,
   se crea una cita «Corte a consultar» con un bloque interno de 70 minutos, que se conserva al reprogramarla.
 - La confirmación por WhatsApp indica el día y la hora. La agenda marca el precio como por cotizar en el local.
@@ -81,6 +89,20 @@ datos reales (teléfonos, direcciones, clientes) ni contraseñas.
   `0023_retire_demo_staff.sql`, junto a `0018`–`0020` de la subfase 2.1. Publicadas y verificadas en Railway.
 
 El detalle de las pruebas y correcciones se conserva en [QA de las subfases 2.1 y 2.2](qa-subfases-2-1-2-2.md).
+
+### Mejoras operativas de diciembre
+
+- Cola de espera y proyección de capacidad por estación y área, ausencias, pausas de nuevos cortes y reservas
+  grupales. El modo dueño del asistente permite gestionar operaciones autorizadas.
+- Autocierre de una atención en silla al vencer su estimación, incluyendo las prórrogas de 15 minutos, con tope
+  a las 21:00 de Lima. El cierre manual conserva la hora real; un cierre automático conserva la marca `autoClosed`.
+- Si la atención se cierra con el corte pendiente, se libera la estación y queda `needsServiceAssignment` para
+  completar el servicio desde Estaciones, sin asignar un precio ni servicio ficticio.
+- La agenda limita los bloques históricos de más de 240 minutos o que cruzan las 21:00 al tiempo estimado y al
+  cierre del día. El calendario y la ficha indican «Sin cierre manual», y la ficha avisa si falta asignar servicio.
+- El script `scripts/normalize-stale-turns.ts` permite detectar y corregir registros vencidos o anómalos mediante
+  una simulación por defecto y una aplicación explícita tras respaldo. En producción se corrigió un único caso
+  histórico y la segunda simulación devolvió cero pendientes.
 
 ## 2. Alcance pedido (en orden cronológico)
 
@@ -151,6 +173,10 @@ Lo que se fue pidiendo durante el proyecto, en resumen:
     fecha, hora libre, nombre y celular. La migración `0014` de ese día añade fotos a los productos.
 25. **Respuestas breves y continuidad en WhatsApp** (3 y 4 de diciembre). Enlace al catálogo, aclaraciones
     breves, interpretación de jerga, manejo del cupo de Groq y mejor contexto al consultar una cita existente.
+26. **Estaciones y operación** (19–26 de diciembre). Cola de espera, ausencias, grupos, capacidad y acciones del
+    dueño; autocierre, prórrogas, asignación posterior de servicios y recorte visual de históricos.
+27. **Cierre de actualización operativa** (26–27 de diciembre). Turno pendiente de 45 minutos en Barbería,
+    migración `0032` verificada, respaldo y normalización de un turno histórico en producción.
 
 ---
 
@@ -169,7 +195,8 @@ Lo que se fue pidiendo durante el proyecto, en resumen:
   - Si el asistente oficial no está disponible, la web muestra el aviso y permite volver al catálogo.
 - **Reserva pública por WhatsApp.** Servicio, profesional o primera disponibilidad, día y hora y nombre.
   El remitente verificado por Meta identifica al cliente. `/reservar` conduce al bot o informa de su desconexión.
-  - La cita dura la suma de sus servicios (corte 30 + cejas 15 = 45 min). Además de las horas en punto y
+  - Para servicios definidos, la cita dura la suma de las duraciones configuradas (por ejemplo, corte clásico
+    50 + cejas 15 = 65 min). El corte pendiente de Barbería reserva 45 minutos. Además de las horas en punto y
     media, se ofrece empezar justo cuando termina otra cita, para no dejar huecos muertos.
   - Se puede reservar hasta con 5 minutos de antelación.
 - **Si faltan menos de 2 horas, la cita nace confirmada**: no hay tiempo de pedir confirmación.
@@ -207,6 +234,8 @@ Lo que se fue pidiendo durante el proyecto, en resumen:
   - **Huecos libres discretos**, solo cuando se ve un solo barbero (el filtro usa los barberos activos).
   - **Ficha de la cita:** en escritorio se abre junto a la cita (en la vista Día puede taparla); en el móvil,
     como hoja inferior.
+- **Estaciones y espera.** Inicio y cierre manual de la atención, autocierre según duración con tope de 21:00,
+  prórroga de +15 minutos, cola de espera y asignación posterior de servicios pendientes sin cambiar el cierre.
 - **Acciones de la ficha** (las mismas en la agenda y en pendientes):
   - **Confirmar cita:** cambia el estado sin abrir WhatsApp.
   - **Enviar WhatsApp:** mensaje neutro si la cita aún no está confirmada.
@@ -273,15 +302,16 @@ src/infrastructure/ Implementaciones concretas de los puertos: Postgres, WhatsAp
 **Por qué así.** Las reglas del negocio no dependen de la base de datos ni del proveedor externo. Cambiar
 Postgres por Supabase, o Groq por Claude en la IA, solo toca `infrastructure/`.
 
-### 4.3 Base de datos (migraciones hasta 0023)
+### 4.3 Base de datos (migraciones hasta 0032)
 
 | Tabla | Contenido |
 |---|---|
 | `barbers`, `services`, `products` | Catálogo (se ocultan, no se borran). Cada servicio y cada profesional lleva su área (Barbería o Spa y estilista) y un barbero es el dueño |
 | `customers` | Clientes, identificados por celular |
 | `business_hours`, `schedule_blocks` | Horario semanal y bloqueos (por barbero o de toda la barbería) |
-| `appointments` | Citas, confirmaciones, recordatorios, canal, inicio/fin de atención y autores. Restricción anti-solape para PENDING, CONFIRMED e IN_PROGRESS y una sola atención en curso por silla |
+| `appointments` | Citas, confirmaciones, recordatorios, canal, inicio/fin de atención, autores y grupos. Restricción anti-solape para PENDING, CONFIRMED e IN_PROGRESS y una sola atención en curso por silla. Desde `0032`: `auto_closed`, `needs_service_assignment`, `extension_minutes` |
 | `appointment_services`, `appointment_products` | Copia de nombre y precio al reservar: cambiar un precio no altera citas existentes |
+| `waiting_queue`, `daily_turns`, `capacity_restrictions` | Cola operativa, numeración diaria por área y restricciones de capacidad |
 | `site_settings` | Contacto, secciones visibles y fotos de la web (una fila JSON) |
 | `push_subscriptions` | Dispositivos del barbero que reciben avisos |
 | `booking_confirmations` | Código para confirmar cada cita por WhatsApp y hasta cuándo (15 min antes) |
@@ -306,12 +336,16 @@ Postgres por Supabase, o Groq por Claude en la IA, solo toca `infrastructure/`.
   otro puede) y el próximo día con horas, tanto en la web como en el asistente.
 - **Estado al nacer.** Con menos de 2 h de antelación, "confirmada"; si no, "pendiente". Las dos ocupan su
   hueco.
-- **Estados:** pendiente, confirmada, en riesgo, atendida, cancelada, no vino y vencida.
-  - **Solo pendiente y confirmada ocupan agenda.** En riesgo, atendida, cancelada, no vino y vencida dejan
+- **Estados:** pendiente, confirmada, en silla, en riesgo, atendida, cancelada, no vino y vencida.
+  - **Pendiente, confirmada y en silla ocupan agenda.** En riesgo, atendida, cancelada, no vino y vencida dejan
     la hora libre para otros.
   - Las vencidas y canceladas no se reabren.
-  - En el código los estados van en inglés (`PENDING`, `CONFIRMED`, `AT_RISK`, `COMPLETED`, `CANCELLED`,
+  - En el código los estados van en inglés (`PENDING`, `CONFIRMED`, `IN_PROGRESS`, `AT_RISK`, `COMPLETED`, `CANCELLED`,
     `NO_SHOW`, `EXPIRED`).
+- **Duración de atención.** Los servicios reales usan la duración configurada; el corte pendiente de Barbería
+  usa 45 minutos. En silla, la estimación parte de `startedAt` y suma las prórrogas, con límite de cierre a las
+  21:00 de Lima. El autocierre es idempotente y conserva la fecha estimada del cierre; si falta servicio, se
+  registra el pendiente de asignación sin inventar precio. La agenda recorta los intervalos históricos anómalos.
 - **Tiempos antes de la cita** (una tarea cada 5 minutos):
   - −35 min: recordatorio por WhatsApp con botones, una sola vez por cita.
   - −15 min: si sigue pendiente, pasa a "en riesgo" y se avisa al barbero.
@@ -576,6 +610,10 @@ por diseño y los cuatro restantes pasaron tras ajustar sus selectores y repetir
 en móvil y escritorio. Las pruebas de integración usaron PostgreSQL aislado.
 [Informe QA](qa-subfases-2-1-2-2.md).
 
+**Actualización del 26–27 de diciembre.** `npx tsc --noEmit` terminó con código 0. Vitest aprobó los tres
+archivos dirigidos (`groq-assistant.test.ts`, `bot-tool-executor.test.ts` y `get-catalog.test.ts`), con 223
+pruebas en total. El build de `35904ce` terminó con código 0 antes de subir el merge a `origin/main`.
+
 | Tipo | Comando | Qué comprueba |
 |---|---|---|
 | Lógica | `npm test` | 601 pruebas (21 de noviembre): reglas, casos de uso, acciones, herramientas y adaptador de IA (con Groq simulado) y repositorios contra Postgres real |
@@ -651,6 +689,22 @@ Cifras comprobadas en las páginas oficiales en noviembre de 2026. Conviene revi
 
 ## 8. Producción y pendientes
 
+**Actualización del 26–27 de diciembre de 2026.** Se integró `fix/por-definir-45-y-script` en `main`
+con el merge `35904ce`, tras preservar la implementación de autocierre y el recorte de Agenda ya existentes.
+
+| Verificación | Resultado |
+|---|---|
+| Respaldo previo | PostgreSQL 18, formato custom (`.dump`), 150.429 bytes; almacenado de forma privada fuera de Git y verificado intacto al finalizar |
+| Migración | `npm run db:migrate` con código 0; `0032_turn_autoclose.sql` confirmada por las columnas `auto_closed`, `needs_service_assignment` y `extension_minutes` |
+| Build y publicación | `npm run build` y `git push origin main` con código 0; commit `35904ce` |
+| Normalización | Simulación inicial: 1 turno histórico anómalo; aplicación: 1 corregido; simulación final: 0 pendientes. No se eliminaron registros ni se modificaron precios |
+| Landing pública | HTTP 200; sin coincidencias de «Por definir» ni «Por cotizar» |
+
+La normalización se realizó tras comprobar el candidato, conservando el respaldo. El archivo temporal de
+conexión se eliminó una vez verificados los cero turnos pendientes.
+
+### Historial de producción del 19 de diciembre
+
 Railway aloja la web con PostgreSQL, HTTPS y un volumen para las fotos. El despliegue del PR #3 se completó el
 **19 de diciembre de 2026**. El PR de la rama `feat/fase-2-2-estaciones-whatsapp` se integró a `main` conservando
 el historial. [PR #3](https://github.com/MurginhaSebastian/luis-barbershop/pull/3).
@@ -696,7 +750,8 @@ conservaron fuera del historial de Git. El entorno local desechable de restaurac
 | Actividad de WhatsApp | 12 solicitudes HTTP 200 del webhook en la consulta reciente; registros con 1 enviado, 3 entregados y 4 leídos |
 | Red de PostgreSQL | Public Networking desactivado, `DATABASE_PUBLIC_URL` ausente; web y Postgres Online |
 
-No se enviaron mensajes de diagnóstico a clientes ni se crearon, cancelaron o alteraron citas reales. La prueba
+Durante la verificación del 19 de diciembre no se enviaron mensajes de diagnóstico a clientes ni se crearon,
+cancelaron o alteraron citas reales. La prueba
 firmada carecía de mensajes, por lo que verificó la entrada del webhook sin iniciar una reserva.
 Los estados de entrega proceden de la actividad normal registrada por Meta.
 

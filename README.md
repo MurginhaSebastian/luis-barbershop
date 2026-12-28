@@ -10,10 +10,11 @@ la web desde un panel propio. Precios en soles, horario de Lima.
 **Para el cliente**
 - Portada con video, servicios de Barbería y Spa, tarjetas con fotos de productos, horario, mapa y estado de apertura.
 - Las reservas de autoservicio se hacen con el bot oficial de WhatsApp, sin crear cuenta. `/reservar` dirige al bot.
-  Si el cliente escribe sin elegir un servicio, el asistente le envía el enlace a la sección de servicios.
-  Cuando el cliente pide un corte que no encuentra en la web, lo invita primero a pasar por el local con una foto.
-  Si el cliente pide una cita, la agenda registra «Corte a consultar» y bloquea 70 minutos. WhatsApp confirma el
-  día y la hora de forma breve. El precio se acuerda en el local.
+  En Barbería, «corte de siempre», «mi corte», «un corte» o una elección aún pendiente reservan un turno de
+  45 minutos bajo «Por definir». El bot pide únicamente el día, la hora y el nombre que falten, avisa que
+  barba, diseño o combo toman más tiempo y omite la duración interna salvo consulta. En Spa exige el servicio.
+  Los cortes fuera del catálogo conservan el flujo de consulta con el profesional y el precio se acuerda en el local.
+  «Por definir» y «Por cotizar» se excluyen del catálogo público y de la lista de precios del bot.
 - En la conversación se eligen servicios, profesional y hora. El asistente usa el número que identifica Meta y
   registra el nombre de la persona que se atenderá. La cita dura la suma de sus servicios.
 - Con menos de 2 h de antelación la cita nace confirmada. Si reserva antes, la confirma por WhatsApp con un
@@ -33,11 +34,16 @@ la web desde un panel propio. Precios en soles, horario de Lima.
   (seis dígitos para OWNER, cuatro para STAFF), con autorización del dueño y revocación de sesiones anteriores.
 - Horarios generales y propios, bloqueos por horas y pausas de nuevos cortes muestran un reloj de 12 horas con selector a. m./p. m. Los formularios conservan `HH:mm` en hora de Lima al guardar.
 - «Al paso» respeta la jornada vigente de Horarios y los bloqueos generales o individuales. Se deshabilita fuera
-  de horario e indica la próxima apertura. Una atención en curso puede terminar siempre y bloquea los huecos
-  del bot hasta que se registre su finalización.
+  de horario e indica la próxima apertura. Las atenciones en silla se cierran manualmente o automáticamente al
+  vencer su duración estimada, con el límite de las 21:00 en Lima y una prórroga de +15 minutos antes del cierre.
+  Si el servicio sigue pendiente, la silla se libera y el panel permite asignarlo posteriormente.
+- Cola de espera con capacidad por estación y área, ausencias y pausas operativas, reservas grupales y herramientas
+  del asistente para el modo dueño. Los servicios definidos usan las duraciones configuradas en el catálogo.
 - Las cuatro tarjetas muestran imágenes de las sillas personalizadas, brillo al estar en atención y controles
   grandes. Cada profesional comparte un enlace directo `wa.me` o descarga un QR PNG con su mensaje prellenado.
 - La agenda completa ofrece Día, Semana y Mes, filtro por profesional activo, iniciales, huecos, estados y ficha.
+  Los cierres históricos anómalos se recortan visualmente a la duración estimada y al cierre del día, con la marca
+  «Sin cierre manual». La ficha también identifica los servicios pendientes de asignación.
 - Luis puede agendar desde `/panel/reservar`. La reserva manual se guarda confirmada.
 - Citas por confirmar de cualquier día, con hasta cuándo puede confirmar cada cliente; también puede
   confirmar o cancelar a mano (abre WhatsApp con el mensaje escrito).
@@ -55,6 +61,8 @@ Agendar, modificar o cancelar se gestiona dentro del chat, con titularidad del n
 
 Las subfases 2.1 y 2.2 están publicadas desde el 19 de diciembre de 2026. Las migraciones `0018`–`0023`
 incorporan perfiles, acceso por PIN, estaciones y reconciliación del equipo, preservando citas históricas.
+La actualización operativa de diciembre incorpora las migraciones hasta `0032_turn_autoclose.sql`, que registra
+el autocierre, las prórrogas y la asignación de servicios pendientes.
 
 ## Tecnología
 
@@ -135,10 +143,13 @@ Conserva `PANEL_SESSION_SECRET` al desplegar otra versión. Si lo rotas, asigna 
 | `npm run lighthouse -- <url>` | Lighthouse en móvil y escritorio sobre `npm run build && npm start`; informes en `.lighthouse/`. |
 | `npm run media:video -- <video> --horizontal\|--vertical [--inicio s]` | Prepara el video de portada (necesita ffmpeg: `winget install Gyan.FFmpeg`). |
 | `npm run db:generate` / `db:migrate` / `db:seed` | Migraciones y datos de ejemplo. |
+| `npx tsx scripts/normalize-stale-turns.ts` | Simulación de normalización de turnos vencidos o con duración anómala. Requiere `--apply` para guardar cambios, después de un respaldo y la revisión de los candidatos. |
 
 ## Calidad
 
 - **19 de diciembre de 2026:** 904 pruebas de Vitest aprobadas, además de lint, tipos y build.
+- **26–27 de diciembre de 2026:** TypeScript sin errores, 223 pruebas de los tres archivos dirigidos de asistente,
+  herramientas y catálogo aprobadas, y `npm run build` con código 0 en el merge `35904ce`.
 - **Navegador:** 280 escenarios en móvil y escritorio, 276 aprobados y cuatro omitidos por diseño. Los cuatro
   selectores que fallaron inicialmente se corrigieron y pasaron en la repetición dirigida. Las cuatro pruebas de
   estaciones también pasaron tras integrar las ilustraciones y ampliar los controles.
@@ -147,6 +158,18 @@ Conserva `PANEL_SESSION_SECRET` al desplegar otra versión. Si lo rotas, asigna 
 - Resultados en [QA de las subfases 2.1 y 2.2](docs/qa-subfases-2-1-2-2.md) y [QA histórico](docs/qa-2026-11.md).
 
 ## Producción y pendientes
+
+**Actualización del 26–27 de diciembre de 2026.** La rama `fix/por-definir-45-y-script` se integró en `main`
+mediante `35904ce`. La migración `0032_turn_autoclose.sql` está aplicada en producción y se verificaron
+`auto_closed`, `needs_service_assignment` y `extension_minutes`. `npm run db:migrate` y el build terminaron
+con código 0; el merge se subió a `origin/main`.
+
+Se generó un respaldo PostgreSQL 18 de 150.429 bytes, privado y excluido de Git. El script detectó un único
+turno histórico anómalo, se aplicó la corrección de cierre y la segunda simulación devolvió cero pendientes.
+Se conservaron los registros y los precios. La portada respondió HTTP 200 sin las etiquetas internas
+«Por definir» ni «Por cotizar»; el respaldo permaneció intacto.
+
+### Historial de publicación del 19 de diciembre
 
 El [PR #3](https://github.com/MurginhaSebastian/luis-barbershop/pull/3) se integró en `main` con el commit
 `4bd1df1` el 19 de diciembre de 2026. Railway ejecutó `npm run db:migrate` antes de arrancar y terminó en
