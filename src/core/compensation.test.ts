@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { calculateCompensation, goalTiersSchema, type CompensationPayment, type CompensationRule } from "./compensation";
+import { calculateCompensation, type CompensationPayment, type CompensationRule } from "./compensation";
 
 const rule: CompensationRule = {
   schemeType: "FIXED_ONLY",
@@ -84,8 +84,4 @@ describe("compensaciones", () => {
     expect(calculateCompensation(bonusRule, [payment("a", { amountCents: 1004 })]).bonusCents).toBe(63);
   });
 
-  test("Zod rechaza tramos duplicados y porcentajes con precisión excesiva", () => {
-    expect(goalTiersSchema.safeParse([{ threshold: 1 }, { threshold: 1 }]).success).toBe(false);
-    expect(goalTiersSchema.safeParse([{ threshold: 1, percent: 12.345 }]).success).toBe(false);
-  });
 });

@@ -11,6 +11,7 @@ import { closeCash, expense, openCash, reviewShortDuration, validatePayment } fr
 import { setCountsForGoal } from "./catalog";
 import { replaceRule } from "./rules";
 import { calculateCompensation } from "@/core/compensation";
+import { listOwnPayments, listUnpaidTurns, readPaymentQuote } from "./read-payments";
 
 // Base desechable creada exclusivamente para esta prueba. Nunca usa DATABASE_URL.
 const url = process.env.BILLING_TEST_DATABASE_URL;
@@ -67,14 +68,23 @@ test.skipIf(!url)("flujo transaccional de caja, catálogo, revisión y reglas hi
   const session = await billingTransaction(db, owner, tx => openCash(tx, owner, { type: "open", openingCents: 1000 }, now));
   await expect(billingTransaction(db, owner, tx => openCash(tx, owner, { type: "open", openingCents: 0 }, now))).rejects.toMatchObject({ status: 409 });
   await expect(billingTransaction(db, staff, tx => collect(tx, staff, { type: "collect", appointmentId: barberTurn, method: "CASH" }, now))).rejects.toMatchObject({ status: 409 });
+  await expect(readPaymentQuote(db, staff, barberTurn)).rejects.toMatchObject({ status: 409 });
+  await expect(readPaymentQuote(db, staff, spaTurn)).rejects.toMatchObject({ status: 403 });
   await db.update(schema.appointments).set({ needsServiceAssignment: false }).where(eq(schema.appointments.id, barberTurn));
+  expect(await readPaymentQuote(db, staff, barberTurn)).toEqual({ lines: [{ name: "Servicio A", amountCents: 3000 }], totalCents: 3000 });
+  expect((await listUnpaidTurns(db, staff)).map(turn => turn.appointmentId)).toEqual([barberTurn]);
+  expect(await listUnpaidTurns(db, owner)).toHaveLength(2);
   const [first] = await billingTransaction(db, staff, tx => collect(tx, staff, { type: "collect", appointmentId: barberTurn, method: "CASH" }, now));
   expect(first).toMatchObject({ validationStatus: "PENDING_VALIDATION", amountCents: 3000, countsForGoalSnapshot: true, cashSessionId: session.id });
+  expect(await listOwnPayments(db, staff)).toMatchObject([{ id: first.id, amountCents: 3000 }]);
+  expect(await listOwnPayments(db, spa)).toEqual([]);
+  await expect(readPaymentQuote(db, staff, barberTurn)).rejects.toMatchObject({ status: 409 });
   expect(calculateCompensation(rule, [{ ...first, kind: "SERVICE", shortDurationPending: true }]).totalCents).toBe(0);
   await expect(billingTransaction(db, staff, tx => collect(tx, staff, { type: "collect", appointmentId: barberTurn, method: "CASH" }, now))).rejects.toMatchObject({ status: 409 });
   await billingTransaction(db, staff, tx => requestCorrection(tx, staff, { type: "requestCorrection", paymentId: first.id, reason: "Revisar" }));
   await billingTransaction(db, owner, tx => setCountsForGoal(tx, owner, { type: "setCountsForGoal", serviceId: barberService, countsForGoal: false }));
-  await catalog.save({ id: barberService, name: "Editado", durationMinutes: 45, priceCents: 4000, active: true }, true);
+  await catalog.save({ id: barberService, name: "Editado", durationMinutes: 45, priceCents: 4000, active: true }, true, { countsForGoal: true, actor: owner });
+  expect(await db.query.services.findFirst({ where: eq(schema.services.id, barberService) })).toMatchObject({ name: "Editado", priceCents: 4000, countsForGoal: true });
   expect(await catalog.delete(barberService, now)).toBe("archived");
   expect(await db.query.servicePayments.findFirst({ where: eq(schema.servicePayments.id, first.id) })).toMatchObject({
     serviceNameSnapshot: "Servicio A", amountCents: 3000, countsForGoalSnapshot: true,

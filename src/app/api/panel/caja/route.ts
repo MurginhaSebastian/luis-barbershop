@@ -12,10 +12,25 @@ import { collect, requestCorrection } from "./payments";
 import { setCountsForGoal } from "./catalog";
 import { closeCash, expense, openCash, reviewShortDuration, validatePayment } from "./cash";
 import { replaceRule } from "./rules";
+import { z } from "zod";
+import { readPaymentQuote } from "./read-payments";
 
 const json = (body: unknown, status = 200, retryAfter = 0) => Response.json(body, {
   status, headers: { "Cache-Control": "no-store", ...(retryAfter && { "Retry-After": String(retryAfter) }) },
 });
+
+export async function GET(request: Request) {
+  const actor = await getPanelSession();
+  if (!actor) return json({ error: "Sesión requerida." }, 401);
+  const appointment = z.uuid().safeParse(new URL(request.url).searchParams.get("appointmentId"));
+  if (!appointment.success) return json({ error: "Turno inválido." }, 400);
+  try {
+    return json(await readPaymentQuote(getDb(), actor, appointment.data));
+  } catch (error) {
+    if (error instanceof BillingError) return json({ error: error.message }, error.status);
+    return json({ error: "No se pudo consultar el precio oficial." }, 500);
+  }
+}
 
 export async function POST(request: Request) {
   if (!isPanelOrigin(request.headers)) return json({ error: "Origen no autorizado." }, 403);

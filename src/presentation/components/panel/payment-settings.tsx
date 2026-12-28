@@ -3,7 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { addDays } from "@/core/scheduling/availability";
-import { GOAL_BONUS_MODES, GOAL_METRICS, SCHEME_TYPES, compensationRuleSchema, type GoalTier } from "@/core/compensation";
+import { GOAL_BONUS_MODES, GOAL_METRICS, SCHEME_TYPES, type GoalTier } from "@/core/compensation";
+import { compensationRuleSchema } from "@/application/use-cases/billing/rule-schema";
 import { STAFF_AREA_LABEL } from "@/core/entities/staff-access";
 import { formatPrice } from "@/presentation/lib/format";
 import { FormDialog } from "./catalog-grid";
@@ -82,7 +83,7 @@ function RuleForm({ person, today, onClose }: { person: PayProfessional; today: 
   const [scheme, setScheme] = useState<typeof SCHEME_TYPES[number]>(previous?.schemeType ?? "FIXED_ONLY");
   const [metric, setMetric] = useState<typeof GOAL_METRICS[number]>(previous?.goalMetric ?? "CONCILED_REVENUE");
   const [mode, setMode] = useState<typeof GOAL_BONUS_MODES[number]>(previous?.goalBonusMode ?? "NONE");
-  const [tiers, setTiers] = useState<{ key: number; tier?: GoalTier[number] }[]>(() => (previous?.goalTiers ?? []).map((tier, index) => ({ key: index, tier })));
+  const [tiers, setTiers] = useState<{ key: number; tier?: GoalTier }[]>(() => (previous?.goalTiers ?? []).map((tier, index) => ({ key: index, tier })));
   const nextTier = useRef(tiers.length);
   const locked = useRef(false);
   const [busy, setBusy] = useState(false);

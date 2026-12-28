@@ -69,7 +69,12 @@ export function ItemForm(props: ListProps & { item?: EditableItem; heading: stri
               {field.switch ? (
                 <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
                   <input type="hidden" name={field.name} value={values[field.name]} />
-                  <input type="checkbox" role="switch" checked={values[field.name] === "true"} onChange={(event) => set(String(event.target.checked))} className="size-5 accent-primary" />
+                  <span className="relative inline-flex h-6 w-11 shrink-0">
+                    <input type="checkbox" role="switch" checked={values[field.name] === "true"} onChange={(event) => set(String(event.target.checked))} className="peer absolute inset-0 z-10 size-full cursor-pointer opacity-0" />
+                    <span aria-hidden="true" className="pointer-events-none flex size-full rounded-full border-2 border-transparent bg-border peer-checked:bg-primary peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary">
+                      <span className={`size-5 rounded-full bg-background transition-transform duration-150 motion-reduce:transition-none ${values[field.name] === "true" ? "translate-x-5" : ""}`} />
+                    </span>
+                  </span>
                   {field.label}
                 </label>
               ) : field.multiple ? (

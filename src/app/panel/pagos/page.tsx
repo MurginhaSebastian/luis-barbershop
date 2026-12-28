@@ -5,12 +5,15 @@ import { getDb } from "@/infrastructure/db/client";
 import { appointments, barbers, cashExpenses, cashSessions, servicePayments, staffCompensationRules } from "@/infrastructure/db/schema";
 import { DrizzleOwnerAlertRepository } from "@/infrastructure/db/repositories/owner-alert-repository";
 import { consolidateCash } from "@/application/use-cases/billing/cash";
-import { compensationRuleSchema } from "@/core/compensation";
+import { compensationRuleSchema } from "@/application/use-cases/billing/rule-schema";
 import { shopDateOf } from "@/core/scheduling/availability";
 import { PaymentSettings } from "@/presentation/components/panel/payment-settings";
 import { CashPanel } from "@/presentation/components/panel/cash-panel";
 import type { CashView, PayProfessional, PayRule } from "@/presentation/components/panel/billing-model";
 import { requireOwner } from "../session";
+import { listUnpaidTurns } from "@/app/api/panel/caja/read-payments";
+import { UnpaidTurns } from "@/presentation/components/panel/staff-payments";
+import { AutoRefresh } from "@/presentation/components/panel/auto-refresh";
 
 export const metadata: Metadata = { title: "Pagos y equipo" };
 
@@ -24,12 +27,13 @@ async function Payments() {
   const owner = await requireOwner();
   const db = getDb();
   const today = shopDateOf(new Date());
-  const [staff, rules, sessions, alerts] = await Promise.all([
+  const [staff, rules, sessions, alerts, unpaid] = await Promise.all([
     db.select({ id: barbers.id, name: barbers.name, area: barbers.area }).from(barbers)
       .where(and(eq(barbers.active, true), eq(barbers.isDemo, false))).orderBy(desc(barbers.isOwner), asc(barbers.name)),
     db.select().from(staffCompensationRules).orderBy(desc(staffCompensationRules.effectiveFrom)),
     db.select().from(cashSessions).orderBy(desc(cashSessions.openedAt)).limit(1),
     new DrizzleOwnerAlertRepository(db).list(owner),
+    listUnpaidTurns(db, owner),
   ]);
   const professionals: PayProfessional[] = staff.map(person => ({
     ...person,
@@ -66,6 +70,8 @@ async function Payments() {
       <p className="text-sm text-dark-muted">Compensaciones del equipo y caja compartida de Barbería y Spa.</p>
     </header>
     <CashPanel key={cash?.id ?? "new"} cash={cash} reviews={reviews} />
+    <UnpaidTurns turns={unpaid} owner />
     <PaymentSettings professionals={professionals} today={today} />
+    <AutoRefresh />
   </div>;
 }

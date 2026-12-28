@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { compensationRuleSchema, PAYMENT_METHODS } from "@/core/compensation";
+import { PAYMENT_METHODS } from "@/core/compensation";
+import { compensationRuleSchema } from "./rule-schema";
 import type { StaffSession } from "@/core/entities/staff-access";
 
 const id = z.uuid();

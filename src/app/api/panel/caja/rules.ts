@@ -1,4 +1,4 @@
-import { desc, eq, sql } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { BillingError, type BillingCommandOf } from "@/application/use-cases/billing/contracts";
 import { planRuleTransition } from "@/application/use-cases/billing/rules";
 import type { StaffSession } from "@/core/entities/staff-access";
@@ -21,8 +21,7 @@ export async function replaceRule(tx: BillingTransaction, actor: StaffSession, c
       { effectiveTo: null }, { effectiveTo: closing.effectiveTo });
   }
   const [created] = await tx.insert(staffCompensationRules).values({
-    // Los tramos validados se almacenan como un único array JSON.
-    ...command.rule, goalTiers: sql`${JSON.stringify(command.rule.goalTiers)}::jsonb`,
+    ...command.rule,
     staffId: command.staffId, effectiveFrom: command.effectiveFrom, payPeriod: command.payPeriod,
     showGoalProgressToStaff: command.showGoalProgressToStaff, notes: command.notes,
     createdByStaffId: actor.staffId, createdAt: now, updatedAt: now,

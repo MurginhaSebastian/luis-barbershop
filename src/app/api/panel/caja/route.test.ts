@@ -1,5 +1,5 @@
 import { beforeEach, expect, test, vi } from "vitest";
-import { POST } from "./route";
+import { GET, POST } from "./route";
 import { getPanelSession } from "@/app/panel/session";
 import { getDb } from "@/infrastructure/db/client";
 
@@ -45,4 +45,12 @@ test("requiere sesión y origen válido", async () => {
   expect((await POST(request({ type: "open", openingCents: 0 }))).status).toBe(401);
   const wrong = new Request("http://localhost/api/panel/caja", { method: "POST", headers: { origin: "http://otro.test", host: "localhost" } });
   expect((await POST(wrong)).status).toBe(403);
+});
+
+test("el precio oficial requiere sesión y un identificador válido antes de consultar BD", async () => {
+  const quote = new Request("http://localhost/api/panel/caja?appointmentId=invalid");
+  expect((await GET(quote)).status).toBe(400);
+  vi.mocked(getPanelSession).mockResolvedValue(null);
+  expect((await GET(quote)).status).toBe(401);
+  expect(getDb).not.toHaveBeenCalled();
 });
