@@ -1,11 +1,11 @@
 import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import type { IBarberRepository } from "@/application/ports/repositories/barber-repository";
 import type { IAdminProductRepository } from "@/application/ports/repositories/product-repository";
-import type { IAdminServiceRepository } from "@/application/ports/repositories/service-repository";
+import type { IAdminServiceRepository, ServiceGoalChange } from "@/application/ports/repositories/service-repository";
 import { CONSULTATION_CUT_ID, isPublicService, type Barber, type Product, type Service } from "@/core/entities/catalog";
 import { InvalidCatalogError, NotFoundError } from "@/core/errors/domain-errors";
 import type { Db } from "../client";
-import { appointmentProducts, appointments, appointmentServices, barbers, products, services } from "../schema";
+import { appointmentProducts, appointments, appointmentServices, auditLogs, barbers, products, services } from "../schema";
 import { waitingQueue } from "../queue-schema";
 import { activeRealBarbers, realBarbers } from "./barber-visibility";
 
@@ -25,14 +25,30 @@ export class DrizzleServiceRepository implements IAdminServiceRepository {
     return this.db.select(serviceFields).from(services).where(and(isNull(services.deletedAt), ne(services.id, CONSULTATION_CUT_ID))).orderBy(services.name);
   }
 
-  async save(service: Service, updateOnly = false): Promise<void> {
-    const row = { ...service, area: service.area ?? "barberia" };
-    if (updateOnly) {
-      const updated = await this.db.update(services).set(row).where(and(eq(services.id, service.id), isNull(services.deletedAt), ne(services.id, CONSULTATION_CUT_ID))).returning({ id: services.id });
-      if (!updated.length) throw new NotFoundError("El servicio");
-      return;
-    }
-    await this.db.insert(services).values(row).onConflictDoUpdate({ target: services.id, set: row, setWhere: isNull(services.deletedAt) });
+  async save(service: Service, updateOnly = false, goal?: ServiceGoalChange): Promise<void> {
+    const { countsForGoal: existingGoal, ...fields } = service;
+    void existingGoal;
+    const row = { ...fields, area: service.area ?? "barberia", ...(goal && { countsForGoal: goal.countsForGoal }) };
+    const persist = async (db: Pick<Db, "update" | "insert">) => {
+      if (updateOnly) {
+        const updated = await db.update(services).set(row).where(and(eq(services.id, service.id), isNull(services.deletedAt), ne(services.id, CONSULTATION_CUT_ID))).returning({ id: services.id });
+        if (!updated.length) throw new NotFoundError("El servicio");
+        return;
+      }
+      await db.insert(services).values(row).onConflictDoUpdate({ target: services.id, set: row, setWhere: isNull(services.deletedAt) });
+    };
+    if (!goal) return persist(this.db);
+    await this.db.transaction(async (tx) => {
+      const [owner] = await tx.select({ id: barbers.id }).from(barbers).where(and(eq(barbers.id, goal.actor.staffId),
+        eq(barbers.role, "OWNER"), eq(barbers.active, true), eq(barbers.tokenVersion, goal.actor.tokenVersion))).for("share");
+      if (!owner || goal.actor.role !== "OWNER") throw new InvalidCatalogError("Solo el dueño puede cambiar la meta.");
+      const [before] = await tx.select({ counts: services.countsForGoal }).from(services).where(eq(services.id, service.id)).for("update");
+      await persist(tx);
+      if (!before || before.counts !== goal.countsForGoal) await tx.insert(auditLogs).values({
+        actorId: owner.id, action: "SERVICE_GOAL_UPDATED", subjectType: "service", subjectId: service.id,
+        before: before ? { countsForGoal: before.counts } : null, after: { countsForGoal: goal.countsForGoal },
+      });
+    });
   }
 
   async delete(id: string, now: Date): Promise<"deleted" | "archived"> {
@@ -128,5 +144,5 @@ export class DrizzleBarberRepository implements IBarberRepository {
 
 const barberFields = { id: barbers.id, name: barbers.name, active: barbers.active, isOwner: barbers.isOwner, areas: barbers.areas };
 
-const serviceFields = { id: services.id, name: services.name, durationMinutes: services.durationMinutes, priceCents: services.priceCents, active: services.active, imageUrl: services.imageUrl, description: services.description, area: services.area };
+const serviceFields = { id: services.id, name: services.name, durationMinutes: services.durationMinutes, priceCents: services.priceCents, active: services.active, imageUrl: services.imageUrl, description: services.description, area: services.area, countsForGoal: services.countsForGoal };
 const productFields = { id: products.id, name: products.name, priceCents: products.priceCents, active: products.active, imageUrl: products.imageUrl };

@@ -23,6 +23,7 @@ export interface Service {
   description?: string | null;
   priceCents: number;
   active: boolean;
+  countsForGoal?: boolean;
   /** Foto propia subida desde el panel; sin ella la web usa una de ejemplo. */
   imageUrl?: string | null;
   /** Opcional como `isOwner`; ausente = barbería. */

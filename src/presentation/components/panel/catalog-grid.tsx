@@ -81,7 +81,7 @@ function Card({ item, fields, action, states, remove }: { item: CatalogItem; fie
   function toggle(next: boolean) {
     const form = new FormData();
     form.set("id", item.id);
-    for (const field of fields) form.set(field.name, item.values[field.name]);
+    for (const field of fields) if (!field.switch) form.set(field.name, item.values[field.name]);
     if (next) form.set("active", "on");
     setActive(next);
     setPending(true);

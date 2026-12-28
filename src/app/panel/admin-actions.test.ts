@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   refresh: vi.fn(),
   revalidatePath: vi.fn(),
   requirePanelSession: vi.fn(),
+  requireOwner: vi.fn(),
   saveService: vi.fn(),
   saveProduct: vi.fn(),
   saveBarber: vi.fn(),
@@ -22,7 +23,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("next/cache", () => ({ refresh: mocks.refresh, revalidatePath: mocks.revalidatePath }));
-vi.mock("./session", () => ({ requirePanelSession: mocks.requirePanelSession }));
+vi.mock("./session", () => ({ requirePanelSession: mocks.requirePanelSession, requireOwner: mocks.requireOwner }));
 vi.mock("@/infrastructure/container", () => ({
   getUseCases: () => ({
     manageCatalog: { saveService: mocks.saveService, saveProduct: mocks.saveProduct, saveBarber: mocks.saveBarber },
@@ -131,4 +132,12 @@ describe("con sesión", () => {
     mocks.saveProduct.mockRejectedValue(new Error("connect ECONNREFUSED 127.0.0.1:5433"));
     expect(await saveProductAction({}, product)).toEqual({ error: "No se pudo guardar. Inténtalo de nuevo." });
   });
+});
+
+test("guarda la meta de servicios con la sesión del dueño", async () => {
+  const actor = { staffId: "owner", role: "OWNER", tokenVersion: 1 };
+  mocks.requireOwner.mockResolvedValue(actor);
+  const input = form({ name: "Servicio", durationMinutes: "30", price: "30", active: "on", area: "spa", countsForGoal: "false" });
+  expect(await saveServiceAction({}, input)).toEqual({ ok: "Guardado." });
+  expect(mocks.saveService).toHaveBeenCalledWith(expect.objectContaining({ name: "Servicio" }), { countsForGoal: false, actor });
 });
