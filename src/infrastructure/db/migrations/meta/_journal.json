@@ -232,6 +232,13 @@
       "when": 1798267846614,
       "tag": "0032_turn_autoclose",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1798491740043,
+      "tag": "0033_caja_y_pagos",
+      "breakpoints": true
     }
   ]
 }
