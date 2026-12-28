@@ -28,3 +28,12 @@ test("el cobro pendiente queda fuera del cálculo", () => {
   }, [{ ...payment, id: "payment", kind: "SERVICE", shortDurationPending: false }]);
   expect(result).toMatchObject({ totalCents: 0, conciledRevenueCents: 0, qualifyingServicesCount: 0 });
 });
+
+test("editar nombre, precio o meta y archivar el catálogo no altera snapshots cobrados", () => {
+  const original = { ...service };
+  const [payment] = prepareServicePayments(actor, appointment, [original], now);
+  const changed = { ...original, name: "Renombrado", priceCents: 5000, countsForGoal: false, active: false, deletedAt: now };
+  const [later] = prepareServicePayments(actor, appointment, [{ ...original, countsForGoal: changed.countsForGoal }], now);
+  expect(payment).toMatchObject({ serviceNameSnapshot: "Servicio real", amountCents: 3217, countsForGoalSnapshot: true });
+  expect(later).toMatchObject({ serviceNameSnapshot: "Servicio real", amountCents: 3217, countsForGoalSnapshot: false });
+});
