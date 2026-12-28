@@ -45,6 +45,7 @@ export async function reviewShortDuration(tx: BillingTransaction, actor: StaffSe
   const [appointment] = await tx.select().from(appointments).where(eq(appointments.id, command.appointmentId)).for("update");
   if (!appointment) throw new BillingError(404, "Turno inexistente.");
   if (!appointment.shortDurationFlag || !appointment.completedAt) throw new BillingError(409, "El turno no tiene una alerta de duración.");
+  if (appointment.completedAt.getTime() !== new Date(command.eventAt).getTime()) throw new BillingError(409, "La alerta cambió; vuelve a cargarla.");
   // Identidad del evento igual a owner-alert-repository (precisión de milisegundos).
   const inserted = await tx.insert(ownerAlertReviews).values({
     kind: "short-cut", subjectId: appointment.id, eventAt: appointment.completedAt,
