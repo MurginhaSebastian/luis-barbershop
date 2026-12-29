@@ -7,6 +7,7 @@ import { CashPanel } from "@/presentation/components/panel/cash-panel";
 import { UnpaidTurns } from "@/presentation/components/panel/staff-payments";
 import { AutoRefresh } from "@/presentation/components/panel/auto-refresh";
 import { CashHeader } from "@/presentation/components/panel/cash-dashboard/header";
+import { CashKpis } from "@/presentation/components/panel/cash-dashboard/kpis";
 import { requireOwner } from "../session";
 
 export const metadata: Metadata = { title: "Caja" };
@@ -27,6 +28,7 @@ async function Caja({ searchParams }: Props) {
   const dashboard = await loadCashDashboard(getDb(), owner, period, new Date());
   return <div className="min-w-0 space-y-6 rounded-3xl bg-dark-canvas p-4 text-on-dark-canvas sm:p-6 lg:p-8">
     <CashHeader period={period} cash={dashboard.cash} />
+    {period !== "history" && <CashKpis analytics={dashboard.analytics} cash={dashboard.cash} period={period} alertCount={dashboard.reviews.length} />}
     <CashPanel key={dashboard.cash?.id ?? "new"} cash={dashboard.cash} reviews={dashboard.reviews} />
     <UnpaidTurns turns={dashboard.unpaid} owner />
     <AutoRefresh />
