@@ -43,7 +43,7 @@ export function CashPanel({ cash, reviews }: { cash: CashView | null; reviews: S
       <div><h2 id="cash-title" className="font-headline text-2xl">Caja y pendientes</h2><p className="text-sm text-dark-muted">Una caja para Barbería y Spa.</p></div>
       <span className={`rounded-full px-3 py-1 text-xs font-semibold ${open ? "bg-emerald-400/15 text-emerald-200" : "bg-dark-canvas text-dark-muted"}`}>{open ? "Caja abierta" : "Caja cerrada"}</span>
     </header>
-    {!open && <form className="flex flex-wrap items-end gap-3 rounded-lg border border-dark-outline p-3" onSubmit={event => {
+    {!open && <form id="abrir-caja" className="flex flex-wrap items-end gap-3 rounded-lg border border-dark-outline p-3" onSubmit={event => {
       event.preventDefault();
       const form = event.currentTarget, data = new FormData(form);
       void execute(() => ({ type: "open", openingCents: moneyToCents(String(data.get("opening"))) }), "Caja abierta.", form);
@@ -69,7 +69,7 @@ export function CashPanel({ cash, reviews }: { cash: CashView | null; reviews: S
       {!open && <div className="flex flex-wrap gap-5 text-sm"><span>Contado: <strong>{formatPrice(report.countedCents)}</strong></span><span>Diferencia: <strong>{formatPrice(report.differenceCents)}</strong></span></div>}
     </>}
     {open && cash && <div className="grid gap-3 lg:grid-cols-2">
-      <form className="space-y-2 rounded-lg border border-dark-outline p-3" onSubmit={event => {
+      <form id="egresos" className="space-y-2 rounded-lg border border-dark-outline p-3" onSubmit={event => {
         event.preventDefault();
         const form = event.currentTarget, data = new FormData(form);
         void execute(() => ({ type: "expense", expenseCents: moneyToCents(String(data.get("expense"))), reason: String(data.get("reason")).trim() }), "Egreso registrado.", form);
@@ -79,7 +79,7 @@ export function CashPanel({ cash, reviews }: { cash: CashView | null; reviews: S
         <label className="block text-sm">Motivo<input name="reason" required maxLength={500} className={input + " mt-1"} /></label>
         <button className={secondary} disabled={busy}>Registrar egreso</button>
       </form>
-      <form className="space-y-2 rounded-lg border border-dark-outline p-3" onSubmit={event => {
+      <form id="cuadre" className="space-y-2 rounded-lg border border-dark-outline p-3" onSubmit={event => {
         event.preventDefault();
         void execute(() => ({ type: "close", countedCents: moneyToCents(counted) }), "Caja cerrada.");
       }}>
