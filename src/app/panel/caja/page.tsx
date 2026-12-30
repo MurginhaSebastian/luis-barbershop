@@ -9,6 +9,7 @@ import { AutoRefresh } from "@/presentation/components/panel/auto-refresh";
 import { CashHeader } from "@/presentation/components/panel/cash-dashboard/header";
 import { CashKpis } from "@/presentation/components/panel/cash-dashboard/kpis";
 import { CashDistribution } from "@/presentation/components/panel/cash-dashboard/distribution";
+import { CashTrend } from "@/presentation/components/panel/cash-dashboard/trend";
 import { requireOwner } from "../session";
 
 export const metadata: Metadata = { title: "Caja" };
@@ -31,6 +32,7 @@ async function Caja({ searchParams }: Props) {
     <CashHeader period={period} cash={dashboard.cash} />
     {period !== "history" && <CashKpis analytics={dashboard.analytics} cash={dashboard.cash} period={period} alertCount={dashboard.reviews.length} />}
     {period !== "history" && <CashDistribution analytics={dashboard.analytics} />}
+    {period !== "history" && <CashTrend analytics={dashboard.analytics} period={period} />}
     <CashPanel key={dashboard.cash?.id ?? "new"} cash={dashboard.cash} reviews={dashboard.reviews} />
     <UnpaidTurns turns={dashboard.unpaid} owner />
     <AutoRefresh />
