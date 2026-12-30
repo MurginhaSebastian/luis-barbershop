@@ -15,7 +15,7 @@ export const billingCommand = z.discriminatedUnion("type", [
   z.object({ type: z.literal("expense"), expenseCents: cents.min(1), reason }).strict(),
   z.object({ type: z.literal("validate"), paymentId: id, decision: z.enum(["approve", "dispute"]), reason: reason.optional() }).strict(),
   z.object({ type: z.literal("reviewShortDuration"), appointmentId: id, eventAt: z.iso.datetime({ offset: true }) }).strict(),
-  z.object({ type: z.literal("close"), countedCents: cents }).strict(),
+  z.object({ type: z.literal("close"), countedCents: cents, differenceReason: z.string().trim().min(1).max(200).optional() }).strict(),
   z.object({
     type: z.literal("replaceRule"), staffId: id, effectiveFrom: z.iso.date(),
     payPeriod: z.string().trim().min(1).max(50), rule: compensationRuleSchema.strict(),

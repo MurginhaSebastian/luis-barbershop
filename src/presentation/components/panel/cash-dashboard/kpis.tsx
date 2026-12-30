@@ -3,16 +3,15 @@ import type { CashAnalytics, CashPeriod } from "@/application/use-cases/billing/
 import type { CashView } from "../billing-model";
 import { formatPrice } from "@/presentation/lib/format";
 import { cn } from "@/presentation/lib/utils";
+import { CASH_TOLERANCE_CENTS, differenceLabel } from "@/core/cash-reconciliation";
+export { differenceLabel };
 
 const heroNumber = "min-w-0 break-words text-3xl font-semibold tracking-tight tabular-nums sm:text-4xl lg:text-5xl";
 const secondaryNumber = "min-w-0 break-words text-2xl font-semibold tracking-tight tabular-nums sm:text-3xl";
 export const bentoCard = "min-w-0 rounded-3xl border border-dark-outline bg-dark-elevated p-4 sm:p-5";
 
-export function differenceLabel(cents: number) {
-  return cents === 0 ? "Cuadrada" : cents > 0 ? "Sobrante" : "Faltante";
-}
-
 export function differenceTone(cents: number) {
+  if (cents !== 0 && Math.abs(cents) <= CASH_TOLERANCE_CENTS) return "text-amber-200";
   return cents < 0 ? "text-red-200" : "text-emerald-200";
 }
 

@@ -8,6 +8,7 @@ import { formatPrice, formatTime12 } from "@/presentation/lib/format";
 import { methodLabels, moneyToCents, sendBilling, type CashView, type ShortReview } from "./billing-model";
 import { bentoCard, differenceLabel, differenceTone } from "./cash-dashboard/kpis";
 import { cn } from "@/presentation/lib/utils";
+import { CASH_REASON_THRESHOLD_CENTS, CASH_TOLERANCE_CENTS, requiresDifferenceReason } from "@/core/cash-reconciliation";
 
 const input = "min-h-11 min-w-0 w-full rounded-xl border border-dark-outline bg-dark-canvas px-3 text-on-dark-canvas focus-visible:outline-2 focus-visible:outline-gold";
 const primary = "min-h-11 w-full rounded-xl bg-gold px-4 py-2 font-semibold text-on-gold disabled:opacity-50 sm:w-auto";
@@ -26,6 +27,7 @@ export function CashPanel({ cash, reviews }: { cash: CashView | null; reviews: S
   if (open && report && counted.trim()) {
     try { difference = moneyToCents(counted) - report.expectedCents; } catch { /* El formulario valida al enviar. */ }
   }
+  const reasonRequired = difference !== null && requiresDifferenceReason(difference);
 
   async function execute(command: () => BillingCommand, success: string, form?: HTMLFormElement) {
     if (locked.current) return;
@@ -128,7 +130,8 @@ export function CashPanel({ cash, reviews }: { cash: CashView | null; reviews: S
             </div>
             {open && cash ? <form className="space-y-4" onSubmit={event => {
               event.preventDefault();
-              void execute(() => ({ type: "close", countedCents: moneyToCents(counted) }), "Caja cerrada.");
+              const data = new FormData(event.currentTarget);
+              void execute(() => ({ type: "close", countedCents: moneyToCents(counted), ...(reasonRequired && { differenceReason: String(data.get("differenceReason") ?? "").trim() }) }), "Caja cerrada.");
             }}>
               <label className="block text-sm">Efectivo contado (S/)<input value={counted} onChange={event => setCounted(event.target.value)} inputMode="decimal" required placeholder="0.00" className={input + " mt-2 h-16 text-3xl font-semibold tabular-nums"} /></label>
               <div aria-live="polite" className="rounded-2xl border border-dark-outline p-4">
@@ -137,7 +140,9 @@ export function CashPanel({ cash, reviews }: { cash: CashView | null; reviews: S
                   {difference === null ? "—" : formatPrice(difference)}
                 </p>
                 <p className="mt-2 text-sm text-dark-muted">{difference === null ? "Escribe el efectivo contado" : differenceLabel(difference)}</p>
+                <p className="mt-1 text-xs text-dark-muted">Tolerancia: ± {formatPrice(CASH_TOLERANCE_CENTS)} · Motivo desde más de {formatPrice(CASH_REASON_THRESHOLD_CENTS)}</p>
               </div>
+              {reasonRequired && <label className="block text-sm">Motivo del descuadre<input name="differenceReason" required maxLength={200} className={input + " mt-1"} /></label>}
               {cash.pending.length > 0 && <div className="space-y-2 rounded-xl border border-amber-500/25 bg-amber-400/5 p-3 text-sm text-amber-200">
                 <p>Revisa los cobros pendientes antes de cerrar.</p>
                 <a href="#pending-payments" className="inline-flex min-h-11 items-center rounded-lg border border-amber-500/40 px-3 font-semibold hover:bg-amber-400/10">

@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { BillingError, type BillingCommandOf } from "@/application/use-cases/billing/contracts";
 import { consolidateCash } from "@/application/use-cases/billing/cash";
+import { requiresDifferenceReason } from "@/core/cash-reconciliation";
 import type { StaffSession } from "@/core/entities/staff-access";
 import { appointments, barbers, cashExpenses, cashSessions, ownerAlertReviews, servicePayments } from "@/infrastructure/db/schema";
 import { audit, openCashSession, type BillingTransaction } from "./db";
@@ -65,10 +66,12 @@ export async function closeCash(tx: BillingTransaction, actor: StaffSession, com
   const expenses = await tx.select({ amount: cashExpenses.amountCents }).from(cashExpenses).where(eq(cashExpenses.cashSessionId, session.id));
   const report = consolidateCash(session.openingAmountCents, expenses.reduce((sum, item) => sum + item.amount, 0), command.countedCents,
     payments.map(payment => ({ ...payment, area: payment.turnArea ?? payment.staffArea })));
+  const differenceReason = command.differenceReason?.trim();
+  if (requiresDifferenceReason(report.differenceCents) && !differenceReason) throw new BillingError(400, "Indica el motivo del descuadre antes de cerrar.");
   const [closed] = await tx.update(cashSessions).set({
     status: "CLOSED", expectedAmountCents: report.expectedCents, countedAmountCents: report.countedCents,
     closedAt: now, closedByStaffId: actor.staffId,
   }).where(and(eq(cashSessions.id, session.id), eq(cashSessions.status, "OPEN"))).returning();
-  await audit(tx, actor, "CASH_CLOSED", "cash_session", session.id, { status: session.status }, { ...report, closedAt: now });
+  await audit(tx, actor, "CASH_CLOSED", "cash_session", session.id, { status: session.status }, { ...report, closedAt: now, ...(differenceReason && { differenceReason }) });
   return { session: closed, report };
 }
