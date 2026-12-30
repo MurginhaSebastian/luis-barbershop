@@ -138,7 +138,12 @@ export function CashPanel({ cash, reviews }: { cash: CashView | null; reviews: S
                 </p>
                 <p className="mt-2 text-sm text-dark-muted">{difference === null ? "Escribe el efectivo contado" : differenceLabel(difference)}</p>
               </div>
-              {cash.pending.length > 0 && <p className="text-sm text-amber-200">Revisa los cobros pendientes antes de cerrar.</p>}
+              {cash.pending.length > 0 && <div className="space-y-2 rounded-xl border border-amber-500/25 bg-amber-400/5 p-3 text-sm text-amber-200">
+                <p>Revisa los cobros pendientes antes de cerrar.</p>
+                <a href="#pending-payments" className="inline-flex min-h-11 items-center rounded-lg border border-amber-500/40 px-3 font-semibold hover:bg-amber-400/10">
+                  Ver {cash.pending.length} {cash.pending.length === 1 ? "cobro pendiente" : "cobros pendientes"}
+                </a>
+              </div>}
               <button className={primary + " sm:w-full"} disabled={busy || cash.pending.length > 0}>Cerrar caja</button>
             </form> : <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="rounded-2xl border border-dark-outline p-4"><p className="text-sm text-dark-muted">Contado</p><p className="mt-1 break-words text-3xl font-semibold tabular-nums">{formatPrice(report.countedCents)}</p></div>
