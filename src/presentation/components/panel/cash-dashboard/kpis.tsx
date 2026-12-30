@@ -24,32 +24,42 @@ function Metric({ label, value, children }: { label: string; value: string; chil
   </div>;
 }
 
+function PendingMetric({ analytics, alertCount, className }: { analytics: CashAnalytics; alertCount: number; className: string }) {
+  return <a href="#pending-payments" className={cn(bentoCard, "space-y-1 hover:border-gold/50 sm:space-y-2", className)}>
+    <p className="text-sm font-medium text-amber-200">Por validar / alertas</p>
+    <p className={secondaryNumber}>{formatPrice(analytics.pendingCents)}</p>
+    <p className="text-sm tabular-nums text-dark-muted">{analytics.pendingCount} {analytics.pendingCount === 1 ? "cobro" : "cobros"} · {alertCount} {alertCount === 1 ? "alerta" : "alertas"}</p>
+    <p className="text-sm tabular-nums text-dark-muted">Disputados: {analytics.disputedCount} · {formatPrice(analytics.disputedCents)}</p>
+  </a>;
+}
+
 export function CashKpis({ analytics, cash, period, alertCount }: {
   analytics: CashAnalytics; cash: CashView | null; period: CashPeriod; alertCount: number;
 }) {
   const report = cash?.report;
   const closed = cash?.status === "CLOSED";
   return <section aria-label="Indicadores de caja" className="space-y-3">
-    <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-      <article className="min-w-0 space-y-4 rounded-3xl border border-gold/30 bg-linear-to-br from-gold/15 via-dark-elevated to-dark-elevated p-5 sm:col-span-2 sm:p-6">
+    <div className="grid min-w-0 grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-4">
+      <article className="col-span-2 min-w-0 space-y-2 rounded-3xl border border-gold/30 bg-linear-to-br from-gold/15 via-dark-elevated to-dark-elevated p-4 sm:space-y-4 sm:p-6">
         <p className="text-sm font-semibold text-gold">Total validado {period !== "session" && "· periodo"}</p>
         <p className={heroNumber + " text-on-dark-elevated"}>{formatPrice(analytics.totalCents)}</p>
-        <div className="grid grid-cols-2 gap-3 border-t border-dark-outline pt-3 sm:grid-cols-4">
-          <div className="min-w-0"><p className="text-sm text-dark-muted">Atenciones con cobro</p><p className="mt-1 text-lg font-semibold tabular-nums">{analytics.appointmentsCount}</p></div>
+        <div className="grid grid-cols-2 gap-x-3 gap-y-1 border-t border-dark-outline pt-2 sm:grid-cols-4 sm:gap-3 sm:pt-3">
+          <div className="min-w-0"><p className="text-sm text-dark-muted">Atenciones<span className="hidden sm:inline"> con cobro</span></p><p className="mt-1 text-lg font-semibold tabular-nums">{analytics.appointmentsCount}</p></div>
           <div className="min-w-0"><p className="text-sm text-dark-muted">Ticket promedio</p><p className="mt-1 break-words text-lg font-semibold tabular-nums">{formatPrice(analytics.averageTicketCents)}</p></div>
           <div className="min-w-0"><p className="text-sm text-dark-muted">Barbería</p><p className="mt-1 break-words text-lg font-semibold tabular-nums">{formatPrice(analytics.areas.BARBERIA)}</p></div>
           <div className="min-w-0"><p className="text-sm text-dark-muted">Spa</p><p className="mt-1 break-words text-lg font-semibold tabular-nums">{formatPrice(analytics.areas.SPA)}</p></div>
         </div>
       </article>
-      <article className={bentoCard + " flex flex-col justify-between gap-3"}>
+      <article className={bentoCard + " flex flex-col justify-between gap-2 sm:gap-3"}>
         <div><p className="text-sm font-semibold text-dark-muted">Efectivo esperado</p>
-          <p className={heroNumber + " mt-3"}>{report ? formatPrice(report.expectedCents) : "—"}</p></div>
+          <p className={heroNumber + " mt-1 text-[clamp(1.25rem,5.3vw,1.65rem)] sm:mt-3 sm:text-4xl lg:text-5xl"}>{report ? formatPrice(report.expectedCents) : "—"}</p></div>
         <div className="space-y-1 text-sm tabular-nums text-dark-muted">
           <p>{cash ? (closed ? "Última sesión" : "Sesión actual") : "Sin sesión"}</p>
-          {report && <p>{formatPrice(report.openingCents)} + {formatPrice(report.totals.CASH)} − {formatPrice(report.expensesCents)}</p>}
+          {report && <p className="hidden sm:block">{formatPrice(report.openingCents)} + {formatPrice(report.totals.CASH)} − {formatPrice(report.expensesCents)}</p>}
         </div>
       </article>
-      <article className={bentoCard + " flex flex-col justify-between gap-3"}>
+      <PendingMetric analytics={analytics} alertCount={alertCount} className="sm:hidden" />
+      <article className={bentoCard + " col-span-2 flex flex-col justify-between gap-3 sm:col-span-1"}>
         <div><p className="text-sm font-semibold text-dark-muted">Diferencia de cuadre</p>
           <p className={cn(heroNumber, "mt-3", closed && report ? differenceTone(report.differenceCents) : "text-dark-muted")}>
             {closed && report ? formatPrice(report.differenceCents) : "—"}
@@ -62,12 +72,7 @@ export function CashKpis({ analytics, cash, period, alertCount }: {
       <Metric label="Transferencia" value={formatPrice(analytics.methods.TRANSFER)} />
       <Metric label="Efectivo" value={formatPrice(analytics.methods.CASH)} />
       <Metric label="Egresos" value={formatPrice(analytics.expenseCents)} />
-      <a href="#pending-payments" className={bentoCard + " col-span-2 space-y-2 hover:border-gold/50 lg:col-span-1"}>
-        <p className="text-sm font-medium text-amber-200">Por validar / alertas</p>
-        <p className={secondaryNumber}>{formatPrice(analytics.pendingCents)}</p>
-        <p className="text-sm tabular-nums text-dark-muted">{analytics.pendingCount} {analytics.pendingCount === 1 ? "cobro" : "cobros"} · {alertCount} {alertCount === 1 ? "alerta" : "alertas"}</p>
-        <p className="text-sm tabular-nums text-dark-muted">Disputados: {analytics.disputedCount} · {formatPrice(analytics.disputedCents)}</p>
-      </a>
+      <PendingMetric analytics={analytics} alertCount={alertCount} className="hidden sm:block sm:col-span-2 lg:col-span-1" />
     </div>
   </section>;
 }
