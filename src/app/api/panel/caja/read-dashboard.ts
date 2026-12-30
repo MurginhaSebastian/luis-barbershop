@@ -1,11 +1,11 @@
-import { and, desc, eq, gte, lt, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, isNull, lt, notExists, or, sql } from "drizzle-orm";
 import { cashAnalytics, cashPeriodDays, type CashPeriod } from "@/application/use-cases/billing/cash-bi";
 import { consolidateCash } from "@/application/use-cases/billing/cash";
 import { BillingError } from "@/application/use-cases/billing/contracts";
 import type { StaffSession } from "@/core/entities/staff-access";
 import { shopDateOf, shopDayRange } from "@/core/scheduling/availability";
 import type { Db } from "@/infrastructure/db/client";
-import { appointments, barbers, cashExpenses, cashSessions, servicePayments } from "@/infrastructure/db/schema";
+import { appointments, appointmentServices, barbers, cashExpenses, cashSessions, servicePayments } from "@/infrastructure/db/schema";
 import { DrizzleOwnerAlertRepository } from "@/infrastructure/db/repositories/owner-alert-repository";
 import { listUnpaidTurns } from "./read-payments";
 
@@ -42,13 +42,18 @@ async function readHistory(db: Db) {
 export async function loadCashDashboard(db: Db, actor: StaffSession, period: CashPeriod, now: Date) {
   if (actor.role !== "OWNER") throw new BillingError(403, "Solo OWNER puede consultar los indicadores de caja.");
   const days = cashPeriodDays(period, shopDateOf(now));
-  const [sessions, alerts, unpaid, history, staff] = await Promise.all([
+  const [sessions, alerts, unpaid, history, staff, unassigned] = await Promise.all([
     db.select().from(cashSessions).orderBy(desc(sql`${cashSessions.status} = 'OPEN'`), desc(cashSessions.openedAt)).limit(1),
     new DrizzleOwnerAlertRepository(db).list(actor),
     listUnpaidTurns(db, actor),
     period === "history" ? readHistory(db) : [],
     db.select({ staffId: barbers.id, name: barbers.name, area: barbers.area }).from(barbers)
       .where(and(eq(barbers.active, true), eq(barbers.isDemo, false))),
+    db.select({ total: count() }).from(appointments).where(and(eq(appointments.status, "COMPLETED"),
+      isNull(appointments.voidedAt), or(eq(appointments.needsServiceAssignment, true),
+        eq(appointments.isServicePendingDefinition, true),
+        notExists(db.select({ appointmentId: appointmentServices.appointmentId }).from(appointmentServices)
+          .where(eq(appointmentServices.appointmentId, appointments.id)))))),
   ]);
   const session = sessions[0];
   const [currentPayments, currentExpenses] = session ? await Promise.all([
@@ -67,11 +72,17 @@ export async function loadCashDashboard(db: Db, actor: StaffSession, period: Cas
     paymentRows(db, and(gte(servicePayments.createdAt, shopDayRange(days[0]).start), lt(servicePayments.createdAt, shopDayRange(days.at(-1)!).end))!),
     expenseRows(db, and(gte(cashExpenses.createdAt, shopDayRange(days[0]).start), lt(cashExpenses.createdAt, shopDayRange(days.at(-1)!).end))!),
   ]) : [currentPayments, currentExpenses];
+  const reviews = alerts.filter(alert => alert.kind === "short-cut").map(alert => ({
+    appointmentId: alert.subjectId, eventAt: alert.eventAt.toISOString(), professional: alert.professional, client: alert.client,
+  }));
   return {
     cash, unpaid, staff, analytics: cashAnalytics(payments, expenses, days),
-    reviews: alerts.filter(alert => alert.kind === "short-cut").map(alert => ({
-      appointmentId: alert.subjectId, eventAt: alert.eventAt.toISOString(), professional: alert.professional, client: alert.client,
-    })),
+    reviews,
+    inconsistencies: {
+      pending: currentPayments.filter(row => row.validationStatus === "PENDING_VALIDATION").length,
+      disputed: currentPayments.filter(row => row.validationStatus === "DISPUTED").length,
+      durationAlerts: reviews.length, withoutService: unassigned[0]?.total ?? 0,
+    },
     history: history.map(row => ({
       ...row, openedAt: row.openedAt.toISOString(), closedAt: row.closedAt?.toISOString() ?? null,
       expectedAmountCents: row.status === "OPEN" && cash?.id === row.id ? cash.report.expectedCents : row.expectedAmountCents,

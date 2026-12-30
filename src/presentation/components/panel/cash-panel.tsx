@@ -5,7 +5,7 @@ import { useRef, useState } from "react";
 import type { BillingCommand } from "@/application/use-cases/billing/contracts";
 import { STAFF_AREA_LABEL } from "@/core/entities/staff-access";
 import { formatPrice, formatTime12 } from "@/presentation/lib/format";
-import { methodLabels, moneyToCents, sendBilling, type CashView, type ShortReview } from "./billing-model";
+import { methodLabels, moneyToCents, sendBilling, shortReviewTitle, type CashInconsistencies, type CashView, type ShortReview } from "./billing-model";
 import { bentoCard, differenceLabel, differenceTone } from "./cash-dashboard/kpis";
 import { cn } from "@/presentation/lib/utils";
 import { CASH_REASON_THRESHOLD_CENTS, CASH_TOLERANCE_CENTS, requiresDifferenceReason } from "@/core/cash-reconciliation";
@@ -14,7 +14,7 @@ const input = "min-h-11 min-w-0 w-full rounded-xl border border-dark-outline bg-
 const primary = "min-h-11 w-full rounded-xl bg-gold px-4 py-2 font-semibold text-on-gold disabled:opacity-50 sm:w-auto";
 const secondary = "min-h-11 rounded-xl border border-dark-outline px-4 text-sm font-semibold disabled:opacity-50 hover:border-gold/50";
 
-export function CashPanel({ cash, reviews }: { cash: CashView | null; reviews: ShortReview[] }) {
+export function CashPanel({ cash, reviews, inconsistencies }: { cash: CashView | null; reviews: ShortReview[]; inconsistencies: CashInconsistencies }) {
   const router = useRouter();
   const locked = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -90,7 +90,7 @@ export function CashPanel({ cash, reviews }: { cash: CashView | null; reviews: S
           <h3 id="short-reviews" className="font-headline text-lg">Alertas de duración <span className="tabular-nums text-amber-200">({reviews.length})</span></h3>
           {!reviews.length && <p className="text-sm text-dark-muted">Sin alertas pendientes.</p>}
           {reviews.map(review => <div key={review.appointmentId + review.eventAt} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/30 p-3">
-            <div className="min-w-0 flex-1"><p className="break-words font-semibold">{review.professional} · {review.client}</p>
+            <div className="min-w-0 flex-1"><p className="break-words font-semibold">{shortReviewTitle(review)}</p>
               <p className="text-sm tabular-nums text-amber-200">Duración corta · {formatTime12(review.eventAt)}</p></div>
             <button type="button" className={secondary} disabled={busy} onClick={() => void execute(() => ({ type: "reviewShortDuration", appointmentId: review.appointmentId, eventAt: review.eventAt }), "Alerta revisada.")}>Marcar revisada</button>
           </div>)}
@@ -122,6 +122,14 @@ export function CashPanel({ cash, reviews }: { cash: CashView | null; reviews: S
         </section>
         <section id="cuadre" aria-labelledby="reconcile-title" className={bentoCard + " scroll-mt-24 space-y-4 border-gold/30"}>
           <header><h3 id="reconcile-title" className="font-headline text-xl">Cierre de caja</h3><p className="text-sm text-dark-muted">Conciliación del efectivo físico</p></header>
+          <div className="flex flex-wrap items-center gap-2" aria-label="Inconsistencias de caja">
+            {([
+              ["Pendientes", inconsistencies.pending], ["Disputados", inconsistencies.disputed],
+              ["Alertas duración", inconsistencies.durationAlerts], ["Sin servicio", inconsistencies.withoutService],
+            ] as const).filter(([, total]) => total > 0).map(([label, total]) =>
+              <span key={label} className="rounded-full border border-amber-500/30 bg-amber-400/5 px-3 py-1 text-xs tabular-nums text-amber-200">{label}: {total}</span>)}
+            {Object.values(inconsistencies).every(total => total === 0) && <span className="rounded-full border border-emerald-400/25 px-3 py-1 text-xs text-emerald-200">Sin inconsistencias</span>}
+          </div>
           {report ? <>
             <div className="rounded-2xl bg-dark-canvas p-4">
               <p className="text-sm font-medium text-dark-muted">Esperado</p>

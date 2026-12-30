@@ -49,6 +49,17 @@ export interface ShortReview {
   client: string;
 }
 
+export function shortReviewTitle(review: Pick<ShortReview, "professional" | "client">): string {
+  return (review.professional?.trim() || "Profesional") + " · " + (review.client?.trim() || "Sin cliente");
+}
+
+export interface CashInconsistencies {
+  pending: number;
+  disputed: number;
+  durationAlerts: number;
+  withoutService: number;
+}
+
 /** Convierte soles escritos por OWNER a céntimos enteros, sin redondear entrada inválida. */
 export function moneyToCents(raw: string): number {
   if (!/^\d+(?:[.,]\d{1,2})?$/.test(raw.trim())) throw new Error("Escribe un importe válido en soles.");

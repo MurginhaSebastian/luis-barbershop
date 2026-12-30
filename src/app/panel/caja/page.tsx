@@ -37,7 +37,7 @@ async function Caja({ searchParams }: Props) {
       <CashDistribution analytics={dashboard.analytics} />
       <CashTrend analytics={dashboard.analytics} period={period} />
       <CashRankings analytics={dashboard.analytics} staff={dashboard.staff} />
-      <CashPanel key={dashboard.cash?.id ?? "new"} cash={dashboard.cash} reviews={dashboard.reviews} />
+      <CashPanel key={dashboard.cash?.id ?? "new"} cash={dashboard.cash} reviews={dashboard.reviews} inconsistencies={dashboard.inconsistencies} />
       <UnpaidTurns turns={dashboard.unpaid} owner />
     </>}
     <AutoRefresh />
