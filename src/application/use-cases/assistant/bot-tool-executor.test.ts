@@ -140,8 +140,8 @@ function makeWorld() {
     });
     appointments.set(key, Appointment.restore({ ...a, status }));
   };
-  const executor = (moveIfCurrent?: (original: Appointment, target: TimeSlot) => Promise<boolean>) => {
-    const availability = new GetAvailableSlotsUseCase(deps);
+  const executor = (moveIfCurrent?: (original: Appointment, target: TimeSlot) => Promise<boolean>, closeDueTurns?: (now: Date, staffId?: string) => Promise<number>) => {
+    const availability = new GetAvailableSlotsUseCase({ ...deps, closeDueTurns });
     return new BotToolExecutor({
       ...deps,
       availability,
@@ -335,6 +335,25 @@ describe("consultar_huecos_dinamicos", () => {
     expect(await call("consultar_huecos_dinamicos", args)).toMatchObject({ ok: true, data: { requestedTimeAvailable: true } });
     w.appointments.set(id(68), Appointment.restore({ ...reservation, status: AppointmentStatus.COMPLETED }));
     expect(await call("consultar_huecos_dinamicos", args)).toMatchObject({ ok: true, data: { requestedTimeAvailable: true } });
+  });
+
+  test("autocierre antes de consultar huecos, sin bloquear dos veces ni mezclar áreas", async () => {
+    const spa = { id: id(88), name: "Spa", active: true, areas: ["spa"] as Barber["areas"] };
+    const active = await w.deps.barbers.findAllActive();
+    vi.spyOn(w.deps.barbers, "findAllActive").mockResolvedValue([...active, spa]);
+    w.book(id(89), OTHER, lima("10:00"), AppointmentStatus.IN_PROGRESS);
+    const turn = w.appointments.get(id(89))!;
+    const closeDue = vi.fn(async () => {
+      w.appointments.set(turn.id, Appointment.restore({ ...turn, status: AppointmentStatus.COMPLETED, autoClosed: true, needsServiceAssignment: true }));
+      return 1;
+    });
+    bot = w.executor(undefined, closeDue);
+    at("10:51");
+    const result = await call("consultar_huecos_dinamicos", { serviceIds: [CORTE], barberId: LUIS, date: "2026-11-12", time: "11:00" });
+    expect(result).toMatchObject({ ok: true, data: { requestedTimeAvailable: true } });
+    expect(closeDue).toHaveBeenCalledTimes(1);
+    expect(closeDue).toHaveBeenCalledWith(w.clock.now, LUIS);
+    expect(w.appointments.get(turn.id)?.needsServiceAssignment).toBe(true);
   });
 
   test("un servicio retirado es un error de negocio que el modelo puede explicar", async () => {

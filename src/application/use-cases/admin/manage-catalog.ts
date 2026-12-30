@@ -1,7 +1,7 @@
 import type { IAppointmentRepository } from "@/application/ports/repositories/appointment-repository";
 import type { IBarberRepository } from "@/application/ports/repositories/barber-repository";
 import type { IAdminProductRepository } from "@/application/ports/repositories/product-repository";
-import type { IAdminServiceRepository } from "@/application/ports/repositories/service-repository";
+import type { IAdminServiceRepository, ServiceGoalChange } from "@/application/ports/repositories/service-repository";
 import { assertBarberChange, assertValidBarber, assertValidProduct, assertValidService } from "@/core/catalog/rules";
 import type { Barber, Product, Service } from "@/core/entities/catalog";
 import { TimeSlot } from "@/core/entities/time-slot";
@@ -25,9 +25,10 @@ export class ManageCatalogUseCase {
   listProducts = () => this.deps.products.findAll();
   listBarbers = () => this.deps.barbers.findAll();
 
-  async saveService(input: Input<Service>): Promise<void> {
+  async saveService(input: Input<Service>, goal?: ServiceGoalChange): Promise<void> {
     assertValidService(input);
-    await this.deps.services.save(withId(input), Boolean(input.id));
+    if (goal) await this.deps.services.save(withId(input), Boolean(input.id), goal);
+    else await this.deps.services.save(withId(input), Boolean(input.id));
   }
 
   async saveProduct(input: Input<Product>): Promise<void> {

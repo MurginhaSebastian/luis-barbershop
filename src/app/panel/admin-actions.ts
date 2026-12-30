@@ -9,7 +9,7 @@ import { getUseCases } from "@/infrastructure/container";
 import type { AdminState } from "@/presentation/components/panel/admin-state";
 import { parseBarberForm, parseBlockForm, parseHoursForm, parseProductForm, parseServiceForm } from "./admin-schema";
 import { firstIssue, runAdmin as run } from "./run-admin";
-import { requirePanelSession } from "./session";
+import { requireOwner, requirePanelSession } from "./session";
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
@@ -17,6 +17,9 @@ export async function saveServiceAction(_prev: AdminState, form: FormData): Prom
   await requirePanelSession({ mutation: true });
   const parsed = parseServiceForm(form);
   if (!parsed.success) return firstIssue(parsed.error);
+  const goalValue = z.enum(["true", "false"]).optional().safeParse(form.has("countsForGoal") ? form.get("countsForGoal") : undefined);
+  if (!goalValue.success) return firstIssue(goalValue.error);
+  const goal = goalValue.data === undefined ? undefined : { countsForGoal: goalValue.data === "true", actor: await requireOwner() };
   return run(async () => {
     assertValidService(parsed.data);
     const { manageCatalog, manageSite } = getUseCases();
@@ -24,14 +27,16 @@ export async function saveServiceAction(_prev: AdminState, form: FormData): Prom
     const remove = form.get("removePhoto") === "on";
     const hasPhoto = file instanceof File && file.size > 0;
     if (!hasPhoto && !remove) {
-      await manageCatalog.saveService(parsed.data);
+      if (goal) await manageCatalog.saveService(parsed.data, goal);
+      else await manageCatalog.saveService(parsed.data);
       return { ok: "Guardado." };
     }
     if (hasPhoto && file.size > MAX_IMAGE_BYTES) return { error: "La foto pesa más de 5 MB." };
     const previous = parsed.data.id && (await manageCatalog.listServices()).find((s) => s.id === parsed.data.id)?.imageUrl;
     const imageUrl = hasPhoto ? await manageSite.store(new Uint8Array(await file.arrayBuffer())) : null;
     try {
-      await manageCatalog.saveService({ ...parsed.data, imageUrl });
+      if (goal) await manageCatalog.saveService({ ...parsed.data, imageUrl }, goal);
+      else await manageCatalog.saveService({ ...parsed.data, imageUrl });
     } catch (error) {
       await manageSite.discard(imageUrl);
       throw error;

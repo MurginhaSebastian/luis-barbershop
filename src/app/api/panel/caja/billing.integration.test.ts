@@ -1,0 +1,121 @@
+import { afterAll, beforeAll, expect, test } from "vitest";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { migrate } from "drizzle-orm/node-postgres/migrator";
+import * as schema from "@/infrastructure/db/schema";
+import type { Db } from "@/infrastructure/db/client";
+import { DrizzleServiceRepository } from "@/infrastructure/db/repositories/catalog-repositories";
+import { billingTransaction } from "./db";
+import { collect, requestCorrection } from "./payments";
+import { closeCash, expense, openCash, reviewShortDuration, validatePayment } from "./cash";
+import { setCountsForGoal } from "./catalog";
+import { replaceRule } from "./rules";
+import { calculateCompensation } from "@/core/compensation";
+import { listOwnPayments, listUnpaidTurns, readPaymentQuote } from "./read-payments";
+import { loadCashDashboard } from "./read-dashboard";
+
+// Base desechable creada exclusivamente para esta prueba. Nunca usa DATABASE_URL.
+const url = process.env.BILLING_TEST_DATABASE_URL;
+if (url) {
+  const parsed = new URL(url);
+  if (!["127.0.0.1", "localhost", "[::1]"].includes(parsed.hostname) || parsed.pathname !== "/billing_23b_test") {
+    throw new Error("Se requiere la base local desechable billing_23b_test.");
+  }
+}
+let db: Db;
+const id = () => crypto.randomUUID();
+const owner = { staffId: id(), role: "OWNER" as const, tokenVersion: 1 };
+const staff = { staffId: id(), role: "STAFF" as const, tokenVersion: 1 };
+const spa = { staffId: id(), role: "STAFF" as const, tokenVersion: 1 };
+const barberService = id(), spaService = id();
+const now = new Date("2026-12-28T15:00:00Z");
+const customerId = id();
+const rule = {
+  schemeType: "PERCENTAGE_ONLY" as const, baseAmountCents: 0,
+  goalMetric: "CONCILED_REVENUE" as const, goalBonusMode: "NONE" as const, goalTiers: [],
+  applyRetroactive: false, serviceCommissionPct: 50, productCommissionPct: 0,
+};
+
+beforeAll(async () => {
+  if (!url) return;
+  db = drizzle(url, { schema });
+  await migrate(db, { migrationsFolder: "src/infrastructure/db/migrations" });
+  const [existingOwner] = await db.select({ id: schema.barbers.id }).from(schema.barbers).where(eq(schema.barbers.isOwner, true));
+  owner.staffId = existingOwner.id;
+  await db.insert(schema.barbers).values([
+    { id: staff.staffId, name: "Barbería" },
+    { id: spa.staffId, name: "Spa", areas: ["spa"] },
+  ]);
+  await db.insert(schema.customers).values({ id: customerId, name: "Cliente" });
+}, 60000);
+afterAll(async () => { await db?.$client.end(); });
+
+test.skipIf(!url)("flujo transaccional de caja, catálogo, revisión y reglas históricas", async () => {
+  const catalog = new DrizzleServiceRepository(db);
+  await catalog.save({ id: barberService, name: "Servicio A", durationMinutes: 45, priceCents: 3000, active: true });
+  await catalog.save({ id: spaService, name: "Servicio B", durationMinutes: 30, priceCents: 2000, active: true, area: "spa" });
+  const turn = async (barberId: string, serviceId: string, name: string, priceCents: number, pending = false) => {
+    const appointmentId = id();
+    await db.insert(schema.appointments).values({
+      id: appointmentId, barberId, customerId, customerName: "Cliente",
+      startsAt: new Date(now.getTime() - 3600000), endsAt: now, completedAt: now,
+      status: "COMPLETED", autoClosed: pending, needsServiceAssignment: pending, shortDurationFlag: pending,
+    });
+    await db.insert(schema.appointmentServices).values({ appointmentId, position: 0, serviceId, name, priceCents, durationMinutes: 45 });
+    return appointmentId;
+  };
+  const barberTurn = await turn(staff.staffId, barberService, "Servicio A", 3000, true);
+  const spaTurn = await turn(spa.staffId, spaService, "Servicio B", 2000);
+  const session = await billingTransaction(db, owner, tx => openCash(tx, owner, { type: "open", openingCents: 1000 }, now));
+  await expect(billingTransaction(db, owner, tx => openCash(tx, owner, { type: "open", openingCents: 0 }, now))).rejects.toMatchObject({ status: 409 });
+  await expect(billingTransaction(db, staff, tx => collect(tx, staff, { type: "collect", appointmentId: barberTurn, method: "CASH" }, now))).rejects.toMatchObject({ status: 409 });
+  await expect(readPaymentQuote(db, staff, barberTurn)).rejects.toMatchObject({ status: 409 });
+  await expect(readPaymentQuote(db, staff, spaTurn)).rejects.toMatchObject({ status: 403 });
+  await db.update(schema.appointments).set({ needsServiceAssignment: false }).where(eq(schema.appointments.id, barberTurn));
+  expect(await readPaymentQuote(db, staff, barberTurn)).toEqual({ lines: [{ name: "Servicio A", amountCents: 3000 }], totalCents: 3000 });
+  expect((await listUnpaidTurns(db, staff)).map(turn => turn.appointmentId)).toEqual([barberTurn]);
+  expect(await listUnpaidTurns(db, owner)).toHaveLength(2);
+  const [first] = await billingTransaction(db, staff, tx => collect(tx, staff, { type: "collect", appointmentId: barberTurn, method: "CASH" }, now));
+  expect(first).toMatchObject({ validationStatus: "PENDING_VALIDATION", amountCents: 3000, countsForGoalSnapshot: true, cashSessionId: session.id });
+  await expect(loadCashDashboard(db, staff, "7d", now)).rejects.toMatchObject({ status: 403 });
+  const pendingDashboard = await loadCashDashboard(db, owner, "session", now);
+  expect(pendingDashboard.analytics).toMatchObject({ totalCents: 0, pendingCount: 1, pendingCents: 3000 });
+  expect(await listOwnPayments(db, staff)).toMatchObject([{ id: first.id, amountCents: 3000 }]);
+  expect(await listOwnPayments(db, spa)).toEqual([]);
+  await expect(readPaymentQuote(db, staff, barberTurn)).rejects.toMatchObject({ status: 409 });
+  expect(calculateCompensation(rule, [{ ...first, kind: "SERVICE", shortDurationPending: true }]).totalCents).toBe(0);
+  await expect(billingTransaction(db, staff, tx => collect(tx, staff, { type: "collect", appointmentId: barberTurn, method: "CASH" }, now))).rejects.toMatchObject({ status: 409 });
+  await billingTransaction(db, staff, tx => requestCorrection(tx, staff, { type: "requestCorrection", paymentId: first.id, reason: "Revisar" }));
+  await billingTransaction(db, owner, tx => setCountsForGoal(tx, owner, { type: "setCountsForGoal", serviceId: barberService, countsForGoal: false }));
+  await catalog.save({ id: barberService, name: "Editado", durationMinutes: 45, priceCents: 4000, active: true }, true, { countsForGoal: true, actor: owner });
+  expect(await db.query.services.findFirst({ where: eq(schema.services.id, barberService) })).toMatchObject({ name: "Editado", priceCents: 4000, countsForGoal: true });
+  expect(await catalog.delete(barberService, now)).toBe("archived");
+  expect(await db.query.servicePayments.findFirst({ where: eq(schema.servicePayments.id, first.id) })).toMatchObject({
+    serviceNameSnapshot: "Servicio A", amountCents: 3000, countsForGoalSnapshot: true,
+  });
+  await expect(billingTransaction(db, owner, tx => closeCash(tx, owner, { type: "close", countedCents: 0 }, now))).rejects.toMatchObject({ status: 409 });
+  await billingTransaction(db, owner, tx => validatePayment(tx, owner, { type: "validate", paymentId: first.id, decision: "approve" }, now));
+  await billingTransaction(db, owner, tx => reviewShortDuration(tx, owner, { type: "reviewShortDuration", appointmentId: barberTurn, eventAt: now.toISOString() }, now));
+  expect(await db.select().from(schema.ownerAlertReviews)).toHaveLength(1);
+  const [second] = await billingTransaction(db, owner, tx => collect(tx, owner, { type: "collect", appointmentId: spaTurn, method: "YAPE" }, now));
+  expect(second).toMatchObject({ validationStatus: "VERIFIED", cashSessionId: session.id });
+  await billingTransaction(db, owner, tx => expense(tx, owner, { type: "expense", expenseCents: 200, reason: "Insumos" }, now));
+  const closure = await billingTransaction(db, owner, tx => closeCash(tx, owner, { type: "close", countedCents: 3800 }, now));
+  expect(closure.report).toMatchObject({ totals: { CASH: 3000, YAPE: 2000, TRANSFER: 0 }, expectedCents: 3800, differenceCents: 0,
+    byArea: { BARBERIA: { CASH: 3000 }, SPA: { YAPE: 2000 } } });
+  const weeklyDashboard = await loadCashDashboard(db, owner, "7d", now);
+  expect(weeklyDashboard.analytics).toMatchObject({ totalCents: 5000, areas: { BARBERIA: 3000, SPA: 2000 }, expenseCents: 200 });
+  expect(weeklyDashboard.analytics.services.map(service => service.name)).toEqual(["Servicio A", "Servicio B"]);
+  const historyDashboard = await loadCashDashboard(db, owner, "history", now);
+  expect(historyDashboard.history).toMatchObject([{ id: session.id, status: "CLOSED", totalValidatedCents: 5000,
+    expectedAmountCents: 3800, countedAmountCents: 3800, differenceCents: 0 }]);
+  const command = { type: "replaceRule" as const, staffId: staff.staffId, effectiveFrom: "2026-12-28", payPeriod: "MONTHLY",
+    rule, showGoalProgressToStaff: false, pin: "482951" };
+  const previous = await billingTransaction(db, owner, tx => replaceRule(tx, owner, command, now));
+  await billingTransaction(db, owner, tx => replaceRule(tx, owner, { ...command, effectiveFrom: "2027-01-01", rule: { ...rule, serviceCommissionPct: 60 } }, now));
+  expect(await db.query.staffCompensationRules.findFirst({ where: eq(schema.staffCompensationRules.id, previous.id) })).toMatchObject({
+    effectiveTo: "2027-01-01", serviceCommissionPct: 50,
+  });
+  expect(await db.select().from(schema.auditLogs)).not.toHaveLength(0);
+  await expect(db.delete(schema.auditLogs)).rejects.toThrow();
+}, 30000);

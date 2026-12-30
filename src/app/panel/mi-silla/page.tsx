@@ -18,6 +18,8 @@ import { AgendaCalendar } from "@/presentation/components/panel/agenda-calendar"
 import { stationLinks } from "@/presentation/lib/station-links";
 import { shopDateOf } from "@/core/scheduling/availability";
 import { requireSession } from "../session";
+import { listOwnPayments, listUnpaidTurns } from "@/app/api/panel/caja/read-payments";
+import { OwnPayments, UnpaidTurns } from "@/presentation/components/panel/staff-payments";
 
 export const metadata: Metadata = { title: "Mi silla" };
 
@@ -41,13 +43,15 @@ async function StaffDay({ searchParams }: Pick<PageProps<"/panel/mi-silla">, "se
   const view = z.enum(["dia", "semana"]).catch("dia").parse(params.vista);
   const useCases = getUseCases();
   await useCases.closeDueTurns(now, staffId);
-  const [day, calendar, closure, waiting, capacity, projectedCapacity] = await Promise.all([
+  const [day, calendar, closure, waiting, capacity, projectedCapacity, unpaid, payments] = await Promise.all([
     useCases.getStationDay.execute(account, profile, now),
     useCases.getAgenda.executePersonal(account, date, view),
     useCases.earlyClosure.status(now),
     new DrizzleQueueRepository(getDb()).list(),
     new DrizzleCapacityRepository(getDb()).active(staffId, now),
     projectStationCapacity(getDb(), now),
+    listUnpaidTurns(getDb(), account),
+    listOwnPayments(getDb(), account),
   ]);
   if (!day) return null;
   const ownCapacity = new Map([...projectedCapacity].filter(([id]) => id === staffId));
@@ -62,6 +66,8 @@ async function StaffDay({ searchParams }: Pick<PageProps<"/panel/mi-silla">, "se
       </header>
       <EarlyClosure status={closure} />
       <StationCard day={day} asOf={now.getTime()} staff capacity={ownCapacity} capacityStopped={Boolean(capacity)} capacityStaffId={capacity?.staffId} waiting={[...waiting.filter((entry) => entry.staffId === staffId), ...waiting.filter((entry) => !entry.staffId && entry.area === area)]} />
+      <UnpaidTurns turns={unpaid} />
+      <OwnPayments payments={payments} />
       <QueueControls area={area} staffId={staffId} entries={waiting.filter((entry) => entry.staffId === staffId)}
         services={day.services} capacity={ownCapacity}
         enabled={day.isWithinBusinessHours && !capacity} allowDelete={account.allowStaffDeleteWaiting ?? true} />

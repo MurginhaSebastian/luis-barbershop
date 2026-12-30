@@ -14,6 +14,8 @@ export interface EditableField {
   options?: { value: string; label: string }[];
   multiple?: boolean;
   textarea?: boolean;
+  switch?: boolean;
+  defaultValue?: string;
 }
 
 export interface EditableItem {
@@ -30,7 +32,7 @@ type ListProps = { fields: EditableField[]; action: AdminAction };
 /** Ficha de un elemento. Campos controlados: un error al guardar no borra lo escrito. */
 export function ItemForm(props: ListProps & { item?: EditableItem; heading: string; onCancel?: () => void; photo?: PhotoValue }) {
   const { item, fields } = props;
-  const blank = Object.fromEntries(fields.map((f) => [f.name, f.options?.[0].value ?? ""]));
+  const blank = Object.fromEntries(fields.map((f) => [f.name, f.defaultValue ?? f.options?.[0].value ?? ""]));
   const [values, setValues] = useState(item?.values ?? blank);
   const [photoVersion, setPhotoVersion] = useState(0);
   const [active, setActive] = useState(item?.active ?? true);
@@ -64,7 +66,18 @@ export function ItemForm(props: ListProps & { item?: EditableItem; heading: stri
           const chosen = values[field.name].split(",");
           return (
             <div key={field.name} className={field.name === "name" || field.multiple || field.textarea ? "sm:col-span-3" : undefined}>
-              {field.multiple ? (
+              {field.switch ? (
+                <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
+                  <input type="hidden" name={field.name} value={values[field.name]} />
+                  <span className="relative inline-flex h-6 w-11 shrink-0">
+                    <input type="checkbox" role="switch" checked={values[field.name] === "true"} onChange={(event) => set(String(event.target.checked))} className="peer absolute inset-0 z-10 size-full cursor-pointer opacity-0" />
+                    <span aria-hidden="true" className="pointer-events-none flex size-full rounded-full border-2 border-transparent bg-border peer-checked:bg-primary peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary">
+                      <span className={`size-5 rounded-full bg-background transition-transform duration-150 motion-reduce:transition-none ${values[field.name] === "true" ? "translate-x-5" : ""}`} />
+                    </span>
+                  </span>
+                  {field.label}
+                </label>
+              ) : field.multiple ? (
                 <fieldset>
                   <legend className="mb-1 text-sm">{field.label}</legend>
                   <div className="flex flex-wrap gap-x-6">

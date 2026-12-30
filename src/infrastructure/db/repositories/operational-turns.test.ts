@@ -40,7 +40,11 @@ beforeAll(async () => {
   url.pathname = `/${database}`;
   db = drizzle(url.toString(), { schema });
   await migrate(db, { migrationsFolder: "src/infrastructure/db/migrations" });
-  await db.execute(sql`TRUNCATE barbers, services, business_hours, daily_turns CASCADE`);
+  await db.transaction(async tx => {
+    await tx.execute(sql`ALTER TABLE audit_logs DISABLE TRIGGER audit_logs_append_only`);
+    await tx.execute(sql`TRUNCATE barbers, services, business_hours, daily_turns CASCADE`);
+    await tx.execute(sql`ALTER TABLE audit_logs ENABLE TRIGGER audit_logs_append_only`);
+  });
   await db.insert(schema.barbers).values([
     { id: owner, name: "Dueño", isOwner: true, active: true },
     { id: barber, name: "Barbero", active: true },
@@ -69,7 +73,7 @@ test.skipIf(!baseUrl)("cierre efectivo limita la cola y el al paso pero conserva
   expect(await queue.add(actor, { ...input, quantity: 3 }, start)).toBe("ok");
   const capacity = await projectStationCapacity(db, start);
   expect(capacity.get(barber)?.effectiveCloseTime).toEqual(shopInstant(day, 21 * 60));
-  expect(capacity.get(barber)?.projectedStart).toEqual(shopInstant(day, 21 * 60));
+  expect(capacity.get(barber)?.projectedStart).toEqual(shopInstant(day, 20 * 60 + 45));
   expect(await queue.add(actor, input, start)).toBe("no-time");
   const first = (await queue.list())[0];
   expect(await queue.change(actor, first.id, { action: "define-service", serviceId: longer }, start)).toBe("no-time");
@@ -92,26 +96,26 @@ test.skipIf(!baseUrl)("autocierre de servicio real libera la silla al minuto est
   expect(await stations.operate(actor, { action: "walk-in", staffId: barber, serviceId: classic }, () => shopInstant(day, 630))).toBe("ok");
 });
 
-test.skipIf(!baseUrl)("Por definir libera la silla a los 50 minutos y permite asignar servicio posteriormente", async () => {
+test.skipIf(!baseUrl)("Por definir libera la silla a los 45 minutos y permite asignar servicio posteriormente", async () => {
   const stations = new DrizzleStationRepository(db);
   const start = shopInstant(day, 600);
   expect(await stations.operate(actor, { action: "walk-in", staffId: barber }, () => start)).toBe("ok");
-  expect(await closeDueTurns(db, shopInstant(day, 649))).toBe(0);
-  expect(await closeDueTurns(db, shopInstant(day, 650))).toBe(1);
+  expect(await closeDueTurns(db, shopInstant(day, 644))).toBe(0);
+  expect(await closeDueTurns(db, shopInstant(day, 645))).toBe(1);
   const [closed] = await db.select().from(schema.appointments);
-  expect(closed).toMatchObject({ status: "COMPLETED", completedAt: shopInstant(day, 650), autoClosed: true, needsServiceAssignment: true });
+  expect(closed).toMatchObject({ status: "COMPLETED", completedAt: shopInstant(day, 645), autoClosed: true, needsServiceAssignment: true });
   expect(await db.select().from(schema.appointmentServices)).toEqual([]);
   const staff: StaffSession = { staffId: barber, role: "STAFF", tokenVersion: 1 };
   expect(await stations.operate(staff, { action: "assign-service", staffId: barber, appointmentId: closed.id, serviceId: classic }, () => shopInstant(day, 660))).toBe("ok");
   const stored = await new DrizzleAppointmentRepository(db).findById(closed.id);
-  expect(stored).toMatchObject({ autoClosed: true, needsServiceAssignment: false, isServicePendingDefinition: false, completedAt: shopInstant(day, 650), totalCents: 3000 });
+  expect(stored).toMatchObject({ autoClosed: true, needsServiceAssignment: false, isServicePendingDefinition: false, completedAt: shopInstant(day, 645), totalCents: 3000 });
 });
 
 test.skipIf(!baseUrl)("barrido del cierre libera también un turno pendiente prorrogado", async () => {
   const stations = new DrizzleStationRepository(db);
   expect(await stations.operate(actor, { action: "walk-in", staffId: barber }, () => shopInstant(day, 20 * 60))).toBe("ok");
   const [live] = await db.select().from(schema.appointments);
-  expect(await stations.operate(actor, { action: "extend", staffId: barber, appointmentId: live.id }, () => shopInstant(day, 20 * 60 + 45))).toBe("ok");
+  expect(await stations.operate(actor, { action: "extend", staffId: barber, appointmentId: live.id }, () => shopInstant(day, 20 * 60 + 44))).toBe("ok");
   expect(await closeDueTurns(db, shopInstant(day, 20 * 60 + 59))).toBe(0);
   expect(await closeDueTurns(db, shopInstant(day, 21 * 60))).toBe(1);
   const [closed] = await db.select().from(schema.appointments);

@@ -1,11 +1,12 @@
 import { sql } from "drizzle-orm";
-import { bigserial, boolean, check, date, foreignKey, index, integer, jsonb, pgEnum, pgTable, primaryKey, smallint, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { bigserial, boolean, check, date, foreignKey, index, integer, jsonb, numeric, pgEnum, pgTable, primaryKey, smallint, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 import type { BookingDraft, PendingAction } from "@/infrastructure/assistant/conversation-memory";
 import type { IncomingMessage } from "@/application/ports/assistant";
 import type { ServiceArea } from "@/core/entities/catalog";
 import { STAFF_AREAS, STAFF_ROLES } from "@/core/entities/staff-access";
 import { APPOINTMENT_SOURCES } from "@/core/entities/appointment";
+import { SCHEME_TYPES, GOAL_METRICS, GOAL_BONUS_MODES, PAYMENT_METHODS, VALIDATION_STATUSES, type GoalTier } from "@/core/compensation";
 
 const instant = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 
@@ -80,6 +81,7 @@ export const services = pgTable(
     name: text().notNull(),
     durationMinutes: integer("duration_minutes").notNull(),
     priceCents: integer("price_cents").notNull(),
+    countsForGoal: boolean("counts_for_goal").notNull().default(true),
     active: boolean().notNull().default(true),
     imageUrl: text("image_url"),
     area: text().$type<ServiceArea>().notNull().default("barberia"),
@@ -329,3 +331,100 @@ export const ownerServiceAudits = pgTable("owner_service_audits", {
   before: jsonb(),
   after: jsonb().notNull(),
 });
+
+export const compensationScheme = pgEnum("compensation_scheme", SCHEME_TYPES);
+export const compensationGoalMetric = pgEnum("compensation_goal_metric", GOAL_METRICS);
+export const compensationBonusMode = pgEnum("compensation_bonus_mode", GOAL_BONUS_MODES);
+export const paymentMethod = pgEnum("payment_method", PAYMENT_METHODS);
+export const paymentValidationStatus = pgEnum("payment_validation_status", VALIDATION_STATUSES);
+export const cashSessionStatus = pgEnum("cash_session_status", ["OPEN", "CLOSED"]);
+
+export const staffCompensationRules = pgTable("staff_compensation_rules", {
+  id: uuid().primaryKey().defaultRandom(),
+  staffId: uuid("staff_id").notNull().references(() => barbers.id),
+  effectiveFrom: date("effective_from").notNull(),
+  effectiveTo: date("effective_to"),
+  schemeType: compensationScheme("scheme_type").notNull(),
+  payPeriod: text("pay_period").notNull(),
+  baseAmountCents: integer("base_amount_cents").notNull(),
+  goalMetric: compensationGoalMetric("goal_metric").notNull(),
+  goalBonusMode: compensationBonusMode("goal_bonus_mode").notNull(),
+  goalTiers: jsonb("goal_tiers").$type<GoalTier[]>().notNull(),
+  applyRetroactive: boolean("apply_retroactive").notNull().default(false),
+  serviceCommissionPct: numeric("service_commission_pct", { precision: 5, scale: 2, mode: "number" }).notNull(),
+  productCommissionPct: numeric("product_commission_pct", { precision: 5, scale: 2, mode: "number" }).notNull(),
+  showGoalProgressToStaff: boolean("show_goal_progress_to_staff").notNull().default(false),
+  createdByStaffId: uuid("created_by_staff_id").notNull().references(() => barbers.id),
+  createdAt: instant("created_at").notNull().defaultNow(),
+  updatedAt: instant("updated_at").notNull().defaultNow(),
+  notes: text(),
+}, (t) => [
+  uniqueIndex("staff_compensation_rules_start_idx").on(t.staffId, t.effectiveFrom),
+  check("staff_compensation_rules_dates", sql`${t.effectiveTo} is null or ${t.effectiveTo} > ${t.effectiveFrom}`),
+  check("staff_compensation_rules_amount", sql`${t.baseAmountCents} >= 0`),
+  check("staff_compensation_rules_commissions", sql`${t.serviceCommissionPct} between 0 and 100 and ${t.productCommissionPct} between 0 and 100`),
+  check("staff_compensation_rules_tiers", sql`jsonb_typeof(${t.goalTiers}) = 'array'`),
+  check("staff_compensation_rules_pay_period", sql`length(trim(${t.payPeriod})) > 0`),
+]);
+
+/** Una sola sesión abierta para todos los profesionales, independientemente del área. */
+export const cashSessions = pgTable("cash_sessions", {
+  id: uuid().primaryKey().defaultRandom(),
+  status: cashSessionStatus().notNull().default("OPEN"),
+  openedAt: instant("opened_at").notNull().defaultNow(),
+  openedByStaffId: uuid("opened_by_staff_id").notNull().references(() => barbers.id),
+  openingAmountCents: integer("opening_amount_cents").notNull(),
+  expectedAmountCents: integer("expected_amount_cents"),
+  countedAmountCents: integer("counted_amount_cents"),
+  differenceCents: integer("difference_cents").generatedAlwaysAs(sql`counted_amount_cents - expected_amount_cents`),
+  closedAt: instant("closed_at"),
+  closedByStaffId: uuid("closed_by_staff_id").references(() => barbers.id),
+}, (t) => [
+  uniqueIndex("cash_sessions_one_open_idx").on(t.status).where(sql`${t.status} = 'OPEN'`),
+  check("cash_sessions_amounts", sql`${t.openingAmountCents} >= 0 and ${t.countedAmountCents} >= 0`),
+  check("cash_sessions_closure", sql`(${t.status} = 'OPEN' and ${t.closedAt} is null and ${t.closedByStaffId} is null and ${t.countedAmountCents} is null) or (${t.status} = 'CLOSED' and ${t.closedAt} >= ${t.openedAt} and ${t.closedAt} is not null and ${t.closedByStaffId} is not null and ${t.expectedAmountCents} is not null and ${t.countedAmountCents} is not null)`),
+]);
+
+export const cashExpenses = pgTable("cash_expenses", {
+  id: uuid().primaryKey().defaultRandom(),
+  cashSessionId: uuid("cash_session_id").notNull().references(() => cashSessions.id),
+  amountCents: integer("amount_cents").notNull(),
+  description: text().notNull(),
+  createdByStaffId: uuid("created_by_staff_id").notNull().references(() => barbers.id),
+  createdAt: instant("created_at").notNull().defaultNow(),
+}, (t) => [
+  check("cash_expenses_amount", sql`${t.amountCents} > 0`),
+  index("cash_expenses_session_idx").on(t.cashSessionId),
+]);
+
+export const servicePayments = pgTable("service_payments", {
+  id: uuid().primaryKey().defaultRandom(),
+  appointmentId: uuid("appointment_id").notNull().references(() => appointments.id),
+  serviceId: uuid("service_id").references(() => services.id, { onDelete: "set null" }),
+  serviceNameSnapshot: text("service_name_snapshot").notNull(),
+  amountCents: integer("amount_cents").notNull(),
+  countsForGoalSnapshot: boolean("counts_for_goal_snapshot").notNull(),
+  method: paymentMethod().notNull(),
+  validationStatus: paymentValidationStatus("validation_status").notNull().default("PENDING_VALIDATION"),
+  collectedByStaffId: uuid("collected_by_staff_id").notNull().references(() => barbers.id),
+  validatedByStaffId: uuid("validated_by_staff_id").references(() => barbers.id),
+  validatedAt: instant("validated_at"),
+  cashSessionId: uuid("cash_session_id").references(() => cashSessions.id),
+  createdAt: instant("created_at").notNull().defaultNow(),
+}, (t) => [
+  check("service_payments_amount", sql`${t.amountCents} >= 0`),
+  check("service_payments_validation", sql`(${t.validatedByStaffId} is null) = (${t.validatedAt} is null) and (${t.validationStatus} <> 'VERIFIED' or ${t.validatedAt} is not null)`),
+  index("service_payments_appointment_idx").on(t.appointmentId),
+  index("service_payments_cash_session_idx").on(t.cashSessionId),
+]);
+
+export const auditLogs = pgTable("audit_logs", {
+  id: uuid().primaryKey().defaultRandom(),
+  actorId: uuid("actor_id").notNull().references(() => barbers.id),
+  action: text().notNull(),
+  subjectType: text("subject_type").notNull(),
+  subjectId: uuid("subject_id").notNull(),
+  before: jsonb(),
+  after: jsonb(),
+  createdAt: instant("created_at").notNull().defaultNow(),
+}, (t) => [index("audit_logs_subject_idx").on(t.subjectType, t.subjectId)]);

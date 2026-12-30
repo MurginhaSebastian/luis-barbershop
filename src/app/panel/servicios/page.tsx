@@ -43,6 +43,7 @@ async function Services() {
         { name: "durationMinutes", label: "Duración (minutos)", inputMode: "numeric", hint: "De 5 en 5, hasta 300." },
         { name: "price", label: "Precio (S/)", inputMode: "decimal" },
         { name: "area", label: "Área", options: areaOptions },
+        { name: "countsForGoal", label: "Cuenta para meta de bono", switch: true, defaultValue: "true" },
       ]}
       items={services.map((s) => {
         const area = s.area ?? "barberia";
@@ -56,7 +57,7 @@ async function Services() {
           badge: { label: area === "spa" ? "Spa" : "Barbería", tone: area === "spa" ? "spa" : "dark" },
           group: area,
           active: s.active,
-          values: { name: s.name, description: s.description ?? "", durationMinutes: String(s.durationMinutes), price: (s.priceCents / 100).toFixed(2), area },
+          values: { name: s.name, description: s.description ?? "", durationMinutes: String(s.durationMinutes), price: (s.priceCents / 100).toFixed(2), area, countsForGoal: String(s.countsForGoal ?? true) },
         };
       })}
     />

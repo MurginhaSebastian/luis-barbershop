@@ -1,0 +1,80 @@
+import { and, desc, eq, gte, lt, sql } from "drizzle-orm";
+import { cashAnalytics, cashPeriodDays, type CashPeriod } from "@/application/use-cases/billing/cash-bi";
+import { consolidateCash } from "@/application/use-cases/billing/cash";
+import { BillingError } from "@/application/use-cases/billing/contracts";
+import type { StaffSession } from "@/core/entities/staff-access";
+import { shopDateOf, shopDayRange } from "@/core/scheduling/availability";
+import type { Db } from "@/infrastructure/db/client";
+import { appointments, barbers, cashExpenses, cashSessions, servicePayments } from "@/infrastructure/db/schema";
+import { DrizzleOwnerAlertRepository } from "@/infrastructure/db/repositories/owner-alert-repository";
+import { listUnpaidTurns } from "./read-payments";
+
+async function paymentRows(db: Db, where: ReturnType<typeof eq>) {
+  const rows = await db.select({
+    id: servicePayments.id, appointmentId: servicePayments.appointmentId,
+    serviceNameSnapshot: servicePayments.serviceNameSnapshot, amountCents: servicePayments.amountCents,
+    method: servicePayments.method, validationStatus: servicePayments.validationStatus, createdAt: servicePayments.createdAt,
+    staffId: appointments.barberId, staffName: barbers.name, turnArea: appointments.turnArea, staffArea: barbers.area,
+  }).from(servicePayments).innerJoin(appointments, eq(appointments.id, servicePayments.appointmentId))
+    .innerJoin(barbers, eq(barbers.id, appointments.barberId)).where(where)
+    .orderBy(desc(servicePayments.createdAt));
+  return rows.map(row => ({ ...row, area: row.turnArea ?? row.staffArea }));
+}
+
+function expenseRows(db: Db, where: ReturnType<typeof eq>) {
+  return db.select({ id: cashExpenses.id, amountCents: cashExpenses.amountCents, description: cashExpenses.description,
+    createdAt: cashExpenses.createdAt, staffName: barbers.name })
+    .from(cashExpenses).innerJoin(barbers, eq(barbers.id, cashExpenses.createdByStaffId))
+    .where(where).orderBy(desc(cashExpenses.createdAt));
+}
+
+async function readHistory(db: Db) {
+  return db.select({
+    id: cashSessions.id, status: cashSessions.status, openedAt: cashSessions.openedAt, closedAt: cashSessions.closedAt,
+    expectedAmountCents: cashSessions.expectedAmountCents, countedAmountCents: cashSessions.countedAmountCents,
+    differenceCents: cashSessions.differenceCents,
+    totalValidatedCents: sql<number>`coalesce(sum(${servicePayments.amountCents}), 0)`.mapWith(Number),
+  }).from(cashSessions).leftJoin(servicePayments, and(eq(servicePayments.cashSessionId, cashSessions.id), eq(servicePayments.validationStatus, "VERIFIED")))
+    .groupBy(cashSessions.id).orderBy(desc(cashSessions.openedAt));
+}
+
+/** Lectura exclusiva de OWNER; la identidad se obtiene de la sesión del panel. */
+export async function loadCashDashboard(db: Db, actor: StaffSession, period: CashPeriod, now: Date) {
+  if (actor.role !== "OWNER") throw new BillingError(403, "Solo OWNER puede consultar los indicadores de caja.");
+  const days = cashPeriodDays(period, shopDateOf(now));
+  const [sessions, alerts, unpaid, history, staff] = await Promise.all([
+    db.select().from(cashSessions).orderBy(desc(sql`${cashSessions.status} = 'OPEN'`), desc(cashSessions.openedAt)).limit(1),
+    new DrizzleOwnerAlertRepository(db).list(actor),
+    listUnpaidTurns(db, actor),
+    period === "history" ? readHistory(db) : [],
+    db.select({ staffId: barbers.id, name: barbers.name, area: barbers.area }).from(barbers)
+      .where(and(eq(barbers.active, true), eq(barbers.isDemo, false))),
+  ]);
+  const session = sessions[0];
+  const [currentPayments, currentExpenses] = session ? await Promise.all([
+    paymentRows(db, eq(servicePayments.cashSessionId, session.id)),
+    expenseRows(db, eq(cashExpenses.cashSessionId, session.id)),
+  ]) : [[], []];
+  const cash = session ? {
+    id: session.id, status: session.status, openedAt: session.openedAt.toISOString(),
+    closedAt: session.closedAt?.toISOString() ?? null,
+    pending: currentPayments.filter(row => row.validationStatus === "PENDING_VALIDATION"),
+    expenses: currentExpenses.map(expense => ({ ...expense, createdAt: expense.createdAt.toISOString() })),
+    report: consolidateCash(session.openingAmountCents, currentExpenses.reduce((sum, row) => sum + row.amountCents, 0),
+      session.countedAmountCents ?? 0, currentPayments.filter(row => row.validationStatus !== "PENDING_VALIDATION")),
+  } : null;
+  const [payments, expenses] = days.length ? await Promise.all([
+    paymentRows(db, and(gte(servicePayments.createdAt, shopDayRange(days[0]).start), lt(servicePayments.createdAt, shopDayRange(days.at(-1)!).end))!),
+    expenseRows(db, and(gte(cashExpenses.createdAt, shopDayRange(days[0]).start), lt(cashExpenses.createdAt, shopDayRange(days.at(-1)!).end))!),
+  ]) : [currentPayments, currentExpenses];
+  return {
+    cash, unpaid, staff, analytics: cashAnalytics(payments, expenses, days),
+    reviews: alerts.filter(alert => alert.kind === "short-cut").map(alert => ({
+      appointmentId: alert.subjectId, eventAt: alert.eventAt.toISOString(), professional: alert.professional, client: alert.client,
+    })),
+    history: history.map(row => ({
+      ...row, openedAt: row.openedAt.toISOString(), closedAt: row.closedAt?.toISOString() ?? null,
+      expectedAmountCents: row.status === "OPEN" && cash?.id === row.id ? cash.report.expectedCents : row.expectedAmountCents,
+    })),
+  };
+}

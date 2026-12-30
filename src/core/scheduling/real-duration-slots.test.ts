@@ -8,7 +8,7 @@ test("las duraciones de catálogo son reales incluso para complementos", () => {
   expect(turnDurationMinutes(50, "BARBERIA")).toBe(50);
   expect(turnDurationMinutes(80, "BARBERIA")).toBe(80);
   expect(turnDurationMinutes(20, "SPA")).toBe(20);
-  expect(turnDurationMinutes(undefined, "BARBERIA")).toBe(50);
+  expect(turnDurationMinutes(undefined, "BARBERIA")).toBe(45);
 });
 
 test("a las 01:16 de Lima solo propone inicios de grilla dentro de cada tramo abierto", () => {

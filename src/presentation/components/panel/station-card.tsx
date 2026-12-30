@@ -15,6 +15,7 @@ import { turnDeadline } from "@/core/scheduling/turn-autoclose";
 import { turnDurationMinutes } from "@/core/scheduling/turn-duration";
 import type { StationCapacity, WaitingEntry } from "@/core/scheduling/waiting-queue";
 import { queueCapacityFeedback } from "@/presentation/lib/queue-capacity";
+import { PaymentModal } from "./staff-payments";
 
 const sourceLabels: Record<AppointmentSource, string> = {
   WHATSAPP: "WhatsApp", PANEL: "Panel", WALK_IN: "Al paso", LEGACY: "Canal sin registrar",
@@ -64,6 +65,7 @@ export function StationCard({ day, asOf, staff, waiting = [], capacity, capacity
   const [offerNext, setOfferNext] = useState(false);
   const [busy, setBusy] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
+  const [chargeId, setChargeId] = useState<string | null>(null);
   const [clock, setClock] = useState(asOf);
   const locked = useRef(false);
 
@@ -93,6 +95,7 @@ export function StationCard({ day, asOf, staff, waiting = [], capacity, capacity
       finishDialog.current?.close();
       setServiceId("");
       setName("");
+      if (staff && (command.action === "finish" || command.action === "assign-service")) setChargeId(command.appointmentId);
       if (command.action === "finish" && waiting.length) {
         setNotice("Atención terminada. Hay clientes en espera. Puedes sentar al siguiente.");
         setOfferNext(true);
@@ -198,6 +201,7 @@ export function StationCard({ day, asOf, staff, waiting = [], capacity, capacity
       )}
       {canOperate && day.pendingAssignments.length > 0 && <section className="space-y-2 rounded-lg border border-dark-outline p-3" aria-label="Servicios pendientes">
         <h3 className="text-sm font-semibold text-amber-200">Servicios pendientes ({day.pendingAssignments.length})</h3>
+        {staff && <p className="text-xs text-dark-muted">Asigna el servicio real antes de registrar el cobro.</p>}
         {day.pendingAssignments.map((item) => <div key={item.id} className="space-y-1 border-t border-dark-outline pt-2">
           <p className="text-sm">{item.customerName} · {new Intl.DateTimeFormat("es-PE", { timeZone: "America/Lima", day: "numeric", month: "short" }).format(item.start)} {shopTime(item.start)}</p>
           <div className="flex gap-2"><select aria-label={`Servicio de ${item.customerName}`} value={pendingServices[item.id] ?? ""} onChange={(event) => setPendingServices((values) => ({ ...values, [item.id]: event.target.value }))} className="min-w-0 flex-1 rounded border border-dark-outline bg-dark-canvas p-2 text-sm"><option value="">Elige servicio</option>{services.map((service) => <option key={service.id} value={service.id}>{service.name}</option>)}</select><button type="button" disabled={busy || !pendingServices[item.id]} className="rounded border border-dark-outline px-2 text-sm disabled:opacity-50" onClick={() => void operate({ action: "assign-service", staffId, appointmentId: item.id, serviceId: pendingServices[item.id] })}>Guardar</button></div>
@@ -212,6 +216,7 @@ export function StationCard({ day, asOf, staff, waiting = [], capacity, capacity
         <div className="flex gap-2"><button type="button" disabled={busy} className="min-h-10 rounded-lg border border-gold px-3 text-sm text-gold disabled:opacity-50" onClick={seatNext}>Sentar ahora</button><button type="button" className="min-h-10 px-3 text-sm" onClick={() => setOfferNext(false)}>Dejar libre</button></div>
       </div>}
       {error && !modalOpen && <p role="alert" className="text-sm text-red-200">{error}</p>}
+      {staff && <PaymentModal appointmentId={chargeId} onClose={() => setChargeId(null)} onPaid={() => { setChargeId(null); setNotice("Cobro registrado. Pendiente de validación."); }} />}
       {canOperate && <dialog ref={dialog} aria-labelledby={titleId} onClose={() => { setModalOpen(false); setError(""); }}
         className="m-auto max-h-[85dvh] w-[min(94vw,34rem)] overflow-y-auto rounded-xl border border-dark-outline bg-dark-elevated p-5 text-on-dark-elevated backdrop:bg-black/70">
         <form className="space-y-4" onSubmit={(event) => {

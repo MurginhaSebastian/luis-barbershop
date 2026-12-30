@@ -30,7 +30,11 @@ beforeAll(async () => {
   url.pathname = `/${database}`;
   db = drizzle(url.toString(), { schema });
   await migrate(db, { migrationsFolder: "src/infrastructure/db/migrations" });
-  await db.execute(sql`TRUNCATE barbers, capacity_restrictions CASCADE`);
+  await db.transaction(async tx => {
+    await tx.execute(sql`ALTER TABLE audit_logs DISABLE TRIGGER audit_logs_append_only`);
+    await tx.execute(sql`TRUNCATE barbers, capacity_restrictions CASCADE`);
+    await tx.execute(sql`ALTER TABLE audit_logs ENABLE TRIGGER audit_logs_append_only`);
+  });
   await db.insert(schema.barbers).values([
     { id: barber, name: "Barbero A" }, { id: otherBarber, name: "Barbero B" }, { id: spa, name: "Especialista SPA", areas: ["spa"] },
   ]);
