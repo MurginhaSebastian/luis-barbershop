@@ -121,7 +121,7 @@ function RuleForm({ person, today, onClose }: { person: PayProfessional; today: 
     finally { locked.current = false; setBusy(false); }
   }
 
-  return <form aria-label="Configurar pago" className="max-h-[85dvh] space-y-4 overflow-y-auto rounded-xl border border-dark-outline bg-dark-elevated p-4 text-on-dark-elevated sm:p-5"
+  return <form aria-label="Configurar pago" className="max-h-[85dvh] space-y-4 overflow-y-auto overscroll-contain scroll-py-4 rounded-xl border border-dark-outline bg-dark-elevated p-4 text-on-dark-elevated sm:p-5"
     onSubmit={event => { event.preventDefault(); void save(new FormData(event.currentTarget)); }}>
     <header className="flex items-center justify-between gap-3"><div><h3 className="font-headline text-xl">Configurar pago</h3><p className="text-sm text-dark-muted">{person.name}</p></div><button type="button" className={secondary} disabled={busy} onClick={onClose}>Cerrar</button></header>
     <div className="grid gap-3 sm:grid-cols-2">
@@ -157,7 +157,10 @@ function RuleForm({ person, today, onClose }: { person: PayProfessional; today: 
       </label>
     </fieldset>
     <label className="block text-sm">Notas<textarea name="notes" rows={2} maxLength={500} defaultValue={latest?.notes ?? ""} className={field} /></label>
-    <label className="block text-sm">PIN de dueño (6 dígitos)<input name="pin" type="password" inputMode="numeric" pattern="[0-9]{6}" minLength={6} maxLength={6} autoComplete="off" required className={field} /></label>
+    <label htmlFor={`rule-pin-${person.id}`} className="block text-sm">PIN de dueño (6 dígitos)
+      <input id={`rule-pin-${person.id}`} name="pin" type="password" inputMode="numeric" pattern="[0-9]{6}" minLength={6} maxLength={6} autoComplete="off" required placeholder="6 dígitos"
+        className="mt-2 block min-h-11 h-12 w-full rounded-lg border border-dark-outline bg-dark-canvas px-3 text-on-dark-canvas placeholder:text-dark-muted ring-1 ring-gold/35 focus-visible:outline-2 focus-visible:outline-gold" />
+    </label>
     <p className="text-xs text-dark-muted">Se conserva la regla anterior y se crea una nueva vigencia.</p>
     {error && <p role="alert" className="text-sm text-red-200">{error}</p>}
     <button type="submit" disabled={busy} className={primary + " w-full"}>{busy ? "Guardando…" : "Guardar nueva regla"}</button>

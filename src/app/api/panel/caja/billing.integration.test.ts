@@ -102,18 +102,18 @@ test.skipIf(!url)("flujo transaccional de caja, catálogo, revisión y reglas hi
   const [second] = await billingTransaction(db, owner, tx => collect(tx, owner, { type: "collect", appointmentId: spaTurn, method: "YAPE" }, now));
   expect(second).toMatchObject({ validationStatus: "VERIFIED", cashSessionId: session.id });
   await billingTransaction(db, owner, tx => expense(tx, owner, { type: "expense", expenseCents: 200, reason: "Insumos" }, now));
-  await expect(billingTransaction(db, owner, tx => closeCash(tx, owner, { type: "close", countedCents: 4001 }, now))).rejects.toMatchObject({ status: 400 });
-  const closure = await billingTransaction(db, owner, tx => closeCash(tx, owner, { type: "close", countedCents: 4001, differenceReason: "Redondeo del conteo" }, now));
-  expect(closure.report).toMatchObject({ totals: { CASH: 3000, YAPE: 2000, TRANSFER: 0 }, expectedCents: 3800, differenceCents: 201,
+  await expect(billingTransaction(db, owner, tx => closeCash(tx, owner, { type: "close", countedCents: 4301 }, now))).rejects.toMatchObject({ status: 400 });
+  const closure = await billingTransaction(db, owner, tx => closeCash(tx, owner, { type: "close", countedCents: 4301, differenceReason: "Redondeo del conteo" }, now));
+  expect(closure.report).toMatchObject({ totals: { CASH: 3000, YAPE: 2000, TRANSFER: 0 }, expectedCents: 3800, differenceCents: 501,
     byArea: { BARBERIA: { CASH: 3000 }, SPA: { YAPE: 2000 } } });
   const weeklyDashboard = await loadCashDashboard(db, owner, "7d", now);
   expect(weeklyDashboard.analytics).toMatchObject({ totalCents: 5000, areas: { BARBERIA: 3000, SPA: 2000 }, expenseCents: 200 });
   expect(weeklyDashboard.analytics.services.map(service => service.name)).toEqual(["Servicio A", "Servicio B"]);
   const historyDashboard = await loadCashDashboard(db, owner, "history", now);
   expect(historyDashboard.history).toMatchObject([{ id: session.id, status: "CLOSED", totalValidatedCents: 5000,
-    expectedAmountCents: 3800, countedAmountCents: 4001, differenceCents: 201 }]);
+    expectedAmountCents: 3800, countedAmountCents: 4301, differenceCents: 501 }]);
   const closeAudit = await db.select().from(schema.auditLogs).where(eq(schema.auditLogs.action, "CASH_CLOSED"));
-  expect(closeAudit).toMatchObject([{ after: { differenceCents: 201, differenceReason: "Redondeo del conteo" } }]);
+  expect(closeAudit).toMatchObject([{ after: { differenceCents: 501, differenceReason: "Redondeo del conteo" } }]);
   const command = { type: "replaceRule" as const, staffId: staff.staffId, effectiveFrom: "2026-12-28", payPeriod: "MONTHLY",
     rule, showGoalProgressToStaff: false, pin: "482951" };
   const previous = await billingTransaction(db, owner, tx => replaceRule(tx, owner, command, now));

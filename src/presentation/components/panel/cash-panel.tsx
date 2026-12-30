@@ -8,7 +8,7 @@ import { formatPrice, formatTime12 } from "@/presentation/lib/format";
 import { methodLabels, moneyToCents, sendBilling, shortReviewTitle, type CashInconsistencies, type CashView, type ShortReview } from "./billing-model";
 import { bentoCard, differenceLabel, differenceTone } from "./cash-dashboard/kpis";
 import { cn } from "@/presentation/lib/utils";
-import { CASH_REASON_THRESHOLD_CENTS, CASH_TOLERANCE_CENTS, requiresDifferenceReason } from "@/core/cash-reconciliation";
+import { CASH_TOLERANCE_CENTS, requiresDifferenceReason } from "@/core/cash-reconciliation";
 
 const input = "min-h-11 min-w-0 w-full rounded-xl border border-dark-outline bg-dark-canvas px-3 text-on-dark-canvas focus-visible:outline-2 focus-visible:outline-gold";
 const primary = "min-h-11 w-full rounded-xl bg-gold px-4 py-2 font-semibold text-on-gold disabled:opacity-50 sm:w-auto";
@@ -148,7 +148,7 @@ export function CashPanel({ cash, reviews, inconsistencies }: { cash: CashView |
                   {difference === null ? "—" : formatPrice(difference)}
                 </p>
                 <p className="mt-2 text-sm text-dark-muted">{difference === null ? "Escribe el efectivo contado" : differenceLabel(difference)}</p>
-                <p className="mt-1 text-xs text-dark-muted">Tolerancia: ± {formatPrice(CASH_TOLERANCE_CENTS)} · Motivo desde más de {formatPrice(CASH_REASON_THRESHOLD_CENTS)}</p>
+                <p className="mt-1 text-xs text-dark-muted">Tolerancia: ± {formatPrice(CASH_TOLERANCE_CENTS)} · Motivo obligatorio fuera de tolerancia</p>
               </div>
               {reasonRequired && <label className="block text-sm">Motivo del descuadre<input name="differenceReason" required maxLength={200} className={input + " mt-1"} /></label>}
               {cash.pending.length > 0 && <div className="space-y-2 rounded-xl border border-amber-500/25 bg-amber-400/5 p-3 text-sm text-amber-200">
