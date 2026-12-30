@@ -65,7 +65,7 @@ export function CashKpis({ analytics, cash, period, alertCount }: {
       <a href="#pending-payments" className={bentoCard + " col-span-2 space-y-2 hover:border-gold/50 lg:col-span-1"}>
         <p className="text-sm font-medium text-amber-200">Por validar / alertas</p>
         <p className={secondaryNumber}>{formatPrice(analytics.pendingCents)}</p>
-        <p className="text-sm tabular-nums text-dark-muted">{analytics.pendingCount} cobros · {alertCount} alertas</p>
+        <p className="text-sm tabular-nums text-dark-muted">{analytics.pendingCount} {analytics.pendingCount === 1 ? "cobro" : "cobros"} · {alertCount} {alertCount === 1 ? "alerta" : "alertas"}</p>
         <p className="text-sm tabular-nums text-dark-muted">Disputados: {analytics.disputedCount} · {formatPrice(analytics.disputedCents)}</p>
       </a>
     </div>

@@ -72,6 +72,9 @@ export async function loadCashDashboard(db: Db, actor: StaffSession, period: Cas
     reviews: alerts.filter(alert => alert.kind === "short-cut").map(alert => ({
       appointmentId: alert.subjectId, eventAt: alert.eventAt.toISOString(), professional: alert.professional, client: alert.client,
     })),
-    history: history.map(row => ({ ...row, openedAt: row.openedAt.toISOString(), closedAt: row.closedAt?.toISOString() ?? null })),
+    history: history.map(row => ({
+      ...row, openedAt: row.openedAt.toISOString(), closedAt: row.closedAt?.toISOString() ?? null,
+      expectedAmountCents: row.status === "OPEN" && cash?.id === row.id ? cash.report.expectedCents : row.expectedAmountCents,
+    })),
   };
 }

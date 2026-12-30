@@ -12,6 +12,7 @@ import { setCountsForGoal } from "./catalog";
 import { replaceRule } from "./rules";
 import { calculateCompensation } from "@/core/compensation";
 import { listOwnPayments, listUnpaidTurns, readPaymentQuote } from "./read-payments";
+import { loadCashDashboard } from "./read-dashboard";
 
 // Base desechable creada exclusivamente para esta prueba. Nunca usa DATABASE_URL.
 const url = process.env.BILLING_TEST_DATABASE_URL;
@@ -76,6 +77,9 @@ test.skipIf(!url)("flujo transaccional de caja, catálogo, revisión y reglas hi
   expect(await listUnpaidTurns(db, owner)).toHaveLength(2);
   const [first] = await billingTransaction(db, staff, tx => collect(tx, staff, { type: "collect", appointmentId: barberTurn, method: "CASH" }, now));
   expect(first).toMatchObject({ validationStatus: "PENDING_VALIDATION", amountCents: 3000, countsForGoalSnapshot: true, cashSessionId: session.id });
+  await expect(loadCashDashboard(db, staff, "7d", now)).rejects.toMatchObject({ status: 403 });
+  const pendingDashboard = await loadCashDashboard(db, owner, "session", now);
+  expect(pendingDashboard.analytics).toMatchObject({ totalCents: 0, pendingCount: 1, pendingCents: 3000 });
   expect(await listOwnPayments(db, staff)).toMatchObject([{ id: first.id, amountCents: 3000 }]);
   expect(await listOwnPayments(db, spa)).toEqual([]);
   await expect(readPaymentQuote(db, staff, barberTurn)).rejects.toMatchObject({ status: 409 });
@@ -99,6 +103,12 @@ test.skipIf(!url)("flujo transaccional de caja, catálogo, revisión y reglas hi
   const closure = await billingTransaction(db, owner, tx => closeCash(tx, owner, { type: "close", countedCents: 3800 }, now));
   expect(closure.report).toMatchObject({ totals: { CASH: 3000, YAPE: 2000, TRANSFER: 0 }, expectedCents: 3800, differenceCents: 0,
     byArea: { BARBERIA: { CASH: 3000 }, SPA: { YAPE: 2000 } } });
+  const weeklyDashboard = await loadCashDashboard(db, owner, "7d", now);
+  expect(weeklyDashboard.analytics).toMatchObject({ totalCents: 5000, areas: { BARBERIA: 3000, SPA: 2000 }, expenseCents: 200 });
+  expect(weeklyDashboard.analytics.services.map(service => service.name)).toEqual(["Servicio A", "Servicio B"]);
+  const historyDashboard = await loadCashDashboard(db, owner, "history", now);
+  expect(historyDashboard.history).toMatchObject([{ id: session.id, status: "CLOSED", totalValidatedCents: 5000,
+    expectedAmountCents: 3800, countedAmountCents: 3800, differenceCents: 0 }]);
   const command = { type: "replaceRule" as const, staffId: staff.staffId, effectiveFrom: "2026-12-28", payPeriod: "MONTHLY",
     rule, showGoalProgressToStaff: false, pin: "482951" };
   const previous = await billingTransaction(db, owner, tx => replaceRule(tx, owner, command, now));

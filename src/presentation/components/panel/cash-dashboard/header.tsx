@@ -35,6 +35,7 @@ export function CashHeader({ period, cash }: {
         Pagos y equipo <ChevronRight aria-hidden="true" className="size-4" />
       </Link>
     </div>
+    <div className="flex min-w-0 flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
     <nav aria-label="Periodo de caja" className="grid w-full min-w-0 grid-cols-2 gap-1 rounded-2xl border border-dark-outline bg-dark-elevated p-1 sm:w-fit sm:grid-cols-4">
       {periods.map(({ id, label }) => <Link key={id} href={id === "session" ? "/panel/caja" : "/panel/caja?periodo=" + id}
         aria-current={period === id ? "page" : undefined}
@@ -43,7 +44,7 @@ export function CashHeader({ period, cash }: {
     </nav>
     <div className="flex flex-wrap gap-2">
       {open ? <>
-        <Link href={destination("egresos")} className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-dark-outline bg-dark-elevated px-4 py-2 text-sm font-semibold hover:border-gold/50 sm:flex-none">
+        <Link href={destination("egresos")} className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-dark-outline bg-dark-elevated px-4 py-2 text-center text-sm font-semibold hover:border-gold/50 sm:flex-none">
           <ArrowUpRight aria-hidden="true" className="size-4 text-gold" /> Registrar egreso
         </Link>
         <Link href={destination("cuadre")} className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-gold px-4 py-2 text-sm font-semibold text-on-gold hover:brightness-110 sm:flex-none">
@@ -52,6 +53,7 @@ export function CashHeader({ period, cash }: {
       </> : <Link href={destination("abrir-caja")} className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-gold px-4 py-2 text-sm font-semibold text-on-gold hover:brightness-110 sm:w-auto">
         <ArrowDownLeft aria-hidden="true" className="size-4" /> Abrir caja
       </Link>}
+    </div>
     </div>
   </header>;
 }

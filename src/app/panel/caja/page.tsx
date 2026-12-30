@@ -11,6 +11,7 @@ import { CashKpis } from "@/presentation/components/panel/cash-dashboard/kpis";
 import { CashDistribution } from "@/presentation/components/panel/cash-dashboard/distribution";
 import { CashTrend } from "@/presentation/components/panel/cash-dashboard/trend";
 import { CashRankings } from "@/presentation/components/panel/cash-dashboard/rankings";
+import { CashHistory } from "@/presentation/components/panel/cash-dashboard/history";
 import { requireOwner } from "../session";
 
 export const metadata: Metadata = { title: "Caja" };
@@ -31,12 +32,14 @@ async function Caja({ searchParams }: Props) {
   const dashboard = await loadCashDashboard(getDb(), owner, period, new Date());
   return <div className="min-w-0 space-y-6 rounded-3xl bg-dark-canvas p-4 text-on-dark-canvas sm:p-6 lg:p-8">
     <CashHeader period={period} cash={dashboard.cash} />
-    {period !== "history" && <CashKpis analytics={dashboard.analytics} cash={dashboard.cash} period={period} alertCount={dashboard.reviews.length} />}
-    {period !== "history" && <CashDistribution analytics={dashboard.analytics} />}
-    {period !== "history" && <CashTrend analytics={dashboard.analytics} period={period} />}
-    {period !== "history" && <CashRankings analytics={dashboard.analytics} staff={dashboard.staff} />}
-    <CashPanel key={dashboard.cash?.id ?? "new"} cash={dashboard.cash} reviews={dashboard.reviews} />
-    <UnpaidTurns turns={dashboard.unpaid} owner />
+    {period === "history" ? <CashHistory sessions={dashboard.history} /> : <>
+      <CashKpis analytics={dashboard.analytics} cash={dashboard.cash} period={period} alertCount={dashboard.reviews.length} />
+      <CashDistribution analytics={dashboard.analytics} />
+      <CashTrend analytics={dashboard.analytics} period={period} />
+      <CashRankings analytics={dashboard.analytics} staff={dashboard.staff} />
+      <CashPanel key={dashboard.cash?.id ?? "new"} cash={dashboard.cash} reviews={dashboard.reviews} />
+      <UnpaidTurns turns={dashboard.unpaid} owner />
+    </>}
     <AutoRefresh />
   </div>;
 }
