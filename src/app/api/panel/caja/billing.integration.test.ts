@@ -13,6 +13,7 @@ import { replaceRule } from "./rules";
 import { calculateCompensation } from "@/core/compensation";
 import { listOwnPayments, listUnpaidTurns, readPaymentQuote } from "./read-payments";
 import { loadCashDashboard } from "./read-dashboard";
+import { readStaffGoalProgress } from "@/app/panel/mi-silla/read-goal-progress";
 
 // Base desechable creada exclusivamente para esta prueba. Nunca usa DATABASE_URL.
 const url = process.env.BILLING_TEST_DATABASE_URL;
@@ -116,6 +117,18 @@ test.skipIf(!url)("flujo transaccional de caja, catálogo, revisión y reglas hi
   const command = { type: "replaceRule" as const, staffId: staff.staffId, effectiveFrom: "2026-12-28", payPeriod: "MONTHLY",
     rule, showGoalProgressToStaff: false, pin: "482951" };
   const previous = await billingTransaction(db, owner, tx => replaceRule(tx, owner, command, now));
+  expect(await readStaffGoalProgress(db, staff, now)).toBeNull();
+  expect(await readStaffGoalProgress(db, spa, now)).toBeNull();
+  const spaRule = await billingTransaction(db, owner, tx => replaceRule(tx, owner, {
+    ...command, staffId: spa.staffId, showGoalProgressToStaff: true,
+    rule: { ...rule, schemeType: "FIXED_PLUS_GOAL_BONUS", goalBonusMode: "TIER_FIXED_BONUS", goalTiers: [{ threshold: 3333, bonusAmountCents: 100 }] },
+  }, now));
+  const progress = await readStaffGoalProgress(db, spa, now);
+  expect(progress).toEqual({ mode: "PERCENT_ONLY", periodLabel: "Este mes", progressPct: 60, goalReached: false, pendingCount: 0 });
+  expect(await readStaffGoalProgress(db, staff, now)).toBeNull();
+  expect(await readStaffGoalProgress(db, owner, now)).toBeNull();
+  const ruleAudit = await db.select().from(schema.auditLogs).where(eq(schema.auditLogs.subjectId, spaRule.id));
+  expect(ruleAudit).toMatchObject([{ after: { showGoalProgressToStaff: true } }]);
   await billingTransaction(db, owner, tx => replaceRule(tx, owner, { ...command, effectiveFrom: "2027-01-01", rule: { ...rule, serviceCommissionPct: 60 } }, now));
   expect(await db.query.staffCompensationRules.findFirst({ where: eq(schema.staffCompensationRules.id, previous.id) })).toMatchObject({
     effectiveTo: "2027-01-01", serviceCommissionPct: 50,
