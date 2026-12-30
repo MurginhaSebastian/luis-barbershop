@@ -36,8 +36,11 @@ export interface PendingPayment {
 export interface CashView {
   id: string;
   status: "OPEN" | "CLOSED";
+  openedAt: string;
+  closedAt: string | null;
   report: ReturnType<typeof consolidateCash>;
   pending: PendingPayment[];
+  expenses: { id: string; amountCents: number; description: string; staffName: string; createdAt: string }[];
 }
 export interface ShortReview {
   appointmentId: string;

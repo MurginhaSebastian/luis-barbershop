@@ -6,10 +6,12 @@ import type { BillingCommand } from "@/application/use-cases/billing/contracts";
 import { STAFF_AREA_LABEL } from "@/core/entities/staff-access";
 import { formatPrice, formatTime12 } from "@/presentation/lib/format";
 import { methodLabels, moneyToCents, sendBilling, type CashView, type ShortReview } from "./billing-model";
+import { bentoCard, differenceLabel, differenceTone } from "./cash-dashboard/kpis";
+import { cn } from "@/presentation/lib/utils";
 
-const input = "min-h-11 min-w-0 w-full rounded-lg border border-dark-outline bg-dark-canvas px-3 text-on-dark-canvas focus-visible:outline-2 focus-visible:outline-gold";
-const primary = "min-h-11 rounded-lg bg-gold px-4 py-2 font-semibold text-on-gold disabled:opacity-50";
-const secondary = "min-h-11 rounded-lg border border-dark-outline px-3 text-sm font-semibold disabled:opacity-50";
+const input = "min-h-11 min-w-0 w-full rounded-xl border border-dark-outline bg-dark-canvas px-3 text-on-dark-canvas focus-visible:outline-2 focus-visible:outline-gold";
+const primary = "min-h-11 w-full rounded-xl bg-gold px-4 py-2 font-semibold text-on-gold disabled:opacity-50 sm:w-auto";
+const secondary = "min-h-11 rounded-xl border border-dark-outline px-4 text-sm font-semibold disabled:opacity-50 hover:border-gold/50";
 
 export function CashPanel({ cash, reviews }: { cash: CashView | null; reviews: ShortReview[] }) {
   const router = useRouter();
@@ -20,7 +22,7 @@ export function CashPanel({ cash, reviews }: { cash: CashView | null; reviews: S
   const [counted, setCounted] = useState("");
   const open = cash?.status === "OPEN";
   const report = cash?.report;
-  let difference: number | null = null;
+  let difference: number | null = !open && report ? report.differenceCents : null;
   if (open && report && counted.trim()) {
     try { difference = moneyToCents(counted) - report.expectedCents; } catch { /* El formulario valida al enviar. */ }
   }
@@ -38,83 +40,113 @@ export function CashPanel({ cash, reviews }: { cash: CashView | null; reviews: S
     finally { locked.current = false; setBusy(false); }
   }
 
-  return <section aria-labelledby="cash-title" className="space-y-4 rounded-xl border border-dark-outline bg-dark-elevated p-4 sm:p-5">
-    <header className="flex flex-wrap items-center justify-between gap-3">
-      <div><h2 id="cash-title" className="font-headline text-2xl">Caja y pendientes</h2><p className="text-sm text-dark-muted">Una caja para Barbería y Spa.</p></div>
-      <span className={`rounded-full px-3 py-1 text-xs font-semibold ${open ? "bg-emerald-400/15 text-emerald-200" : "bg-dark-canvas text-dark-muted"}`}>{open ? "Caja abierta" : "Caja cerrada"}</span>
+  return <section aria-labelledby="cash-title" className="min-w-0 space-y-3">
+    <header className="flex flex-wrap items-center justify-between gap-3 pt-2">
+      <h2 id="cash-title" className="font-headline text-2xl">Operación y cuadre</h2>
+      <span className="text-sm font-medium text-dark-muted">{open ? "Sesión abierta" : cash ? "Última sesión cerrada" : "Sin sesión"}</span>
     </header>
-    {!open && <form id="abrir-caja" className="flex flex-wrap items-end gap-3 rounded-lg border border-dark-outline p-3" onSubmit={event => {
+    <div aria-live="polite" className="space-y-1">
+      {error && <p role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-200">{error}</p>}
+      {notice && <p role="status" className="rounded-xl border border-gold/30 bg-gold/10 p-3 text-sm text-gold">{notice}</p>}
+    </div>
+    {!open && <form id="abrir-caja" className={bentoCard + " flex scroll-mt-24 flex-wrap items-end gap-3"} onSubmit={event => {
       event.preventDefault();
       const form = event.currentTarget, data = new FormData(form);
       void execute(() => ({ type: "open", openingCents: moneyToCents(String(data.get("opening"))) }), "Caja abierta.", form);
     }}>
-      <label className="min-w-40 flex-1 text-sm">Sencillo inicial (S/)<input name="opening" className={input + " mt-1"} inputMode="decimal" required placeholder="0.00" /></label>
+      <div className="w-full"><h3 className="font-headline text-xl">Abrir caja compartida</h3><p className="text-sm text-dark-muted">Registra el sencillo físico de la nueva sesión.</p></div>
+      <label className="min-w-0 flex-1 text-sm">Sencillo inicial (S/)<input name="opening" className={input + " mt-1"} inputMode="decimal" required placeholder="0.00" /></label>
       <button className={primary} disabled={busy}>Abrir caja</button>
     </form>}
-    {report && <>
-      {!open && <h3 className="text-sm font-semibold text-dark-muted">Último cierre</h3>}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        {([["Yape", report.totals.YAPE], ["Transferencia", report.totals.TRANSFER], ["Efectivo verificado", report.totals.CASH], ["Efectivo esperado", report.expectedCents]] as const).map(([label, cents]) =>
-          <div key={label} className="min-w-0 rounded-lg border border-dark-outline bg-dark-canvas p-3"><p className="text-xs text-dark-muted">{label}</p><p className="mt-1 break-words text-lg font-semibold tabular-nums text-gold">{formatPrice(cents)}</p></div>)}
+    <div className="grid min-w-0 items-start gap-3 xl:grid-cols-2">
+      <section aria-labelledby="pending-payments" id="pending-payments" className={bentoCard + " scroll-mt-24 space-y-4"}>
+        <header className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-headline text-xl">Cobros pendientes</h3>
+          <span className="rounded-full bg-amber-400/10 px-3 py-1 text-sm font-semibold tabular-nums text-amber-200">{cash?.pending.length ?? 0}</span>
+        </header>
+        {!cash?.pending.length && <p className="rounded-2xl bg-dark-canvas p-4 text-sm text-dark-muted">Sin cobros pendientes de validación.</p>}
+        {cash?.pending.map(payment => <article key={payment.id} className="min-w-0 space-y-3 rounded-2xl border border-dark-outline bg-dark-canvas p-4">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="min-w-0 flex-1"><p className="break-words font-semibold">{payment.serviceNameSnapshot}</p>
+              <p className="mt-1 break-words text-sm text-dark-muted">{payment.staffName} · {STAFF_AREA_LABEL[payment.area]} · {methodLabels[payment.method]}</p></div>
+            <strong className="text-xl font-semibold tabular-nums text-gold">{formatPrice(payment.amountCents)}</strong>
+          </div>
+          <button type="button" className={primary} disabled={busy} onClick={() => void execute(() => ({ type: "validate", paymentId: payment.id, decision: "approve" }), "Cobro aprobado.")}>Aprobar</button>
+          <details>
+            <summary className="cursor-pointer py-2 text-sm font-semibold text-red-200">Disputar cobro</summary>
+            <form className="flex flex-wrap items-end gap-2" onSubmit={event => {
+              event.preventDefault();
+              const form = event.currentTarget, data = new FormData(form);
+              void execute(() => ({ type: "validate", paymentId: payment.id, decision: "dispute", reason: String(data.get("reason")).trim() }), "Cobro disputado.", form);
+            }}>
+              <label className="min-w-0 flex-1 text-sm text-dark-muted">Motivo de disputa<input name="reason" required maxLength={500} className={input + " mt-1"} /></label>
+              <button className={secondary + " text-red-200"} disabled={busy}>Disputar</button>
+            </form>
+          </details>
+        </article>)}
+        <section aria-labelledby="short-reviews" className="space-y-2 border-t border-dark-outline pt-4">
+          <h3 id="short-reviews" className="font-headline text-lg">Alertas de duración <span className="tabular-nums text-amber-200">({reviews.length})</span></h3>
+          {!reviews.length && <p className="text-sm text-dark-muted">Sin alertas pendientes.</p>}
+          {reviews.map(review => <div key={review.appointmentId + review.eventAt} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/30 p-3">
+            <div className="min-w-0 flex-1"><p className="break-words font-semibold">{review.professional} · {review.client}</p>
+              <p className="text-sm tabular-nums text-amber-200">Duración corta · {formatTime12(review.eventAt)}</p></div>
+            <button type="button" className={secondary} disabled={busy} onClick={() => void execute(() => ({ type: "reviewShortDuration", appointmentId: review.appointmentId, eventAt: review.eventAt }), "Alerta revisada.")}>Marcar revisada</button>
+          </div>)}
+        </section>
+      </section>
+      <div className="min-w-0 space-y-3">
+        <section id="egresos" aria-labelledby="expense-title" className={bentoCard + " scroll-mt-24 space-y-4"}>
+          <header className="flex flex-wrap items-center justify-between gap-2">
+            <h3 id="expense-title" className="font-headline text-xl">Egresos recientes</h3>
+            <span className="text-xl font-semibold tabular-nums text-gold">{formatPrice(report?.expensesCents ?? 0)}</span>
+          </header>
+          {cash?.expenses.length ? <ul className="divide-y divide-dark-outline">
+            {cash.expenses.slice(0, 5).map(expense => <li key={expense.id} className="flex flex-wrap items-start justify-between gap-3 py-2">
+              <div className="min-w-0"><p className="break-words font-medium">{expense.description}</p><p className="text-sm tabular-nums text-dark-muted">{formatTime12(expense.createdAt)} · {expense.staffName}</p></div>
+              <p className="font-semibold tabular-nums">{formatPrice(expense.amountCents)}</p>
+            </li>)}
+          </ul> : <p className="text-sm text-dark-muted">No hay egresos en la sesión.</p>}
+          {open && <form className="space-y-3 border-t border-dark-outline pt-4" onSubmit={event => {
+            event.preventDefault();
+            const form = event.currentTarget, data = new FormData(form);
+            void execute(() => ({ type: "expense", expenseCents: moneyToCents(String(data.get("expense"))), reason: String(data.get("reason")).trim() }), "Egreso registrado.", form);
+          }}>
+            <div className="grid min-w-0 gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+              <label className="block min-w-0 text-sm">Importe (S/)<input name="expense" inputMode="decimal" required className={input + " mt-1"} /></label>
+              <label className="block min-w-0 text-sm">Motivo<input name="reason" required maxLength={500} className={input + " mt-1"} /></label>
+            </div>
+            <button className={primary} disabled={busy}>Registrar egreso</button>
+          </form>}
+        </section>
+        <section id="cuadre" aria-labelledby="reconcile-title" className={bentoCard + " scroll-mt-24 space-y-4 border-gold/30"}>
+          <header><h3 id="reconcile-title" className="font-headline text-xl">Cierre de caja</h3><p className="text-sm text-dark-muted">Conciliación del efectivo físico</p></header>
+          {report ? <>
+            <div className="rounded-2xl bg-dark-canvas p-4">
+              <p className="text-sm font-medium text-dark-muted">Esperado</p>
+              <p className="mt-1 break-words text-4xl font-semibold tracking-tight tabular-nums text-gold">{formatPrice(report.expectedCents)}</p>
+              <p className="mt-2 text-sm tabular-nums text-dark-muted">Inicial {formatPrice(report.openingCents)} + efectivo {formatPrice(report.totals.CASH)} − egresos {formatPrice(report.expensesCents)}</p>
+            </div>
+            {open && cash ? <form className="space-y-4" onSubmit={event => {
+              event.preventDefault();
+              void execute(() => ({ type: "close", countedCents: moneyToCents(counted) }), "Caja cerrada.");
+            }}>
+              <label className="block text-sm">Efectivo contado (S/)<input value={counted} onChange={event => setCounted(event.target.value)} inputMode="decimal" required placeholder="0.00" className={input + " mt-2 h-16 text-3xl font-semibold tabular-nums"} /></label>
+              <div aria-live="polite" className="rounded-2xl border border-dark-outline p-4">
+                <p className="text-sm text-dark-muted">Diferencia</p>
+                <p className={cn("mt-1 break-words text-4xl font-semibold tracking-tight tabular-nums", difference === null ? "text-dark-muted" : differenceTone(difference))}>
+                  {difference === null ? "—" : formatPrice(difference)}
+                </p>
+                <p className="mt-2 text-sm text-dark-muted">{difference === null ? "Escribe el efectivo contado" : differenceLabel(difference)}</p>
+              </div>
+              {cash.pending.length > 0 && <p className="text-sm text-amber-200">Revisa los cobros pendientes antes de cerrar.</p>}
+              <button className={primary + " sm:w-full"} disabled={busy || cash.pending.length > 0}>Cerrar caja</button>
+            </form> : <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="rounded-2xl border border-dark-outline p-4"><p className="text-sm text-dark-muted">Contado</p><p className="mt-1 break-words text-3xl font-semibold tabular-nums">{formatPrice(report.countedCents)}</p></div>
+              <div className="rounded-2xl border border-dark-outline p-4"><p className="text-sm text-dark-muted">{differenceLabel(report.differenceCents)}</p><p className={cn("mt-1 break-words text-3xl font-semibold tabular-nums", differenceTone(report.differenceCents))}>{formatPrice(report.differenceCents)}</p></div>
+            </div>}
+          </> : <p className="text-sm text-dark-muted">Abre una caja para iniciar el cuadre.</p>}
+        </section>
       </div>
-      <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-dark-muted"><span>Sencillo: {formatPrice(report.openingCents)}</span><span>Egresos: {formatPrice(report.expensesCents)}</span><span>Disputado: {formatPrice(report.disputedCents)}</span></div>
-      <div className="overflow-x-auto rounded-lg border border-dark-outline">
-        <table className="w-full min-w-[290px] text-left text-xs sm:text-sm">
-          <caption className="p-3 text-left font-semibold">Desglose por área</caption>
-          <thead className="bg-dark-canvas text-dark-muted"><tr><th scope="col" className="p-2">Área</th><th scope="col" className="p-2">Yape</th><th scope="col" className="p-2">Transf.</th><th scope="col" className="p-2">Efectivo</th></tr></thead>
-          <tbody>{Object.entries(report.byArea).map(([area, totals]) => <tr key={area} className="border-t border-dark-outline"><th scope="row" className="p-2">{STAFF_AREA_LABEL[area as keyof typeof STAFF_AREA_LABEL]}</th><td className="p-2 tabular-nums">{formatPrice(totals.YAPE)}</td><td className="p-2 tabular-nums">{formatPrice(totals.TRANSFER)}</td><td className="p-2 tabular-nums">{formatPrice(totals.CASH)}</td></tr>)}</tbody>
-        </table>
-      </div>
-      {report.byStaff.length > 0 && <details className="text-sm"><summary className="cursor-pointer py-2 font-semibold">Desglose por profesional</summary><ul className="space-y-1">{report.byStaff.map(person => <li key={person.staffId + person.area}>{person.staffName} · {formatPrice(person.totals.CASH + person.totals.YAPE + person.totals.TRANSFER)}</li>)}</ul></details>}
-      {!open && <div className="flex flex-wrap gap-5 text-sm"><span>Contado: <strong>{formatPrice(report.countedCents)}</strong></span><span>Diferencia: <strong>{formatPrice(report.differenceCents)}</strong></span></div>}
-    </>}
-    {open && cash && <div className="grid gap-3 lg:grid-cols-2">
-      <form id="egresos" className="space-y-2 rounded-lg border border-dark-outline p-3" onSubmit={event => {
-        event.preventDefault();
-        const form = event.currentTarget, data = new FormData(form);
-        void execute(() => ({ type: "expense", expenseCents: moneyToCents(String(data.get("expense"))), reason: String(data.get("reason")).trim() }), "Egreso registrado.", form);
-      }}>
-        <h3 className="font-semibold">Registrar egreso</h3>
-        <label className="block text-sm">Importe (S/)<input name="expense" inputMode="decimal" required className={input + " mt-1"} /></label>
-        <label className="block text-sm">Motivo<input name="reason" required maxLength={500} className={input + " mt-1"} /></label>
-        <button className={secondary} disabled={busy}>Registrar egreso</button>
-      </form>
-      <form id="cuadre" className="space-y-2 rounded-lg border border-dark-outline p-3" onSubmit={event => {
-        event.preventDefault();
-        void execute(() => ({ type: "close", countedCents: moneyToCents(counted) }), "Caja cerrada.");
-      }}>
-        <h3 className="font-semibold">Cerrar caja</h3>
-        <label className="block text-sm">Efectivo contado (S/)<input value={counted} onChange={event => setCounted(event.target.value)} inputMode="decimal" required className={input + " mt-1"} /></label>
-        <p className="text-sm text-dark-muted">Diferencia: {difference === null ? "Por contar" : formatPrice(difference)}</p>
-        {cash.pending.length > 0 && <p className="text-sm text-amber-200">Revisa los cobros pendientes antes de cerrar.</p>}
-        <button className={primary} disabled={busy || cash.pending.length > 0}>Cerrar caja</button>
-      </form>
-    </div>}
-    <section aria-labelledby="pending-payments" className="space-y-3 border-t border-dark-outline pt-3">
-      <h3 id="pending-payments" className="font-headline text-lg">Cobros pendientes ({cash?.pending.length ?? 0})</h3>
-      {!cash?.pending.length && <p className="text-sm text-dark-muted">Sin cobros pendientes de validación.</p>}
-      {cash?.pending.map(payment => <article key={payment.id} className="space-y-2 rounded-lg border border-dark-outline p-3">
-        <div className="flex justify-between gap-3"><div><p className="font-semibold">{payment.serviceNameSnapshot}</p><p className="text-xs text-dark-muted">{payment.staffName} · {STAFF_AREA_LABEL[payment.area]} · {methodLabels[payment.method]}</p></div><strong className="shrink-0 text-gold">{formatPrice(payment.amountCents)}</strong></div>
-        <button type="button" className={primary} disabled={busy} onClick={() => void execute(() => ({ type: "validate", paymentId: payment.id, decision: "approve" }), "Cobro aprobado.")}>Aprobar</button>
-        <form className="flex flex-wrap items-end gap-2" onSubmit={event => {
-          event.preventDefault();
-          const form = event.currentTarget, data = new FormData(form);
-          void execute(() => ({ type: "validate", paymentId: payment.id, decision: "dispute", reason: String(data.get("reason")).trim() }), "Cobro disputado.", form);
-        }}>
-          <label className="min-w-40 flex-1 text-xs text-dark-muted">Motivo de disputa<input name="reason" required maxLength={500} className={input + " mt-1"} /></label>
-          <button className={secondary + " text-red-200"} disabled={busy}>Disputar</button>
-        </form>
-      </article>)}
-    </section>
-    <section aria-labelledby="short-reviews" className="space-y-2 border-t border-dark-outline pt-3">
-      <h3 id="short-reviews" className="font-headline text-lg">Alertas de duración ({reviews.length})</h3>
-      {!reviews.length && <p className="text-sm text-dark-muted">Sin alertas pendientes.</p>}
-      {reviews.map(review => <div key={review.appointmentId + review.eventAt} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 p-3">
-        <div><p className="font-semibold">{review.professional} · {review.client}</p><p className="text-xs text-amber-200">Duración corta · {formatTime12(review.eventAt)}</p></div>
-        <button type="button" className={secondary} disabled={busy} onClick={() => void execute(() => ({ type: "reviewShortDuration", appointmentId: review.appointmentId, eventAt: review.eventAt }), "Alerta revisada.")}>Marcar revisada</button>
-      </div>)}
-    </section>
-    {error && <p role="alert" className="text-sm text-red-200">{error}</p>}
-    {notice && <p role="status" className="text-sm text-gold">{notice}</p>}
+    </div>
   </section>;
 }
