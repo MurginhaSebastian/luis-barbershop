@@ -42,11 +42,13 @@ async function readHistory(db: Db) {
 export async function loadCashDashboard(db: Db, actor: StaffSession, period: CashPeriod, now: Date) {
   if (actor.role !== "OWNER") throw new BillingError(403, "Solo OWNER puede consultar los indicadores de caja.");
   const days = cashPeriodDays(period, shopDateOf(now));
-  const [sessions, alerts, unpaid, history] = await Promise.all([
+  const [sessions, alerts, unpaid, history, staff] = await Promise.all([
     db.select().from(cashSessions).orderBy(desc(sql`${cashSessions.status} = 'OPEN'`), desc(cashSessions.openedAt)).limit(1),
     new DrizzleOwnerAlertRepository(db).list(actor),
     listUnpaidTurns(db, actor),
     period === "history" ? readHistory(db) : [],
+    db.select({ staffId: barbers.id, name: barbers.name, area: barbers.area }).from(barbers)
+      .where(and(eq(barbers.active, true), eq(barbers.isDemo, false))),
   ]);
   const session = sessions[0];
   const [currentPayments, currentExpenses] = session ? await Promise.all([
@@ -66,7 +68,7 @@ export async function loadCashDashboard(db: Db, actor: StaffSession, period: Cas
     expenseRows(db, and(gte(cashExpenses.createdAt, shopDayRange(days[0]).start), lt(cashExpenses.createdAt, shopDayRange(days.at(-1)!).end))!),
   ]) : [currentPayments, currentExpenses];
   return {
-    cash, unpaid, analytics: cashAnalytics(payments, expenses, days),
+    cash, unpaid, staff, analytics: cashAnalytics(payments, expenses, days),
     reviews: alerts.filter(alert => alert.kind === "short-cut").map(alert => ({
       appointmentId: alert.subjectId, eventAt: alert.eventAt.toISOString(), professional: alert.professional, client: alert.client,
     })),
