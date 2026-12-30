@@ -43,6 +43,10 @@ export interface CompensationPayment {
   voided?: boolean;
 }
 
+export function isEligibleCompensationPayment(payment: Pick<CompensationPayment, "validationStatus" | "shortDurationPending" | "voided">): boolean {
+  return payment.validationStatus === "VERIFIED" && !payment.shortDurationPending && !payment.voided;
+}
+
 function percentOf(amount: bigint, pct: number): bigint {
   const basisPoints = BigInt(Math.round(pct * 100));
   return (amount * basisPoints + BigInt(5000)) / BigInt(10000);
@@ -71,7 +75,7 @@ export function calculateCompensation(input: CompensationRule, payments: readonl
   for (const payment of payments) {
     if (ids.has(payment.id)) throw new Error("Cobro duplicado");
     ids.add(payment.id);
-    if (payment.validationStatus !== "VERIFIED" || payment.shortDurationPending || payment.voided) continue;
+    if (!isEligibleCompensationPayment(payment)) continue;
     const amount = BigInt(requireCents(payment.amountCents));
     if (payment.kind === "SERVICE") {
       serviceRevenue += amount;
