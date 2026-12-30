@@ -1,5 +1,6 @@
 import { and, count, desc, eq, gte, isNull, lt, notExists, or, sql } from "drizzle-orm";
 import { cashAnalytics, cashPeriodDays, type CashPeriod } from "@/application/use-cases/billing/cash-bi";
+import { cashComparison, comparisonStart } from "@/application/use-cases/billing/cash-comparison";
 import { consolidateCash } from "@/application/use-cases/billing/cash";
 import { BillingError } from "@/application/use-cases/billing/contracts";
 import type { StaffSession } from "@/core/entities/staff-access";
@@ -41,8 +42,10 @@ async function readHistory(db: Db) {
 /** Lectura exclusiva de OWNER; la identidad se obtiene de la sesión del panel. */
 export async function loadCashDashboard(db: Db, actor: StaffSession, period: CashPeriod, now: Date) {
   if (actor.role !== "OWNER") throw new BillingError(403, "Solo OWNER puede consultar los indicadores de caja.");
-  const days = cashPeriodDays(period, shopDateOf(now));
-  const [sessions, alerts, unpaid, history, staff, unassigned] = await Promise.all([
+  const today = shopDateOf(now);
+  const days = cashPeriodDays(period, today);
+  const revenueDay = sql<string>`to_char(${servicePayments.createdAt} AT TIME ZONE 'America/Lima', 'YYYY-MM-DD')`;
+  const [sessions, alerts, unpaid, history, staff, unassigned, dailyRevenue] = await Promise.all([
     db.select().from(cashSessions).orderBy(desc(sql`${cashSessions.status} = 'OPEN'`), desc(cashSessions.openedAt)).limit(1),
     new DrizzleOwnerAlertRepository(db).list(actor),
     listUnpaidTurns(db, actor),
@@ -54,6 +57,11 @@ export async function loadCashDashboard(db: Db, actor: StaffSession, period: Cas
         eq(appointments.isServicePendingDefinition, true),
         notExists(db.select({ appointmentId: appointmentServices.appointmentId }).from(appointmentServices)
           .where(eq(appointmentServices.appointmentId, appointments.id)))))),
+    db.select({ day: revenueDay, amountCents: sql<number>`sum(${servicePayments.amountCents})`.mapWith(Number) })
+      .from(servicePayments).where(and(eq(servicePayments.validationStatus, "VERIFIED"),
+        gte(servicePayments.createdAt, shopDayRange(comparisonStart(period, today)).start),
+        lt(servicePayments.createdAt, shopDayRange(today).end)))
+      .groupBy(revenueDay),
   ]);
   const session = sessions[0];
   const [currentPayments, currentExpenses] = session ? await Promise.all([
@@ -76,7 +84,7 @@ export async function loadCashDashboard(db: Db, actor: StaffSession, period: Cas
     appointmentId: alert.subjectId, eventAt: alert.eventAt.toISOString(), professional: alert.professional, client: alert.client,
   }));
   return {
-    cash, unpaid, staff, analytics: cashAnalytics(payments, expenses, days),
+    cash, unpaid, staff, analytics: cashAnalytics(payments, expenses, days), comparison: cashComparison(dailyRevenue, period, today),
     reviews,
     inconsistencies: {
       pending: currentPayments.filter(row => row.validationStatus === "PENDING_VALIDATION").length,

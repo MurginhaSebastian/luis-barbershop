@@ -12,6 +12,7 @@ import { CashDistribution } from "@/presentation/components/panel/cash-dashboard
 import { CashTrend } from "@/presentation/components/panel/cash-dashboard/trend";
 import { CashRankings } from "@/presentation/components/panel/cash-dashboard/rankings";
 import { CashHistory } from "@/presentation/components/panel/cash-dashboard/history";
+import { CashComparisonPanel } from "@/presentation/components/panel/cash-dashboard/comparison";
 import { requireOwner } from "../session";
 
 export const metadata: Metadata = { title: "Caja" };
@@ -34,6 +35,7 @@ async function Caja({ searchParams }: Props) {
     <CashHeader period={period} cash={dashboard.cash} />
     {period === "history" ? <CashHistory sessions={dashboard.history} /> : <>
       <CashKpis analytics={dashboard.analytics} cash={dashboard.cash} period={period} alertCount={dashboard.reviews.length} />
+      <CashComparisonPanel comparison={dashboard.comparison} period={period} />
       <CashDistribution analytics={dashboard.analytics} />
       <CashTrend analytics={dashboard.analytics} period={period} />
       <CashRankings analytics={dashboard.analytics} staff={dashboard.staff} />
