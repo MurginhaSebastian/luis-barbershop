@@ -147,10 +147,10 @@ function RuleForm({ person, today, onClose }: { person: PayProfessional; today: 
         <button type="button" className={secondary} onClick={() => { const key = nextTier.current++; setTiers(items => [...items, { key }]); }}>+ Agregar escalón</button>
       </div>}
       <label className="flex min-h-11 items-center gap-2 text-sm"><input name="retroactive" type="checkbox" defaultChecked={previous?.applyRetroactive ?? false} className="size-5 accent-gold" /> Aplicar bono retroactivo</label>
-      <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-xl border border-dark-outline p-3 text-sm">
+      <label htmlFor={`goal-progress-${person.id}`} className="flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-xl border border-dark-outline p-3 text-sm">
         <span className="min-w-0"><span className="block font-semibold">Mostrar progreso personal en Mi silla</span><span className="block text-xs text-dark-muted">Solo avance propio. Las cifras de pago permanecen privadas.</span></span>
         <span className="relative inline-flex h-6 w-11 shrink-0">
-          <input name="showGoalProgressToStaff" type="checkbox" role="switch" defaultChecked={latest?.showGoalProgressToStaff ?? false} className="peer absolute inset-0 z-10 size-full cursor-pointer opacity-0" />
+          <input id={`goal-progress-${person.id}`} name="showGoalProgressToStaff" type="checkbox" role="switch" aria-label="Mostrar progreso personal en Mi silla" defaultChecked={latest?.showGoalProgressToStaff ?? false} className="peer absolute inset-0 z-10 size-full cursor-pointer opacity-0" />
           <span aria-hidden="true" className="pointer-events-none size-full rounded-full border-2 border-transparent bg-dark-outline peer-checked:bg-gold peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-gold" />
           <span aria-hidden="true" className="pointer-events-none absolute top-0.5 left-0.5 size-5 rounded-full bg-on-dark-canvas transition-transform duration-150 peer-checked:translate-x-5 peer-checked:bg-on-gold motion-reduce:transition-none" />
         </span>

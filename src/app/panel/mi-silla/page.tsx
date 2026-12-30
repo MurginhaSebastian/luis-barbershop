@@ -20,6 +20,8 @@ import { shopDateOf } from "@/core/scheduling/availability";
 import { requireSession } from "../session";
 import { listOwnPayments, listUnpaidTurns } from "@/app/api/panel/caja/read-payments";
 import { OwnPayments, UnpaidTurns } from "@/presentation/components/panel/staff-payments";
+import { StaffGoalCard } from "@/presentation/components/panel/staff-goal-card";
+import { readStaffGoalProgress } from "./read-goal-progress";
 
 export const metadata: Metadata = { title: "Mi silla" };
 
@@ -43,7 +45,7 @@ async function StaffDay({ searchParams }: Pick<PageProps<"/panel/mi-silla">, "se
   const view = z.enum(["dia", "semana"]).catch("dia").parse(params.vista);
   const useCases = getUseCases();
   await useCases.closeDueTurns(now, staffId);
-  const [day, calendar, closure, waiting, capacity, projectedCapacity, unpaid, payments] = await Promise.all([
+  const [day, calendar, closure, waiting, capacity, projectedCapacity, unpaid, payments, progress] = await Promise.all([
     useCases.getStationDay.execute(account, profile, now),
     useCases.getAgenda.executePersonal(account, date, view),
     useCases.earlyClosure.status(now),
@@ -52,6 +54,7 @@ async function StaffDay({ searchParams }: Pick<PageProps<"/panel/mi-silla">, "se
     projectStationCapacity(getDb(), now),
     listUnpaidTurns(getDb(), account),
     listOwnPayments(getDb(), account),
+    readStaffGoalProgress(getDb(), account, now),
   ]);
   if (!day) return null;
   const ownCapacity = new Map([...projectedCapacity].filter(([id]) => id === staffId));
@@ -66,6 +69,7 @@ async function StaffDay({ searchParams }: Pick<PageProps<"/panel/mi-silla">, "se
       </header>
       <EarlyClosure status={closure} />
       <StationCard day={day} asOf={now.getTime()} staff capacity={ownCapacity} capacityStopped={Boolean(capacity)} capacityStaffId={capacity?.staffId} waiting={[...waiting.filter((entry) => entry.staffId === staffId), ...waiting.filter((entry) => !entry.staffId && entry.area === area)]} />
+      <StaffGoalCard progress={progress} />
       <UnpaidTurns turns={unpaid} />
       <OwnPayments payments={payments} />
       <QueueControls area={area} staffId={staffId} entries={waiting.filter((entry) => entry.staffId === staffId)}
