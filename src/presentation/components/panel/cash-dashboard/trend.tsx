@@ -33,8 +33,11 @@ export function CashTrend({ analytics, period }: { analytics: CashAnalytics; per
             </div>)}
           </div>
         </div>
-        <div className="flex justify-between gap-1 pt-2 text-xs tabular-nums text-dark-muted sm:text-sm" aria-hidden="true">
-          {points.filter((_, i) => i % labelEvery === 0 || i === points.length - 1).map(point => <span key={point.bucket}>{bucketLabel(point.bucket, hourly)}</span>)}
+        <div className="grid gap-px pt-2 text-xs tabular-nums text-dark-muted sm:gap-1 sm:text-sm" style={grid} aria-hidden="true">
+          {points.map((point, index) => {
+            const show = index === 0 || index === points.length - 1 || (index % labelEvery === 0 && points.length - 1 - index >= labelEvery);
+            return <span key={point.bucket} className="flex min-w-0 justify-center whitespace-nowrap">{show ? bucketLabel(point.bucket, hourly) : ""}</span>;
+          })}
         </div>
         <details className="mt-3 text-sm text-dark-muted">
           <summary className="cursor-pointer py-2">Ver valores por {hourly ? "hora" : "día"}</summary>

@@ -42,7 +42,7 @@ function RuleDetails({ item }: { item: PayRule }) {
 export function PaymentSettings({ professionals, today }: { professionals: PayProfessional[]; today: string }) {
   return <section aria-labelledby="payment-team" className="space-y-3">
     <h2 id="payment-team" className="font-headline text-2xl">Pagos del equipo</h2>
-    <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+    <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-4">
       {professionals.map(person => <ProfessionalCard key={person.id} person={person} today={today} />)}
     </div>
     {!professionals.length && <p className="text-dark-muted">No hay profesionales activos.</p>}
