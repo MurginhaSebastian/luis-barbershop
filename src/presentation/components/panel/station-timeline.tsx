@@ -16,8 +16,8 @@ export function StationTimeline({ appointments, staffNames, canVoid = Boolean(st
         const status = STATUS[appointment.status];
         return (
           <li key={appointment.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-            <div>
-              <p className="text-xs text-dark-muted">
+            <div className="min-w-0 break-words">
+              <p className="text-sm text-dark-muted">
                 {shopTime(appointment.start)}{staffNames && ` · ${staffNames.get(appointment.staffId) ?? ""}`}
               </p>
               <p className="font-semibold">{appointment.customerName}</p>

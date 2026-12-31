@@ -50,7 +50,7 @@ const PERIOD = {
 const href = (view: View, date?: string, path = "/panel") => `${path}?vista=${view}${date ? `&dia=${date}` : ""}`;
 const motion = "transition-colors duration-150 motion-reduce:transition-none";
 const focus = "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-gold-on-light";
-const pill = `inline-flex min-h-10 cursor-pointer items-center justify-center rounded-sm border border-light-outline bg-light-canvas px-3 font-label text-label-lg ${motion} hover:bg-light-card hover:border-gold-on-light ${focus}`;
+const pill = `inline-flex min-h-11 cursor-pointer items-center justify-center rounded-sm border border-light-outline bg-light-canvas px-3 font-label text-label-lg ${motion} hover:bg-light-card hover:border-gold-on-light ${focus}`;
 
 function title(view: View, date: string, days: readonly string[]): string {
   const month = (d: string) => MONTHS[Number(d.slice(5, 7)) - 1];
@@ -141,7 +141,7 @@ function TimeGrid(props: { agenda: CalendarAgenda; items: PersonalCalendarItem[]
   };
 
   return (
-    <div className="overflow-x-auto rounded-b-md border border-t-0 border-light-outline bg-light-card">
+    <div role="region" aria-label="Grilla de horario" tabIndex={0} className="max-w-full min-w-0 overflow-x-auto focus-visible:outline-2 focus-visible:outline-gold-on-light rounded-b-md border border-t-0 border-light-outline bg-light-card">
       <div className={cn("flex pb-3", agenda.days.length > 1 && "min-w-[640px]")}>
         <div className="w-12 shrink-0">
           <div className="h-14" />
@@ -334,7 +334,7 @@ export function AgendaCalendar(props: { agenda: CalendarAgenda; date: string; to
                 href={href(v.view, date, path)}
                 aria-current={v.view === view ? "page" : undefined}
                 className={cn(
-                  "inline-flex min-h-9 cursor-pointer items-center rounded-sm px-3 font-label text-label-lg",
+                  "inline-flex min-h-11 cursor-pointer items-center rounded-sm px-3 font-label text-label-lg",
                   motion,
                   focus,
                   v.view === view ? "bg-dark-canvas text-on-dark-canvas" : "text-light-muted hover:text-on-light-card",

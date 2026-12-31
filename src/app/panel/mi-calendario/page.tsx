@@ -19,7 +19,7 @@ export const metadata: Metadata = { title: "Calendario" };
 
 export default function MiCalendarioPage({ searchParams }: PageProps<"/panel/mi-calendario">) {
   return (
-    <main className="mx-auto w-full max-w-3xl p-4 pb-24 sm:p-6 sm:pb-24">
+    <main className="mx-auto w-full max-w-5xl min-w-0 p-3 pb-24 sm:p-6 sm:pb-24">
       <Suspense fallback={<p className="text-muted-foreground">Cargando tu calendario…</p>}><StaffCalendar searchParams={searchParams} /></Suspense>
     </main>
   );
@@ -47,24 +47,31 @@ async function StaffCalendar({ searchParams }: Pick<PageProps<"/panel/mi-calenda
   if (!day) return null;
   const ownCapacity = new Map([...projectedCapacity].filter(([id]) => id === staffId));
   return (
-    <div className="space-y-5 rounded-2xl bg-dark-canvas p-4 text-on-dark-canvas sm:p-6">
+    <div className="min-w-0 space-y-3 rounded-2xl bg-dark-canvas p-3 text-on-dark-canvas sm:p-6">
       <header>
         <p className="text-sm text-dark-muted">Calendario · {STAFF_AREA_LABEL[area]}</p>
-        <h1 className="font-heading text-4xl">{name}</h1>
+        <h1 className="font-heading text-3xl">{name}</h1>
         <p className="mt-1 text-sm text-dark-muted">
           {day.completedCount} {day.completedCount === 1 ? "atención hoy" : "atenciones hoy"}
         </p>
       </header>
+      <div className="min-w-0 rounded-xl border border-dark-outline bg-dark-elevated p-3">
       <QueueControls area={area} staffId={staffId} entries={waiting.filter((entry) => entry.staffId === staffId)}
         services={day.services} capacity={ownCapacity}
         enabled={day.isWithinBusinessHours && !capacity} allowDelete={account.allowStaffDeleteWaiting ?? true} />
-      <section aria-label="Mi calendario" className="min-w-0 rounded-lg bg-light-canvas p-2 text-on-light-card sm:p-3">
+      </div>
+      <section aria-label="Mi calendario" className="min-w-0 max-w-full rounded-lg bg-light-canvas p-2 text-on-light-card sm:p-3">
         <AgendaCalendar agenda={calendar} date={date} today={today} />
       </section>
-      <section className="space-y-2" aria-label="Turnos de hoy">
-        <h2 className="font-headline text-lg">Mis turnos de hoy</h2>
-        <StationTimeline appointments={day.timeline} canVoid={account.allowStaffVoidActiveCut ?? false} />
-      </section>
+      <details className="group min-w-0 rounded-xl border border-dark-outline bg-dark-elevated p-3">
+        <summary className="flex min-h-11 cursor-pointer items-center justify-between rounded-lg font-semibold focus-visible:outline-2 focus-visible:outline-gold">
+          Ver lista de hoy ({day.timeline.length}) <span aria-hidden className="text-gold group-open:rotate-180">⌄</span>
+        </summary>
+        <div className="mt-2 space-y-2">
+          <h2 className="font-headline text-lg">Mis turnos de hoy</h2>
+          <StationTimeline appointments={day.timeline} canVoid={account.allowStaffVoidActiveCut ?? false} />
+        </div>
+      </details>
       <AutoRefresh />
     </div>
   );
