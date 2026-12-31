@@ -73,8 +73,12 @@ export async function loadCashDashboard(db: Db, actor: StaffSession, period: Cas
     closedAt: session.closedAt?.toISOString() ?? null,
     pending: currentPayments.filter(row => row.validationStatus === "PENDING_VALIDATION"),
     expenses: currentExpenses.map(expense => ({ ...expense, createdAt: expense.createdAt.toISOString() })),
-    report: consolidateCash(session.openingAmountCents, currentExpenses.reduce((sum, row) => sum + row.amountCents, 0),
-      session.countedAmountCents ?? 0, currentPayments.filter(row => row.validationStatus !== "PENDING_VALIDATION")),
+    report: (() => {
+      const report = consolidateCash(session.openingAmountCents, currentExpenses.reduce((sum, row) => sum + row.amountCents, 0),
+        session.countedAmountCents ?? 0, currentPayments.filter(row => row.validationStatus !== "PENDING_VALIDATION"));
+      if (session.status === "CLOSED") return { ...report, expectedCents: session.expectedAmountCents ?? report.expectedCents, differenceCents: session.differenceCents ?? report.differenceCents };
+      return report;
+    })(),
   } : null;
   const [payments, expenses] = days.length ? await Promise.all([
     paymentRows(db, and(gte(servicePayments.createdAt, shopDayRange(days[0]).start), lt(servicePayments.createdAt, shopDayRange(days.at(-1)!).end))!),
@@ -86,6 +90,10 @@ export async function loadCashDashboard(db: Db, actor: StaffSession, period: Cas
   return {
     cash, unpaid, staff, analytics: cashAnalytics(payments, expenses, days), comparison: cashComparison(dailyRevenue, period, today),
     reviews,
+    disputable: payments.filter(row => row.validationStatus === "VERIFIED").map(row => ({
+      id: row.id, serviceNameSnapshot: row.serviceNameSnapshot, amountCents: row.amountCents,
+      method: row.method, staffName: row.staffName, area: row.area, createdAt: row.createdAt.toISOString(),
+    })),
     inconsistencies: {
       pending: currentPayments.filter(row => row.validationStatus === "PENDING_VALIDATION").length,
       disputed: currentPayments.filter(row => row.validationStatus === "DISPUTED").length,

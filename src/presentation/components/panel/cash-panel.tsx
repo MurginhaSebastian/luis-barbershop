@@ -3,9 +3,10 @@
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import type { BillingCommand } from "@/application/use-cases/billing/contracts";
+import { shopDateOf } from "@/core/scheduling/availability";
 import { STAFF_AREA_LABEL } from "@/core/entities/staff-access";
 import { formatPrice, formatTime12 } from "@/presentation/lib/format";
-import { methodLabels, moneyToCents, sendBilling, shortReviewTitle, type CashInconsistencies, type CashView, type ShortReview } from "./billing-model";
+import { methodLabels, moneyToCents, sendBilling, shortReviewTitle, type CashInconsistencies, type DisputablePayment, type CashView, type ShortReview } from "./billing-model";
 import { bentoCard, differenceLabel, differenceTone } from "./cash-dashboard/kpis";
 import { cn } from "@/presentation/lib/utils";
 import { CASH_TOLERANCE_CENTS, requiresDifferenceReason } from "@/core/cash-reconciliation";
@@ -14,7 +15,7 @@ const input = "min-h-11 min-w-0 w-full rounded-xl border border-dark-outline bg-
 const primary = "min-h-11 w-full rounded-xl bg-gold px-4 py-2 font-semibold text-on-gold disabled:opacity-50 sm:w-auto";
 const secondary = "min-h-11 rounded-xl border border-dark-outline px-4 text-sm font-semibold disabled:opacity-50 hover:border-gold/50";
 
-export function CashPanel({ cash, reviews, inconsistencies }: { cash: CashView | null; reviews: ShortReview[]; inconsistencies: CashInconsistencies }) {
+export function CashPanel({ cash, reviews, disputable, inconsistencies }: { cash: CashView | null; reviews: ShortReview[]; disputable: DisputablePayment[]; inconsistencies: CashInconsistencies }) {
   const router = useRouter();
   const locked = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -61,9 +62,9 @@ export function CashPanel({ cash, reviews, inconsistencies }: { cash: CashView |
       <button className={primary} disabled={busy}>Abrir caja</button>
     </form>}
     <div className="grid min-w-0 items-start gap-3 xl:grid-cols-2">
-      <section aria-labelledby="pending-payments" id="pending-payments" className={bentoCard + " scroll-mt-24 space-y-4"}>
+      <section aria-labelledby="pending-payments-title" id="pending-payments" className={bentoCard + " scroll-mt-24 space-y-4"}>
         <header className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-headline text-xl">Cobros pendientes</h3>
+          <h3 id="pending-payments-title" className="font-headline text-xl">Cobros pendientes</h3>
           <span className="rounded-full bg-amber-400/10 px-3 py-1 text-sm font-semibold tabular-nums text-amber-200">{cash?.pending.length ?? 0}</span>
         </header>
         {!cash?.pending.length && <p className="rounded-2xl bg-dark-canvas p-4 text-sm text-dark-muted">Sin cobros pendientes de validación.</p>}
@@ -86,6 +87,33 @@ export function CashPanel({ cash, reviews, inconsistencies }: { cash: CashView |
             </form>
           </details>
         </article>)}
+        <details className="group rounded-xl border border-dark-outline bg-dark-canvas p-3">
+          <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 rounded-lg font-semibold focus-visible:outline-2 focus-visible:outline-gold">
+            Cobros verificados ({disputable.length}) <span aria-hidden className="text-gold group-open:rotate-180">⌄</span>
+          </summary>
+          {!disputable.length && <p className="text-sm text-dark-muted">No hay cobros verificados en este periodo.</p>}
+          <div className="max-h-[28rem] space-y-2 overflow-y-auto">
+            {disputable.map(payment => <article key={payment.id} className="space-y-2 rounded-lg border border-dark-outline p-3">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0 flex-1"><p className="break-words font-semibold">{payment.serviceNameSnapshot}</p>
+                  <p className="text-sm text-dark-muted">{payment.staffName} · {STAFF_AREA_LABEL[payment.area]} · {methodLabels[payment.method]}</p>
+                  <p className="text-sm text-dark-muted">{shopDateOf(new Date(payment.createdAt))} · {formatTime12(payment.createdAt)}</p></div>
+                <strong className="text-gold tabular-nums">{formatPrice(payment.amountCents)}</strong>
+              </div>
+              <details>
+                <summary className="flex min-h-11 cursor-pointer items-center rounded-lg text-sm font-semibold text-red-200 focus-visible:outline-2 focus-visible:outline-gold">Disputar cobro</summary>
+                <form className="flex flex-wrap items-end gap-2" onSubmit={event => {
+                  event.preventDefault();
+                  const form = event.currentTarget, data = new FormData(form);
+                  void execute(() => ({ type: "validate", paymentId: payment.id, decision: "dispute", reason: String(data.get("reason")).trim() }), "Cobro disputado.", form);
+                }}>
+                  <label className="min-w-0 flex-1 text-sm text-dark-muted">Motivo de disputa<input name="reason" required maxLength={500} className={input + " mt-1"} /></label>
+                  <button className={secondary + " text-red-200"} disabled={busy}>Disputar</button>
+                </form>
+              </details>
+            </article>)}
+          </div>
+        </details>
         <section aria-labelledby="short-reviews" className="space-y-2 border-t border-dark-outline pt-4">
           <h3 id="short-reviews" className="font-headline text-lg">Alertas de duración <span className="tabular-nums text-amber-200">({reviews.length})</span></h3>
           {!reviews.length && <p className="text-sm text-dark-muted">Sin alertas pendientes.</p>}
@@ -134,7 +162,7 @@ export function CashPanel({ cash, reviews, inconsistencies }: { cash: CashView |
             <div className="rounded-2xl bg-dark-canvas p-4">
               <p className="text-sm font-medium text-dark-muted">Esperado</p>
               <p className="mt-1 break-words text-4xl font-semibold tracking-tight tabular-nums text-gold">{formatPrice(report.expectedCents)}</p>
-              <p className="mt-2 text-sm tabular-nums text-dark-muted">Inicial {formatPrice(report.openingCents)} + efectivo {formatPrice(report.totals.CASH)} − egresos {formatPrice(report.expensesCents)}</p>
+              {open && <p className="mt-2 text-sm tabular-nums text-dark-muted">Inicial {formatPrice(report.openingCents)} + efectivo {formatPrice(report.totals.CASH)} − egresos {formatPrice(report.expensesCents)}</p>}
             </div>
             {open && cash ? <form className="space-y-4" onSubmit={event => {
               event.preventDefault();

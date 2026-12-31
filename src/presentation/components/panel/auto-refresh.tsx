@@ -6,7 +6,7 @@ import { useEffect } from "react";
 const EVERY_MS = 60_000;
 
 /** Trae las reservas nuevas sin recargar: al llegar un aviso push, cada minuto y al volver a la pestaña. */
-export function AutoRefresh() {
+export function AutoRefresh({ intervalMs = EVERY_MS }: { intervalMs?: number } = {}) {
   const router = useRouter();
   useEffect(() => {
     const refresh = () => {
@@ -16,7 +16,7 @@ export function AutoRefresh() {
     const onPush = (event: MessageEvent) => {
       if (event.data?.type === "push") router.refresh();
     };
-    const timer = setInterval(refresh, EVERY_MS);
+    const timer = setInterval(refresh, intervalMs);
     document.addEventListener("visibilitychange", refresh);
     navigator.serviceWorker?.addEventListener("message", onPush);
     return () => {
@@ -24,6 +24,6 @@ export function AutoRefresh() {
       document.removeEventListener("visibilitychange", refresh);
       navigator.serviceWorker?.removeEventListener("message", onPush);
     };
-  }, [router]);
+  }, [router, intervalMs]);
   return null;
 }

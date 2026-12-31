@@ -76,7 +76,7 @@ export function UnpaidTurns({ turns, owner = false }: { turns: UnpaidTurn[]; own
       <div className="flex items-center gap-3"><span className="font-semibold tabular-nums text-gold">{formatPrice(turn.totalCents)}</span><button type="button" aria-label={`Cobrar ${turn.customerName || "turno sin cliente"}`} className={control + " border-gold/50 text-gold"} onClick={() => { setNotice(""); setSelected(turn.appointmentId); }}>Cobrar</button></div>
     </li>)}</ul>
     {notice && <p role="status" className="text-sm text-gold">{notice}</p>}
-    <PaymentModal appointmentId={selected} onClose={() => setSelected(null)} onPaid={() => { setSelected(null); setNotice(owner ? "Cobro verificado." : "Cobro registrado. Pendiente de validación."); }} />
+    <PaymentModal appointmentId={selected} onClose={() => setSelected(null)} onPaid={() => { setSelected(null); setNotice("Cobro registrado en caja."); }} />
   </section>;
 }
 

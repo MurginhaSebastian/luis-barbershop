@@ -217,7 +217,7 @@ export function StationCard({ day, asOf, staff, waiting = [], capacity, capacity
         <div className="flex gap-2"><button type="button" disabled={busy} className="min-h-11 rounded-lg border border-gold px-3 text-sm text-gold disabled:opacity-50" onClick={seatNext}>Sentar ahora</button><button type="button" className="min-h-11 px-3 text-sm" onClick={() => setOfferNext(false)}>Dejar libre</button></div>
       </div>}
       {error && !modalOpen && <p role="alert" className="text-sm text-red-200">{error}</p>}
-      {staff && <PaymentModal appointmentId={chargeId} onClose={() => setChargeId(null)} onPaid={() => { setChargeId(null); setNotice("Cobro registrado. Pendiente de validación."); }} />}
+      {staff && <PaymentModal appointmentId={chargeId} onClose={() => setChargeId(null)} onPaid={() => { setChargeId(null); setNotice("Cobro registrado en caja."); }} />}
       {canOperate && <dialog ref={dialog} aria-labelledby={titleId} onClose={() => { setModalOpen(false); setError(""); }}
         className="m-auto max-h-[85dvh] w-[min(94vw,34rem)] overflow-y-auto rounded-xl border border-dark-outline bg-dark-elevated p-5 text-on-dark-elevated backdrop:bg-black/70">
         <form className="space-y-4" onSubmit={(event) => {

@@ -33,6 +33,8 @@ export interface PendingPayment {
   staffName: string;
   area: StaffArea;
 }
+export type DisputablePayment = PendingPayment & { createdAt: string };
+
 export interface CashView {
   id: string;
   status: "OPEN" | "CLOSED";

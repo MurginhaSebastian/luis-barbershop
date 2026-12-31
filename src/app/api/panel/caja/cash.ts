@@ -28,10 +28,17 @@ export async function expense(tx: BillingTransaction, actor: StaffSession, comma
 }
 
 export async function validatePayment(tx: BillingTransaction, actor: StaffSession, command: BillingCommandOf<"validate">, now: Date) {
-  const session = await openCashSession(tx);
+  if (actor.role !== "OWNER") throw new BillingError(403, "Solo OWNER puede revisar cobros.");
   const [payment] = await tx.select().from(servicePayments).where(eq(servicePayments.id, command.paymentId)).for("update");
   if (!payment) throw new BillingError(404, "Cobro inexistente.");
-  if (payment.cashSessionId !== session.id || payment.validationStatus !== "PENDING_VALIDATION") throw new BillingError(409, "El cobro ya fue revisado o pertenece a otra caja.");
+  if (command.decision === "approve") {
+    const session = await openCashSession(tx);
+    if (payment.cashSessionId !== session.id || payment.validationStatus !== "PENDING_VALIDATION") {
+      throw new BillingError(409, "El cobro ya fue revisado o pertenece a otra caja.");
+    }
+  } else if (payment.validationStatus === "DISPUTED") {
+    throw new BillingError(409, "El cobro ya está disputado.");
+  }
   if (command.decision === "dispute" && !command.reason) throw new BillingError(400, "Indica el motivo de la disputa.");
   const [updated] = await tx.update(servicePayments).set({
     validationStatus: command.decision === "approve" ? "VERIFIED" : "DISPUTED",
