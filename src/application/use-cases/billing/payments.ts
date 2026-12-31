@@ -30,7 +30,7 @@ export function prepareServicePayments(actor: StaffSession, appointment: Appoint
     countsForGoalSnapshot: line.countsForGoal,
     collectedByStaffId: actor.staffId,
     validationStatus: "VERIFIED" as const,
-    validatedByStaffId: actor.role === "OWNER" ? actor.staffId : null,
+    validatedByStaffId: actor.staffId,
     validatedAt: now,
   }));
 }

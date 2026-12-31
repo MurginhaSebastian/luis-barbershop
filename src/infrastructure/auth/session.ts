@@ -3,6 +3,7 @@ import { z } from "zod";
 import { STAFF_ROLES, type StaffRole, type StaffSession } from "@/core/entities/staff-access";
 import type { StaffAccount } from "@/application/use-cases/staff/authenticate-staff";
 
+export const PANEL_SESSION_COOKIE = "panel_staff_session";
 export const sessionMaxAge = (role: StaffRole) => (role === "OWNER" ? 12 : 24) * 3600;
 const claims = z.object({ staffId: z.uuid(), role: z.enum(STAFF_ROLES), tokenVersion: z.int().positive(), expiresAt: z.int().positive() }).strict();
 

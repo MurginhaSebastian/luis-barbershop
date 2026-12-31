@@ -77,11 +77,12 @@ test.skipIf(!url)("flujo transaccional de caja, catálogo, revisión y reglas hi
   expect((await listUnpaidTurns(db, staff)).map(turn => turn.appointmentId)).toEqual([barberTurn]);
   expect(await listUnpaidTurns(db, owner)).toHaveLength(2);
   const [first] = await billingTransaction(db, staff, tx => collect(tx, staff, { type: "collect", appointmentId: barberTurn, method: "CASH" }, now));
-  expect(first).toMatchObject({ validationStatus: "PENDING_VALIDATION", amountCents: 3000, countsForGoalSnapshot: true, cashSessionId: session.id });
+  expect(first).toMatchObject({ validationStatus: "VERIFIED", collectedByStaffId: staff.staffId, amountCents: 3000, countsForGoalSnapshot: true, cashSessionId: session.id });
   await expect(loadCashDashboard(db, staff, "7d", now)).rejects.toMatchObject({ status: 403 });
-  const pendingDashboard = await loadCashDashboard(db, owner, "session", now);
-  expect(pendingDashboard.analytics).toMatchObject({ totalCents: 0, pendingCount: 1, pendingCents: 3000 });
-  expect(pendingDashboard.inconsistencies).toMatchObject({ pending: 1, disputed: 0, durationAlerts: 1 });
+  const directDashboard = await loadCashDashboard(db, owner, "session", now);
+  expect(directDashboard.analytics).toMatchObject({ totalCents: 3000, pendingCount: 0, pendingCents: 0 });
+  expect(directDashboard.inconsistencies).toMatchObject({ pending: 0, disputed: 0, durationAlerts: 1 });
+  expect(directDashboard.disputable).toMatchObject([{ id: first.id }]);
   expect(await listOwnPayments(db, staff)).toMatchObject([{ id: first.id, amountCents: 3000 }]);
   expect(await listOwnPayments(db, spa)).toEqual([]);
   await expect(readPaymentQuote(db, staff, barberTurn)).rejects.toMatchObject({ status: 409 });
@@ -95,11 +96,13 @@ test.skipIf(!url)("flujo transaccional de caja, catálogo, revisión y reglas hi
   expect(await db.query.servicePayments.findFirst({ where: eq(schema.servicePayments.id, first.id) })).toMatchObject({
     serviceNameSnapshot: "Servicio A", amountCents: 3000, countsForGoalSnapshot: true,
   });
+  // Simula un cobro legado pendiente creado antes de la verificación automática.
+  await db.update(schema.servicePayments).set({ validationStatus: "PENDING_VALIDATION", validatedByStaffId: null, validatedAt: null }).where(eq(schema.servicePayments.id, first.id));
   await expect(billingTransaction(db, owner, tx => closeCash(tx, owner, { type: "close", countedCents: 0 }, now))).rejects.toMatchObject({ status: 409 });
   await billingTransaction(db, owner, tx => validatePayment(tx, owner, { type: "validate", paymentId: first.id, decision: "approve" }, now));
   await billingTransaction(db, owner, tx => reviewShortDuration(tx, owner, { type: "reviewShortDuration", appointmentId: barberTurn, eventAt: now.toISOString() }, now));
   expect(await db.select().from(schema.ownerAlertReviews)).toHaveLength(1);
-  const [second] = await billingTransaction(db, owner, tx => collect(tx, owner, { type: "collect", appointmentId: spaTurn, method: "YAPE" }, now));
+  const [second] = await billingTransaction(db, owner, tx => collect(tx, spa, { type: "collect", appointmentId: spaTurn, method: "YAPE" }, now));
   expect(second).toMatchObject({ validationStatus: "VERIFIED", cashSessionId: session.id });
   await billingTransaction(db, owner, tx => expense(tx, owner, { type: "expense", expenseCents: 200, reason: "Insumos" }, now));
   await expect(billingTransaction(db, owner, tx => closeCash(tx, owner, { type: "close", countedCents: 4301 }, now))).rejects.toMatchObject({ status: 400 });
@@ -133,6 +136,15 @@ test.skipIf(!url)("flujo transaccional de caja, catálogo, revisión y reglas hi
   expect(await db.query.staffCompensationRules.findFirst({ where: eq(schema.staffCompensationRules.id, previous.id) })).toMatchObject({
     effectiveTo: "2027-01-01", serviceCommissionPct: 50,
   });
+  const disputed = await billingTransaction(db, owner, tx => validatePayment(tx, owner, { type: "validate", paymentId: second.id, decision: "dispute", reason: "Cobro inconsistente" }, now));
+  expect(disputed).toMatchObject({ validationStatus: "DISPUTED", amountCents: 2000, collectedByStaffId: spa.staffId });
+  expect((await loadCashDashboard(db, owner, "7d", now)).analytics).toMatchObject({ totalCents: 3000, disputedCount: 1 });
+  expect(await readStaffGoalProgress(db, spa, now)).toMatchObject({ mode: "PERCENT_ONLY", progressPct: 0 });
+  const paymentAudit = await db.select().from(schema.auditLogs).where(eq(schema.auditLogs.subjectId, second.id));
+  expect(paymentAudit).toEqual(expect.arrayContaining([
+    expect.objectContaining({ action: "PAYMENT_COLLECTED", actorId: spa.staffId }),
+    expect.objectContaining({ action: "PAYMENT_VALIDATED", actorId: owner.staffId, after: { status: "DISPUTED", reason: "Cobro inconsistente" } }),
+  ]));
   expect(await db.select().from(schema.auditLogs)).not.toHaveLength(0);
   await expect(db.delete(schema.auditLogs)).rejects.toThrow();
 }, 30000);

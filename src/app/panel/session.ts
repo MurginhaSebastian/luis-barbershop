@@ -2,19 +2,17 @@ import { cookies, headers } from "next/headers";
 import { forbidden, redirect } from "next/navigation";
 import { connection } from "next/server";
 import { cache } from "react";
-import { createSessionToken, getPanelConfig, resolveStaffSession, sessionMaxAge } from "@/infrastructure/auth/session";
+import { createSessionToken, getPanelConfig, PANEL_SESSION_COOKIE, resolveStaffSession, sessionMaxAge } from "@/infrastructure/auth/session";
 import type { StaffSession } from "@/core/entities/staff-access";
 import { getDb } from "@/infrastructure/db/client";
 import { DrizzleStaffRepository } from "@/infrastructure/db/repositories/staff-repository";
 import { isPanelOrigin } from "./origin";
 
-const COOKIE = "panel_staff_session";
-
 export const getPanelSession = cache(async () => {
   await connection(); // La caducidad se compara con la hora actual: solo en tiempo de petición.
   const config = getPanelConfig();
   if (!config) return null;
-  const token = (await cookies()).get(COOKIE)?.value;
+  const token = (await cookies()).get(PANEL_SESSION_COOKIE)?.value;
   return resolveStaffSession(token, config.sessionSecret, new Date(), (id) => new DrizzleStaffRepository(getDb()).findAccount(id));
 });
 
@@ -51,7 +49,7 @@ export async function startPanelSession(sessionSecret: string, session?: StaffSe
     if (!owner?.isActive) return false;
     session = owner;
   }
-  (await cookies()).set(COOKIE, createSessionToken(session, sessionSecret, new Date()), {
+  (await cookies()).set(PANEL_SESSION_COOKIE, createSessionToken(session, sessionSecret, new Date()), {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "strict",
@@ -62,6 +60,6 @@ export async function startPanelSession(sessionSecret: string, session?: StaffSe
 }
 
 export async function endPanelSession(): Promise<void> {
-  (await cookies()).delete({ name: COOKIE, path: "/" });
+  (await cookies()).delete({ name: PANEL_SESSION_COOKIE, path: "/" });
   (await cookies()).delete({ name: "panel_session", path: "/panel" });
 }

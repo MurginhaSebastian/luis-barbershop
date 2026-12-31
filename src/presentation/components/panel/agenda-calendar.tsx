@@ -141,7 +141,7 @@ function TimeGrid(props: { agenda: CalendarAgenda; items: PersonalCalendarItem[]
   };
 
   return (
-    <div role="region" aria-label="Grilla de horario" tabIndex={0} className="max-w-full min-w-0 overflow-x-auto focus-visible:outline-2 focus-visible:outline-gold-on-light rounded-b-md border border-t-0 border-light-outline bg-light-card">
+    <div role="region" aria-label="Grilla de horario" className="max-w-full min-w-0 overflow-x-auto focus-visible:outline-2 focus-visible:outline-gold-on-light rounded-b-md border border-t-0 border-light-outline bg-light-card">
       <div className={cn("flex pb-3", agenda.days.length > 1 && "min-w-[640px]")}>
         <div className="w-12 shrink-0">
           <div className="h-14" />

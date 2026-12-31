@@ -22,6 +22,7 @@ test.each([
   { type: "expense", expenseCents: 100, reason: "Compra" },
   { type: "close", countedCents: 100 },
   { type: "validate", paymentId: id, decision: "approve" },
+  { type: "validate", paymentId: id, decision: "dispute", reason: "Revisar" },
   { type: "reviewShortDuration", appointmentId: id, eventAt: "2026-12-28T15:00:00Z" },
   { type: "setCountsForGoal", serviceId: id, countsForGoal: false },
   { type: "replaceRule", staffId: id, effectiveFrom: "2027-01-01", payPeriod: "MONTHLY", pin: "482951", rule: {
