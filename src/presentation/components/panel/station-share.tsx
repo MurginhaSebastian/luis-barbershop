@@ -4,7 +4,7 @@ import Image from "next/image";
 import { useId, useRef, useState } from "react";
 import type { stationLinks } from "@/presentation/lib/station-links";
 
-const buttonClass = "min-h-11 rounded-lg border border-gold/40 px-3 font-semibold text-gold hover:bg-gold/10";
+const buttonClass = "min-h-11 rounded-lg border border-gold/40 px-3 font-semibold text-gold hover:bg-gold/10 focus-visible:outline-2 focus-visible:outline-gold";
 
 export function StationShare({ links, name }: { links: ReturnType<typeof stationLinks>; name: string }) {
   const dialog = useRef<HTMLDialogElement>(null);

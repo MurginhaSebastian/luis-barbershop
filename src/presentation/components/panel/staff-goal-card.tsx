@@ -4,13 +4,13 @@ export function StaffGoalCard({ progress }: { progress: StaffGoalProgress | null
   if (!progress) return null;
   const percentage = progress.progressPct === null ? null : Math.min(progress.progressPct, 100);
 
-  return <section aria-label="Mi progreso personal" className="min-w-0 space-y-3 rounded-2xl border border-dark-outline bg-dark-elevated p-4 text-on-dark-elevated">
+  return <section aria-label="Mi progreso personal" className="min-w-0 space-y-2 rounded-xl border border-dark-outline bg-dark-elevated p-3 sm:p-4 text-on-dark-elevated">
     <header className="flex flex-wrap items-center justify-between gap-2">
       <div>
         <h2 className="font-headline text-base">Mi progreso</h2>
         <p className="text-sm text-dark-muted">{progress.periodLabel}</p>
       </div>
-      <span className="rounded-full border border-dark-outline px-3 py-1 text-sm tabular-nums text-dark-muted">Por validar: {progress.pendingCount}</span>
+      {progress.pendingCount > 0 && <span className="rounded-full border border-dark-outline px-3 py-1 text-sm tabular-nums text-dark-muted">Por validar: {progress.pendingCount}</span>}
     </header>
     {progress.mode === "PERCENT_ONLY" ? <div>
       <p className="text-3xl font-semibold tracking-tight tabular-nums text-gold">{progress.goalReached ? "Meta alcanzada" : `${progress.progressPct}%`}</p>

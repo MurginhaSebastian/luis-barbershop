@@ -68,12 +68,12 @@ function PaymentChoices({ appointmentId, onClose, onPaid }: { appointmentId: str
 export function UnpaidTurns({ turns, owner = false }: { turns: UnpaidTurn[]; owner?: boolean }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
-  return <section className="space-y-3 rounded-xl border border-dark-outline bg-dark-elevated p-4" aria-label="Turnos por cobrar">
+  return <section className="space-y-3 min-w-0 rounded-xl border border-dark-outline bg-dark-elevated p-3 sm:p-4" aria-label="Turnos por cobrar">
     <h2 className="font-headline text-lg">Turnos por cobrar ({turns.length})</h2>
     {turns.length === 0 && <p className="text-sm text-dark-muted">No tienes turnos pendientes de cobro.</p>}
     <ul className="divide-y divide-dark-outline">{turns.map(turn => <li key={turn.appointmentId} className="flex flex-wrap items-center justify-between gap-2 py-3">
-      <div className="min-w-0"><p className="font-semibold">{turn.customerName}{owner && ` · ${turn.staffName}`}</p><p className="break-words text-sm text-dark-muted">{turn.serviceNames.join(" · ")}</p></div>
-      <div className="flex items-center gap-3"><span className="font-semibold tabular-nums text-gold">{formatPrice(turn.totalCents)}</span><button type="button" className={control} onClick={() => { setNotice(""); setSelected(turn.appointmentId); }}>Cobrar</button></div>
+      <div className="min-w-0"><p className="break-words font-semibold">{turn.customerName || "Sin cliente"}{owner && ` · ${turn.staffName}`}</p><p className="break-words text-sm text-dark-muted">{turn.serviceNames.join(" · ")}</p></div>
+      <div className="flex items-center gap-3"><span className="font-semibold tabular-nums text-gold">{formatPrice(turn.totalCents)}</span><button type="button" aria-label={`Cobrar ${turn.customerName || "turno sin cliente"}`} className={control + " border-gold/50 text-gold"} onClick={() => { setNotice(""); setSelected(turn.appointmentId); }}>Cobrar</button></div>
     </li>)}</ul>
     {notice && <p role="status" className="text-sm text-gold">{notice}</p>}
     <PaymentModal appointmentId={selected} onClose={() => setSelected(null)} onPaid={() => { setSelected(null); setNotice(owner ? "Cobro verificado." : "Cobro registrado. Pendiente de validación."); }} />
@@ -83,10 +83,13 @@ export function UnpaidTurns({ turns, owner = false }: { turns: UnpaidTurn[]; own
 const validationLabels = { PENDING_VALIDATION: "Pendiente de validar", VERIFIED: "Verificado", DISPUTED: "Disputado" };
 
 export function OwnPayments({ payments }: { payments: OwnPayment[] }) {
-  return <section className="space-y-3 rounded-xl border border-dark-outline bg-dark-elevated p-4" aria-label="Mis cobros">
+  const [expanded, setExpanded] = useState(false);
+  const visible = expanded ? payments : payments.slice(0, 3);
+  return <section className="space-y-3 min-w-0 rounded-xl border border-dark-outline bg-dark-elevated p-3 sm:p-4" aria-label="Mis cobros">
     <h2 className="font-headline text-lg">Mis cobros recientes</h2>
     {!payments.length && <p className="text-sm text-dark-muted">Todavía no has registrado cobros.</p>}
-    <ul className="divide-y divide-dark-outline">{payments.map(payment => <CorrectionRow key={payment.id} payment={payment} />)}</ul>
+    <ul className="divide-y divide-dark-outline">{visible.map(payment => <CorrectionRow key={payment.id} payment={payment} />)}</ul>
+    {payments.length > 3 && <button type="button" aria-expanded={expanded} className={control + " w-full text-gold"} onClick={() => setExpanded(value => !value)}>{expanded ? "Ver menos" : `Ver más (${payments.length - 3})`}</button>}
   </section>;
 }
 
@@ -106,13 +109,13 @@ function CorrectionRow({ payment }: { payment: OwnPayment }) {
     finally { locked.current = false; setBusy(false); }
   }
   return <li className="space-y-2 py-3">
-    <div className="flex justify-between gap-3"><div className="min-w-0"><p className="font-semibold break-words">{payment.serviceNameSnapshot}</p><p className="text-xs text-dark-muted">{methodLabels[payment.method]} · {validationLabels[payment.validationStatus]}</p></div><span className="shrink-0 font-semibold text-gold">{formatPrice(payment.amountCents)}</span></div>
-    {!open && <button type="button" className="min-h-10 text-xs text-dark-muted underline underline-offset-4" onClick={() => { setMessage(""); setOpen(true); }}>Solicitar corrección</button>}
+    <div className="flex justify-between gap-3"><div className="min-w-0"><p className="font-semibold break-words">{payment.serviceNameSnapshot}</p><p className="text-sm text-dark-muted">{methodLabels[payment.method]} · {validationLabels[payment.validationStatus]}</p></div><span className="shrink-0 font-semibold text-gold">{formatPrice(payment.amountCents)}</span></div>
+    {!open && <button type="button" className="min-h-11 rounded-lg px-2 text-sm font-medium text-gold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-gold" onClick={() => { setMessage(""); setOpen(true); }}>Solicitar corrección</button>}
     {open && <form className="space-y-2" onSubmit={event => {
       event.preventDefault();
       void request(String(new FormData(event.currentTarget).get("reason")).trim());
     }}>
-      <label className="block text-sm">Motivo<textarea name="reason" required maxLength={500} rows={2} className="mt-1 w-full rounded-lg border border-dark-outline bg-dark-canvas p-2" /></label>
+      <label className="block text-sm">Motivo<textarea name="reason" required maxLength={500} rows={2} className="mt-1 min-h-11 w-full rounded-lg border border-dark-outline bg-dark-canvas p-2 focus-visible:outline-2 focus-visible:outline-gold" /></label>
       <div className="flex gap-2"><button type="submit" className={control} disabled={busy}>Enviar solicitud</button><button type="button" className={control} disabled={busy} onClick={() => setOpen(false)}>Cancelar</button></div>
     </form>}
     {error && <p role="alert" className="text-sm text-red-200">{error}</p>}

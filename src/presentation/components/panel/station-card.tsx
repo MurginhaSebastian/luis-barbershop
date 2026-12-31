@@ -20,7 +20,7 @@ import { PaymentModal } from "./staff-payments";
 const sourceLabels: Record<AppointmentSource, string> = {
   WHATSAPP: "WhatsApp", PANEL: "Panel", WALK_IN: "Al paso", LEGACY: "Canal sin registrar",
 };
-const actionClass = "inline-flex min-h-12 w-full items-center justify-center rounded-lg bg-gold px-4 py-3 font-semibold text-black hover:brightness-110 disabled:opacity-50";
+const actionClass = "inline-flex min-h-12 w-full items-center justify-center rounded-lg bg-gold px-4 py-3 font-semibold text-black hover:brightness-110 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-gold";
 
 const chairImages = new Map([
   ["luis", "/images/chairs/luis.png"],
@@ -129,11 +129,12 @@ export function StationCard({ day, asOf, staff, waiting = [], capacity, capacity
     setModalOpen(true);
   }
   return (
-    <article className={cn("space-y-4 rounded-xl border bg-dark-elevated p-4 text-on-dark-elevated sm:p-5",
+    <article className={cn("min-w-0 rounded-xl border bg-dark-elevated text-on-dark-elevated [&_button]:focus-visible:outline-2 [&_button]:focus-visible:outline-gold [&_select]:focus-visible:outline-2 [&_select]:focus-visible:outline-gold",
+      staff ? "space-y-3 p-3 sm:p-4" : "space-y-4 p-4 sm:p-5",
       day.absenceId ? "opacity-70 border-dark-outline" : live ? "border-gold/55" : next ? "border-sky-400/45" : "border-emerald-400/45")}>
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="break-words font-headline text-lg">{day.label}{!staff && ` • ${profile.name}`}</h2>
+          <h2 className="break-words font-headline text-lg">{staff ? "Estado de silla" : `${day.label} • ${profile.name}`}</h2>
           <span className={cn("inline-block rounded-full px-2 py-1 text-xs font-semibold",
             live ? "bg-gold/15 text-gold" : next ? "bg-sky-400/15 text-sky-200" : "bg-emerald-400/15 text-emerald-200")}>
             {day.absenceId ? "Ausente hoy" : live ? "En silla" : next ? "Próximo turno" : nextWaiting ? "Siguiente listo" : "Libre"}
@@ -141,7 +142,7 @@ export function StationCard({ day, asOf, staff, waiting = [], capacity, capacity
           {!staff && <AbsenceControls staffId={profile.staffId} name={profile.name} absenceId={day.absenceId} paused={capacityScheduled || (capacityStopped && capacityStaffId !== null)} />}
         </div>
         {capacityStopped && <p className="rounded-md bg-amber-400/15 px-2 py-1 text-sm font-semibold text-amber-200">Cupo lleno / Sin nuevos cortes</p>}
-        <StationIllustration key={profile.slug ?? profile.staffId} profile={profile} occupied={Boolean(live)} />
+        {!staff && <StationIllustration key={profile.slug ?? profile.staffId} profile={profile} occupied={Boolean(live)} />}
       </div>
       {live ? (
         <>
@@ -167,8 +168,8 @@ export function StationCard({ day, asOf, staff, waiting = [], capacity, capacity
               </div>
             </div>
           )}
-          {canFinish && <button type="button" disabled={busy} className="text-xs underline text-dark-muted" onClick={() => void operate({ action: "extend", staffId, appointmentId: live.id })}>+15 min</button>}
-          {canFinish && <div className="flex items-center gap-2">
+          {canFinish && <button type="button" disabled={busy} className="min-h-11 px-2 text-sm underline text-on-dark-elevated" onClick={() => void operate({ action: "extend", staffId, appointmentId: live.id })}>+15 min</button>}
+          {canFinish && <div className="flex flex-wrap items-center gap-2">
             <button type="button" className={actionClass + " min-w-0 flex-1"} disabled={busy}
               onClick={() => live.isServicePendingDefinition ? finishDialog.current?.showModal() : void operate({ action: "finish", staffId, appointmentId: live.id })}>✓ Terminar corte</button>
             <CutCorrection appointment={live} canVoid={canVoid} />
@@ -193,18 +194,18 @@ export function StationCard({ day, asOf, staff, waiting = [], capacity, capacity
         <>
           <p className="text-dark-muted">{nextWaiting ? `${waiting.length} en espera` : freeUntil ? `Libre hasta ${shopTime(freeUntil)}` : "Disponible"}</p>
           {canOperate && nextWaiting && <button type="button" className={actionClass} disabled={busy} onClick={seatNext}>Sentar siguiente · {nextWaiting.name}</button>}
-          {canOperate && <button type="button" className={nextWaiting ? "min-h-10 rounded-lg border border-dark-outline px-3 text-sm text-dark-muted disabled:opacity-50" : actionClass} disabled={busy || !isWithinBusinessHours || capacityStopped || !allowsWalkIn}
+          {canOperate && <button type="button" className={nextWaiting ? "min-h-11 rounded-lg border border-dark-outline px-3 text-sm text-dark-muted disabled:opacity-50" : actionClass} disabled={busy || !isWithinBusinessHours || capacityStopped || !allowsWalkIn}
             onClick={openWalkIn}>
-            {nextWaiting ? "Atender otro antes" : staff ? "⚡ Cliente al paso (Ahora)" : "+ Al paso"}
+            {staff ? "Cliente al paso (Ahora)" : nextWaiting ? "Atender otro antes" : "+ Al paso"}
           </button>}
         </>
       )}
       {canOperate && day.pendingAssignments.length > 0 && <section className="space-y-2 rounded-lg border border-dark-outline p-3" aria-label="Servicios pendientes">
         <h3 className="text-sm font-semibold text-amber-200">Servicios pendientes ({day.pendingAssignments.length})</h3>
-        {staff && <p className="text-xs text-dark-muted">Asigna el servicio real antes de registrar el cobro.</p>}
+        {staff && <p className="text-sm text-dark-muted">Asigna el servicio real antes de registrar el cobro.</p>}
         {day.pendingAssignments.map((item) => <div key={item.id} className="space-y-1 border-t border-dark-outline pt-2">
           <p className="text-sm">{item.customerName} · {new Intl.DateTimeFormat("es-PE", { timeZone: "America/Lima", day: "numeric", month: "short" }).format(item.start)} {shopTime(item.start)}</p>
-          <div className="flex gap-2"><select aria-label={`Servicio de ${item.customerName}`} value={pendingServices[item.id] ?? ""} onChange={(event) => setPendingServices((values) => ({ ...values, [item.id]: event.target.value }))} className="min-w-0 flex-1 rounded border border-dark-outline bg-dark-canvas p-2 text-sm"><option value="">Elige servicio</option>{services.map((service) => <option key={service.id} value={service.id}>{service.name}</option>)}</select><button type="button" disabled={busy || !pendingServices[item.id]} className="rounded border border-dark-outline px-2 text-sm disabled:opacity-50" onClick={() => void operate({ action: "assign-service", staffId, appointmentId: item.id, serviceId: pendingServices[item.id] })}>Guardar</button></div>
+          <div className="flex gap-2"><select aria-label={`Servicio de ${item.customerName}`} value={pendingServices[item.id] ?? ""} onChange={(event) => setPendingServices((values) => ({ ...values, [item.id]: event.target.value }))} className="min-h-11 min-w-0 flex-1 rounded border border-dark-outline bg-dark-canvas p-2 text-sm"><option value="">Elige servicio</option>{services.map((service) => <option key={service.id} value={service.id}>{service.name}</option>)}</select><button type="button" disabled={busy || !pendingServices[item.id]} className="min-h-11 rounded border border-dark-outline px-2 text-sm disabled:opacity-50" onClick={() => void operate({ action: "assign-service", staffId, appointmentId: item.id, serviceId: pendingServices[item.id] })}>Guardar</button></div>
         </div>)}
       </section>}
       {canOperate && !isWithinBusinessHours && businessHoursMessage && (
@@ -213,7 +214,7 @@ export function StationCard({ day, asOf, staff, waiting = [], capacity, capacity
       {notice && !live && <p role="status" className="text-sm text-gold">{notice}</p>}
       {offerNext && !live && nextWaiting && <div className="space-y-2 rounded-lg border border-gold/40 p-3">
         <p className="text-sm">¿Sentar a {nextWaiting.name} ahora?</p>
-        <div className="flex gap-2"><button type="button" disabled={busy} className="min-h-10 rounded-lg border border-gold px-3 text-sm text-gold disabled:opacity-50" onClick={seatNext}>Sentar ahora</button><button type="button" className="min-h-10 px-3 text-sm" onClick={() => setOfferNext(false)}>Dejar libre</button></div>
+        <div className="flex gap-2"><button type="button" disabled={busy} className="min-h-11 rounded-lg border border-gold px-3 text-sm text-gold disabled:opacity-50" onClick={seatNext}>Sentar ahora</button><button type="button" className="min-h-11 px-3 text-sm" onClick={() => setOfferNext(false)}>Dejar libre</button></div>
       </div>}
       {error && !modalOpen && <p role="alert" className="text-sm text-red-200">{error}</p>}
       {staff && <PaymentModal appointmentId={chargeId} onClose={() => setChargeId(null)} onPaid={() => { setChargeId(null); setNotice("Cobro registrado. Pendiente de validación."); }} />}
@@ -230,7 +231,7 @@ export function StationCard({ day, asOf, staff, waiting = [], capacity, capacity
           <fieldset className="space-y-2">
             <legend className="text-sm text-dark-muted">Servicio</legend>
             <div className="grid grid-cols-2 gap-2">
-              <label className="cursor-pointer"><input type="radio" name="service" value="" checked={!serviceId} onChange={() => setServiceId("")} className="peer sr-only" /><span className="flex min-h-16 flex-col justify-center rounded-lg border border-dark-outline px-3 py-2 peer-checked:border-gold peer-checked:bg-gold/10">Por definir (~{turnDurationMinutes(undefined, profile.area)} min)</span></label>
+              <label className="cursor-pointer"><input type="radio" name="service" value="" checked={!serviceId} onChange={() => setServiceId("")} className="peer sr-only" /><span className="flex min-h-16 flex-col justify-center rounded-lg border border-dark-outline px-3 py-2 peer-checked:border-gold peer-checked:bg-gold/10 peer-focus-visible:outline-2 peer-focus-visible:outline-gold">Por definir (~{turnDurationMinutes(undefined, profile.area)} min)</span></label>
               {services.map((service) => (
                 <label key={service.id} aria-label={`${service.name}, ${turnDurationMinutes(service.durationMinutes, profile.area)} minutos`} className="cursor-pointer">
                   <input type="radio" name="service" value={service.id} checked={serviceId === service.id}

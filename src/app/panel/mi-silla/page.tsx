@@ -22,7 +22,7 @@ export const metadata: Metadata = { title: "Estación" };
 
 export default function MiSillaPage() {
   return (
-    <main className="mx-auto w-full max-w-3xl p-4 pb-24 sm:p-6 sm:pb-24">
+    <main className="mx-auto w-full max-w-3xl min-w-0 p-3 pb-24 sm:p-6 sm:pb-24">
       <Suspense fallback={<p className="text-muted-foreground">Cargando tu silla…</p>}><StaffDay /></Suspense>
     </main>
   );
@@ -49,20 +49,27 @@ async function StaffDay() {
   if (!day) return null;
   const ownCapacity = new Map([...projectedCapacity].filter(([id]) => id === staffId));
   return (
-    <div className="space-y-5 rounded-2xl bg-dark-canvas p-4 text-on-dark-canvas sm:p-6">
+    <div className="min-w-0 space-y-3 rounded-2xl bg-dark-canvas p-3 text-on-dark-canvas sm:p-6">
       <header>
         <p className="text-sm text-dark-muted">Estación · {STAFF_AREA_LABEL[area]}</p>
-        <h1 className="font-heading text-4xl">{name}</h1>
+        <h1 className="font-heading text-3xl">{name}</h1>
         <p className="mt-1 text-sm text-dark-muted">
           {day.completedCount} {day.completedCount === 1 ? "atención hoy" : "atenciones hoy"}
         </p>
       </header>
       <EarlyClosure status={closure} />
       <StationCard day={day} asOf={now.getTime()} staff capacity={ownCapacity} capacityStopped={Boolean(capacity)} capacityStaffId={capacity?.staffId} waiting={[...waiting.filter((entry) => entry.staffId === staffId), ...waiting.filter((entry) => !entry.staffId && entry.area === area)]} />
-      <StaffGoalCard progress={progress} />
       <UnpaidTurns turns={unpaid} />
-      <OwnPayments payments={payments} />
-      <StationShare links={stationLinks(getAssistantWhatsApp(), profile)} name={name} />
+      <StaffGoalCard progress={progress} />
+      <div className="min-w-0 space-y-2">
+        <OwnPayments payments={payments} />
+        <details className="group rounded-xl border border-dark-outline bg-dark-elevated px-3">
+          <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 rounded-lg font-semibold focus-visible:outline-2 focus-visible:outline-gold">
+            Mi Enlace y QR <span aria-hidden className="text-lg text-gold group-open:rotate-180">⌄</span>
+          </summary>
+          <StationShare links={stationLinks(getAssistantWhatsApp(), profile)} name={name} />
+        </details>
+      </div>
       <AutoRefresh />
     </div>
   );
