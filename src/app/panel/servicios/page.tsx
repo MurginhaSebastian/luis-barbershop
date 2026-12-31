@@ -23,7 +23,7 @@ export default function ServiciosPage() {
 }
 
 async function Services() {
-  await requirePanelSession();
+  await requirePanelSession({ forbiddenForStaff: true });
   const { manageCatalog, manageSite } = getUseCases();
   const services = await manageCatalog.listServices();
   const canUpload = manageSite.canUploadImages;

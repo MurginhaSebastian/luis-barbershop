@@ -13,7 +13,7 @@ import { CashTrend } from "@/presentation/components/panel/cash-dashboard/trend"
 import { CashRankings } from "@/presentation/components/panel/cash-dashboard/rankings";
 import { CashHistory } from "@/presentation/components/panel/cash-dashboard/history";
 import { CashComparisonPanel } from "@/presentation/components/panel/cash-dashboard/comparison";
-import { requireOwner } from "../session";
+import { requireOwner, requirePanelSession } from "../session";
 
 export const metadata: Metadata = { title: "Caja" };
 
@@ -28,6 +28,7 @@ export default function CajaPage({ searchParams }: Props) {
 }
 
 async function Caja({ searchParams }: Props) {
+  await requirePanelSession({ forbiddenForStaff: true });
   const owner = await requireOwner();
   const period = parseCashPeriod((await searchParams).periodo);
   const dashboard = await loadCashDashboard(getDb(), owner, period, new Date());

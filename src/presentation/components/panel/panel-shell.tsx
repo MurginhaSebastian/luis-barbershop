@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarDays, Clock, ExternalLink, Globe, KeyRound, LogOut, MessageSquare, Package, Scissors, Wallet, Banknote } from "lucide-react";
+import { Armchair, CalendarDays, Clock, ExternalLink, Globe, KeyRound, LogOut, MessageSquare, Package, Scissors, Wallet, Banknote } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -43,7 +43,7 @@ export function PanelShell({ role, logout, children }: { role?: StaffRole; logou
   }, [pathname]);
 
   if (pathname === "/panel/entrar") return children;
-  const sections = role === "OWNER" ? SECTIONS : role === "STAFF" ? [{ href: "/panel/mi-silla", label: "Mi silla", Icon: CalendarDays }] : [];
+  const sections = role === "OWNER" ? SECTIONS : role === "STAFF" ? [{ href: "/panel/mi-silla", label: "Estación", Icon: Armchair }, { href: "/panel/mi-calendario", label: "Calendario", Icon: CalendarDays }] : [];
   return (
     <div data-panel-shell className="panel-light flex min-h-dvh flex-col bg-light-canvas text-on-light-canvas lg:flex-row">
       <aside className="flex shrink-0 flex-col border-b border-dark-outline bg-dark-canvas text-on-dark-canvas lg:sticky lg:top-0 lg:h-dvh lg:w-56 lg:border-r lg:border-b-0">

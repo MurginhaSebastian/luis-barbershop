@@ -305,7 +305,7 @@ export function AgendaCalendar(props: { agenda: CalendarAgenda; date: string; to
   const operational = shown.filter((i) => isOperational(i.status));
   const closed = shown.filter((i) => !isOperational(i.status));
   const [before, after] = PERIOD[view];
-  const path = props.onOpen ? "/panel" : "/panel/mi-silla";
+  const path = props.onOpen ? "/panel" : "/panel/mi-calendario";
 
   return (
     <>

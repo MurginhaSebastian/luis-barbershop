@@ -8,7 +8,7 @@ import { compensationRuleSchema } from "@/application/use-cases/billing/rule-sch
 import { shopDateOf } from "@/core/scheduling/availability";
 import { PaymentSettings } from "@/presentation/components/panel/payment-settings";
 import type { PayProfessional, PayRule } from "@/presentation/components/panel/billing-model";
-import { requireOwner } from "../session";
+import { requirePanelSession } from "../session";
 import { AutoRefresh } from "@/presentation/components/panel/auto-refresh";
 
 export const metadata: Metadata = { title: "Pagos y equipo" };
@@ -20,7 +20,7 @@ export default function PagosPage() {
 }
 
 async function Payments() {
-  await requireOwner();
+  await requirePanelSession({ forbiddenForStaff: true });
   const db = getDb();
   const today = shopDateOf(new Date());
   const [staff, rules] = await Promise.all([
