@@ -1,6 +1,6 @@
 "use client";
 
-import { Armchair, CalendarDays, Clock, ExternalLink, Globe, KeyRound, LogOut, MessageSquare, Package, Scissors, Wallet, Banknote } from "lucide-react";
+import { CalendarDays, Clock, ExternalLink, Globe, KeyRound, LogOut, MessageSquare, Package, Scissors, Wallet, Banknote } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -43,7 +43,7 @@ export function PanelShell({ role, logout, children }: { role?: StaffRole; logou
   }, [pathname]);
 
   if (pathname === "/panel/entrar") return children;
-  const sections = role === "OWNER" ? SECTIONS : role === "STAFF" ? [{ href: "/panel/mi-silla", label: "Estación", Icon: Armchair }, { href: "/panel/mi-calendario", label: "Calendario", Icon: CalendarDays }] : [];
+  const sections = role === "OWNER" ? SECTIONS : role === "STAFF" ? [{ href: "/panel/mi-silla", label: "Agenda", Icon: CalendarDays }] : [];
   return (
     <div data-panel-shell className="panel-light flex min-h-dvh flex-col bg-light-canvas text-on-light-canvas lg:flex-row">
       <aside className="flex shrink-0 flex-col border-b border-dark-outline bg-dark-canvas text-on-dark-canvas lg:sticky lg:top-0 lg:h-dvh lg:w-56 lg:border-r lg:border-b-0">
@@ -56,7 +56,7 @@ export function PanelShell({ role, logout, children }: { role?: StaffRole; logou
         </div>
         <nav ref={nav} aria-label="Secciones del panel" className="flex min-w-0 gap-1 overflow-x-auto overscroll-x-contain px-3 pb-2 lg:flex-1 lg:flex-col lg:overflow-visible lg:py-4">
           {sections.map(({ href, label, Icon }) => {
-            const active = pathname === href || (href === "/panel" && pathname === "/panel/reservar") || (href === "/panel/equipo" && pathname === "/panel/barberos");
+            const active = pathname === href || (href === "/panel/mi-silla" && pathname === "/panel/mi-calendario") || (href === "/panel" && pathname === "/panel/reservar") || (href === "/panel/equipo" && pathname === "/panel/barberos");
             return (
               <Link
                 key={href}

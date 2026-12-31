@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { STAFF_AREA_LABEL } from "@/core/entities/staff-access";
 import { getAssistantWhatsApp, getUseCases } from "@/infrastructure/container";
+import { AgendaTabs } from "@/presentation/components/panel/agenda-tabs";
 import { AutoRefresh } from "@/presentation/components/panel/auto-refresh";
 import { EarlyClosure } from "@/presentation/components/panel/early-closure";
 import { getDb } from "@/infrastructure/db/client";
@@ -22,7 +23,8 @@ export const metadata: Metadata = { title: "Estación" };
 
 export default function MiSillaPage() {
   return (
-    <main className="mx-auto w-full max-w-3xl min-w-0 p-3 pb-24 sm:p-6 sm:pb-24">
+    <main className="mx-auto w-full max-w-5xl min-w-0 p-3 pb-24 sm:p-6 sm:pb-24">
+      <AgendaTabs current="estaciones" staff />
       <Suspense fallback={<p className="text-muted-foreground">Cargando tu silla…</p>}><StaffDay /></Suspense>
     </main>
   );

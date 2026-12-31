@@ -4,6 +4,7 @@ import { z } from "zod";
 import { redirect } from "next/navigation";
 import { STAFF_AREA_LABEL } from "@/core/entities/staff-access";
 import { getUseCases } from "@/infrastructure/container";
+import { AgendaTabs } from "@/presentation/components/panel/agenda-tabs";
 import { AutoRefresh } from "@/presentation/components/panel/auto-refresh";
 import { getDb } from "@/infrastructure/db/client";
 import { DrizzleCapacityRepository } from "@/infrastructure/db/repositories/capacity-repository";
@@ -20,6 +21,7 @@ export const metadata: Metadata = { title: "Calendario" };
 export default function MiCalendarioPage({ searchParams }: PageProps<"/panel/mi-calendario">) {
   return (
     <main className="mx-auto w-full max-w-5xl min-w-0 p-3 pb-24 sm:p-6 sm:pb-24">
+      <AgendaTabs current="calendario" staff />
       <Suspense fallback={<p className="text-muted-foreground">Cargando tu calendario…</p>}><StaffCalendar searchParams={searchParams} /></Suspense>
     </main>
   );

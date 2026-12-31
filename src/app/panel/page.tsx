@@ -5,6 +5,7 @@ import { z } from "zod";
 import { shopDateOf } from "@/core/scheduling/availability";
 import { getAssistantWhatsApp, getUseCases, getVapidPublicKey } from "@/infrastructure/container";
 import { STATION_LABELS } from "@/core/entities/station";
+import { AgendaTabs } from "@/presentation/components/panel/agenda-tabs";
 import { AgendaView } from "@/presentation/components/panel/agenda-view";
 import { AutoRefresh } from "@/presentation/components/panel/auto-refresh";
 import { EarlyClosure } from "@/presentation/components/panel/early-closure";
@@ -47,7 +48,7 @@ async function Panel({ searchParams }: Pick<PageProps<"/panel">, "searchParams">
   const today = shopDateOf(now);
   const [params, closure] = await Promise.all([searchParams, getUseCases().earlyClosure.status(now)]);
   if (params.dia === undefined && params.vista === undefined) {
-    return <><EarlyClosure status={closure} owner /><OwnerTabs current="estaciones" /><OwnerStations owner={owner} now={now} params={params} /></>;
+    return <><EarlyClosure status={closure} owner /><AgendaTabs current="estaciones" /><OwnerStations owner={owner} now={now} params={params} /></>;
   }
   const date = z.iso.date().catch(today).parse(params.dia);
   const view = z.enum(["dia", "semana", "mes"]).catch("dia").parse(params.vista);
@@ -55,7 +56,7 @@ async function Panel({ searchParams }: Pick<PageProps<"/panel">, "searchParams">
   return (
     <>
       <EarlyClosure status={closure} owner />
-      <OwnerTabs current="calendario" />
+      <AgendaTabs current="calendario" />
       <AgendaView
         agenda={agenda}
         date={date}
@@ -76,19 +77,6 @@ async function Panel({ searchParams }: Pick<PageProps<"/panel">, "searchParams">
       />
       <AutoRefresh />
     </>
-  );
-}
-
-function OwnerTabs({ current }: { current: "estaciones" | "calendario" }) {
-  return (
-    <nav aria-label="Agenda y estaciones" className="mb-4 grid grid-cols-2 gap-1 rounded-lg border border-dark-outline bg-dark-canvas p-1 text-on-dark-canvas sm:mb-6">
-      {[{ id: "calendario", label: "Calendario", href: "/panel?vista=dia" }, { id: "estaciones", label: "Estaciones de hoy", href: "/panel" }].map((tab) => (
-        <Link key={tab.id} href={tab.href} aria-current={current === tab.id ? "page" : undefined}
-          className={`flex min-h-12 items-center justify-center rounded-md px-3 text-center font-semibold focus-visible:outline-2 focus-visible:outline-gold ${current === tab.id ? "bg-gold text-on-gold" : "hover:bg-dark-elevated"}`}>
-          {tab.label}
-        </Link>
-      ))}
-    </nav>
   );
 }
 
