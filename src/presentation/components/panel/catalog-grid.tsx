@@ -164,7 +164,7 @@ function Card({ item, fields, action, states, remove }: { item: CatalogItem; fie
           aria-haspopup="dialog"
           onClick={() => setEditing(true)}
           className={cn(
-            "inline-flex min-h-9 items-center gap-1.5 rounded-sm border border-light-outline bg-light-canvas px-3 text-sm font-semibold transition-colors duration-150 hover:border-gold-on-light motion-reduce:transition-none",
+            "inline-flex min-h-11 items-center gap-1.5 rounded-sm border border-light-outline bg-light-canvas px-3 text-sm font-semibold transition-colors duration-150 hover:border-gold-on-light motion-reduce:transition-none",
             FOCUS,
           )}
         >
@@ -257,7 +257,7 @@ export function CatalogGrid(props: {
           aria-haspopup="dialog"
           onClick={() => setAdding(true)}
           className={cn(
-            "inline-flex min-h-10 items-center gap-1 rounded-sm bg-gold px-4 text-sm font-semibold text-on-gold transition-opacity duration-150 hover:opacity-90 motion-reduce:transition-none",
+            "inline-flex min-h-11 items-center gap-1 rounded-sm bg-gold px-4 text-sm font-semibold text-on-gold transition-opacity duration-150 hover:opacity-90 motion-reduce:transition-none",
             FOCUS,
           )}
         >

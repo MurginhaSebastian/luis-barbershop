@@ -148,3 +148,49 @@ test.skipIf(!url)("flujo transaccional de caja, catálogo, revisión y reglas hi
   expect(await db.select().from(schema.auditLogs)).not.toHaveLength(0);
   await expect(db.delete(schema.auditLogs)).rejects.toThrow();
 }, 30000);
+
+
+test.skipIf(!url)("egreso concurrente normaliza el motivo, audita una sola vez y admite otro después de diez segundos", async () => {
+  const session = await billingTransaction(db, owner, tx => openCash(tx, owner, { type: "open", openingCents: 1000 }, now));
+  const command = { type: "expense" as const, expenseCents: 137, reason: "  Insumos   de prueba  " };
+  const results = await Promise.allSettled([
+    billingTransaction(db, owner, tx => expense(tx, owner, command, now)),
+    billingTransaction(db, owner, tx => expense(tx, owner, { ...command, reason: "Insumos de prueba" }, now)),
+  ]);
+  expect(results.filter(result => result.status === "fulfilled")).toHaveLength(1);
+  expect(results.filter(result => result.status === "rejected")).toMatchObject([{ reason: { status: 409 } }]);
+  const expenses = await db.select().from(schema.cashExpenses).where(eq(schema.cashExpenses.cashSessionId, session.id));
+  expect(expenses).toMatchObject([{ amountCents: 137, description: "Insumos de prueba", createdByStaffId: owner.staffId }]);
+  const logs = await db.select().from(schema.auditLogs).where(eq(schema.auditLogs.subjectId, expenses[0].id));
+  expect(logs).toMatchObject([{ action: "CASH_EXPENSE" }]);
+  await billingTransaction(db, owner, tx => expense(tx, owner, { ...command, expenseCents: 138 }, now));
+  await billingTransaction(db, owner, tx => expense(tx, owner, { ...command, reason: "Otro motivo" }, now));
+  const later = new Date(now.getTime() + 10_001);
+  await billingTransaction(db, owner, tx => expense(tx, owner, command, later));
+  expect(await db.select().from(schema.cashExpenses).where(eq(schema.cashExpenses.cashSessionId, session.id))).toHaveLength(4);
+  const { report } = await billingTransaction(db, owner, tx => closeCash(tx, owner, { type: "close", countedCents: 451 }, later));
+  expect(report).toMatchObject({ expensesCents: 549, differenceCents: 0 });
+}, 30000);
+
+test.skipIf(!url)("cierre con tolerancia de ±500 y motivo obligatorio auditado para ±501", async () => {
+  for (const difference of [500, -500, 501, -501]) {
+    const session = await billingTransaction(db, owner, tx => openCash(tx, owner, { type: "open", openingCents: 1000 }, now));
+    const command = { type: "close" as const, countedCents: 1000 + difference };
+    if (Math.abs(difference) > 500) {
+      await expect(billingTransaction(db, owner, tx => closeCash(tx, owner, command, now))).rejects.toMatchObject({ status: 400 });
+      expect(await db.query.cashSessions.findFirst({ where: eq(schema.cashSessions.id, session.id) })).toMatchObject({ status: "OPEN" });
+      await billingTransaction(db, owner, tx => closeCash(tx, owner, { ...command, differenceReason: "Motivo de prueba" }, now));
+    } else {
+      await billingTransaction(db, owner, tx => closeCash(tx, owner, command, now));
+    }
+    const logs = await db.select().from(schema.auditLogs).where(eq(schema.auditLogs.subjectId, session.id));
+    const closure = logs.filter(log => log.action === "CASH_CLOSED");
+    expect(closure).toHaveLength(1);
+    expect(closure[0].after).toMatchObject({ differenceCents: difference });
+    if (Math.abs(difference) > 500) {
+      expect(closure[0].after).toMatchObject({ differenceReason: "Motivo de prueba" });
+    } else {
+      expect(closure[0].after).not.toHaveProperty("differenceReason");
+    }
+  }
+}, 30000);

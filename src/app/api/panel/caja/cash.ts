@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, gte, lte } from "drizzle-orm";
 import { BillingError, type BillingCommandOf } from "@/application/use-cases/billing/contracts";
 import { consolidateCash } from "@/application/use-cases/billing/cash";
 import { requiresDifferenceReason } from "@/core/cash-reconciliation";
@@ -17,10 +17,25 @@ export async function openCash(tx: BillingTransaction, actor: StaffSession, comm
   return session;
 }
 
+const DUPLICATE_EXPENSE_WINDOW_MS = 10_000;
+const normalizeExpenseReason = (reason: string) => reason.trim().replace(/\s+/gu, " ");
+
 export async function expense(tx: BillingTransaction, actor: StaffSession, command: BillingCommandOf<"expense">, now: Date) {
+  // openCashSession bloquea la fila OPEN con FOR UPDATE durante esta transacción.
   const session = await openCashSession(tx);
+  const description = normalizeExpenseReason(command.reason);
+  const recent = await tx.select({ description: cashExpenses.description }).from(cashExpenses).where(and(
+    eq(cashExpenses.cashSessionId, session.id),
+    eq(cashExpenses.amountCents, command.expenseCents),
+    eq(cashExpenses.createdByStaffId, actor.staffId),
+    gte(cashExpenses.createdAt, new Date(now.getTime() - DUPLICATE_EXPENSE_WINDOW_MS)),
+    lte(cashExpenses.createdAt, now),
+  ));
+  if (recent.some(item => normalizeExpenseReason(item.description) === description)) {
+    throw new BillingError(409, "Este egreso ya fue registrado recientemente.");
+  }
   const [created] = await tx.insert(cashExpenses).values({
-    cashSessionId: session.id, amountCents: command.expenseCents, description: command.reason,
+    cashSessionId: session.id, amountCents: command.expenseCents, description,
     createdByStaffId: actor.staffId, createdAt: now,
   }).returning();
   await audit(tx, actor, "CASH_EXPENSE", "cash_expense", created.id, null, created);
