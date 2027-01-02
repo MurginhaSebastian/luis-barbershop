@@ -63,7 +63,8 @@ export async function loadCashDashboard(db: Db, actor: StaffSession, period: Cas
         lt(servicePayments.createdAt, shopDayRange(today).end)))
       .groupBy(revenueDay),
   ]);
-  const session = sessions[0];
+  const latest = sessions[0];
+  const session = latest && (latest.status === "OPEN" || (latest.closedAt && shopDateOf(latest.closedAt) === today)) ? latest : undefined;
   const [currentPayments, currentExpenses] = session ? await Promise.all([
     paymentRows(db, eq(servicePayments.cashSessionId, session.id)),
     expenseRows(db, eq(cashExpenses.cashSessionId, session.id)),
@@ -80,16 +81,20 @@ export async function loadCashDashboard(db: Db, actor: StaffSession, period: Cas
       return report;
     })(),
   } : null;
-  const [payments, expenses] = days.length ? await Promise.all([
-    paymentRows(db, and(gte(servicePayments.createdAt, shopDayRange(days[0]).start), lt(servicePayments.createdAt, shopDayRange(days.at(-1)!).end))!),
-    expenseRows(db, and(gte(cashExpenses.createdAt, shopDayRange(days[0]).start), lt(cashExpenses.createdAt, shopDayRange(days.at(-1)!).end))!),
-  ]) : [currentPayments, currentExpenses];
+  const rangeStart = shopDayRange(days[0] ?? today).start;
+  const rangeEnd = shopDayRange(today).end;
+  const [payments, expenses] = period !== "history" ? await Promise.all([
+    paymentRows(db, and(gte(servicePayments.createdAt, rangeStart), lt(servicePayments.createdAt, rangeEnd))!),
+    expenseRows(db, and(gte(cashExpenses.createdAt, rangeStart), lt(cashExpenses.createdAt, rangeEnd))!),
+  ]) : [[], []];
   const reviews = alerts.filter(alert => alert.kind === "short-cut").map(alert => ({
     appointmentId: alert.subjectId, eventAt: alert.eventAt.toISOString(), professional: alert.professional, client: alert.client,
   }));
   return {
     cash, unpaid, staff, analytics: cashAnalytics(payments, expenses, days), comparison: cashComparison(dailyRevenue, period, today),
     reviews,
+    movements: payments.map(row => ({ ...row, createdAt: row.createdAt.toISOString() })),
+    dailyExpenses: expenses.map(row => ({ ...row, createdAt: row.createdAt.toISOString() })),
     disputable: payments.filter(row => row.validationStatus === "VERIFIED").map(row => ({
       id: row.id, serviceNameSnapshot: row.serviceNameSnapshot, amountCents: row.amountCents,
       method: row.method, staffName: row.staffName, area: row.area, createdAt: row.createdAt.toISOString(),
