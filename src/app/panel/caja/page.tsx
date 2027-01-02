@@ -12,7 +12,6 @@ import { CashDistribution } from "@/presentation/components/panel/cash-dashboard
 import { CashTrend } from "@/presentation/components/panel/cash-dashboard/trend";
 import { CashRankings } from "@/presentation/components/panel/cash-dashboard/rankings";
 import { CashHistory } from "@/presentation/components/panel/cash-dashboard/history";
-import { CashComparisonPanel } from "@/presentation/components/panel/cash-dashboard/comparison";
 import { requireOwner, requirePanelSession } from "../session";
 
 export const metadata: Metadata = { title: "Caja" };
@@ -35,13 +34,15 @@ async function Caja({ searchParams }: Props) {
   return <div className="min-w-0 space-y-6 rounded-3xl bg-dark-canvas p-4 text-on-dark-canvas sm:p-6 lg:p-8">
     <CashHeader period={period} cash={dashboard.cash} />
     {period === "history" ? <CashHistory sessions={dashboard.history} /> : <>
-      <CashKpis analytics={dashboard.analytics} cash={dashboard.cash} period={period} alertCount={dashboard.reviews.length} />
-      <CashComparisonPanel comparison={dashboard.comparison} period={period} />
+      <CashKpis analytics={dashboard.analytics} period={period} variation={dashboard.comparison.periodDelta?.deltaPercent ?? null} />
       <CashDistribution analytics={dashboard.analytics} />
-      <CashTrend analytics={dashboard.analytics} period={period} />
-      <CashRankings analytics={dashboard.analytics} staff={dashboard.staff} />
-      <CashPanel key={dashboard.cash?.id ?? "new"} cash={dashboard.cash} reviews={dashboard.reviews} disputable={dashboard.disputable} inconsistencies={dashboard.inconsistencies} />
-      <UnpaidTurns turns={dashboard.unpaid} owner />
+      {period === "session" ? <>
+        <CashPanel key={dashboard.cash?.id ?? "new"} cash={dashboard.cash} reviews={dashboard.reviews} disputable={dashboard.disputable} inconsistencies={dashboard.inconsistencies} />
+        {dashboard.unpaid.length > 0 && <UnpaidTurns turns={dashboard.unpaid} owner />}
+      </> : <>
+        <CashTrend analytics={dashboard.analytics} period={period} />
+        <CashRankings analytics={dashboard.analytics} staff={dashboard.staff} />
+      </>}
     </>}
     <AutoRefresh intervalMs={5000} />
   </div>;
