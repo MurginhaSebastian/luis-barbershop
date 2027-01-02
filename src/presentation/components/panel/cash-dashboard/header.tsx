@@ -11,7 +11,8 @@ const periods: { id: CashPeriod; label: string }[] = [
   { id: "history", label: "Historial" },
 ];
 
-export function CashHeader({ period, cash }: {
+export function CashHeader({ period, cash, month }: {
+  month: string;
   period: CashPeriod;
   cash: { status: "OPEN" | "CLOSED"; openedAt: string } | null;
 }) {
@@ -46,6 +47,11 @@ export function CashHeader({ period, cash }: {
         {label}
       </Link>)}
     </nav>
+    <form action="/api/panel/caja/export" method="get" className="flex min-w-0 flex-wrap items-center gap-2">
+      <input type="month" aria-label="Mes del reporte" name="month" required defaultValue={month}
+        className="min-h-11 min-w-0 max-w-full flex-1 rounded-xl border border-dark-outline bg-dark-elevated px-2 text-sm [color-scheme:dark] sm:flex-none" />
+      <button className="min-h-11 rounded-xl bg-gold px-3 text-sm font-semibold text-on-gold focus-visible:outline-2 focus-visible:outline-gold">Exportar Excel</button>
+    </form>
     </div>
   </header>;
 }

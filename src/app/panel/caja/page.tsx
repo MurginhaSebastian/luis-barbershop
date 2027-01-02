@@ -1,3 +1,4 @@
+import { shopDateOf } from "@/core/scheduling/availability";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { getDb } from "@/infrastructure/db/client";
@@ -32,9 +33,10 @@ async function Caja({ searchParams }: Props) {
   const { periodo, pagina } = await searchParams;
   const period = parseCashPeriod(periodo);
   const page = typeof pagina === "string" && /^[1-9]\d{0,6}$/.test(pagina) ? Number(pagina) : 1;
-  const dashboard = await loadCashDashboard(getDb(), owner, period, new Date(), page);
+  const now = new Date();
+  const dashboard = await loadCashDashboard(getDb(), owner, period, now, page);
   return <div className="min-w-0 space-y-6 rounded-3xl bg-dark-canvas p-4 text-on-dark-canvas sm:p-6 lg:p-8">
-    <CashHeader period={period} cash={dashboard.cash} />
+    <CashHeader month={shopDateOf(now).slice(0, 7)} period={period} cash={dashboard.cash} />
     {period === "history" ? <CashHistory page={page} hasMore={dashboard.historyHasMore} sessions={dashboard.history} /> : <>
       <CashKpis analytics={dashboard.analytics} period={period} variation={dashboard.comparison.periodDelta?.deltaPercent ?? null} />
       {period === "session" ? <>
