@@ -10,7 +10,7 @@ import { appointments, appointmentServices, barbers, cashExpenses, cashSessions,
 import { DrizzleOwnerAlertRepository } from "@/infrastructure/db/repositories/owner-alert-repository";
 import { listUnpaidTurns } from "./read-payments";
 
-async function paymentRows(db: Db, where: ReturnType<typeof eq>) {
+export async function paymentRows(db: Db, where: ReturnType<typeof eq>) {
   const rows = await db.select({
     id: servicePayments.id, appointmentId: servicePayments.appointmentId,
     serviceNameSnapshot: servicePayments.serviceNameSnapshot, amountCents: servicePayments.amountCents,
@@ -22,7 +22,7 @@ async function paymentRows(db: Db, where: ReturnType<typeof eq>) {
   return rows.map(row => ({ ...row, area: row.turnArea ?? row.staffArea }));
 }
 
-function expenseRows(db: Db, where: ReturnType<typeof eq>) {
+export function expenseRows(db: Db, where: ReturnType<typeof eq>) {
   return db.select({ id: cashExpenses.id, amountCents: cashExpenses.amountCents, description: cashExpenses.description,
     createdAt: cashExpenses.createdAt, staffName: barbers.name })
     .from(cashExpenses).innerJoin(barbers, eq(barbers.id, cashExpenses.createdByStaffId))
