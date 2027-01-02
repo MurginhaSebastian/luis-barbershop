@@ -29,7 +29,7 @@ const chairImages = new Map([
   ["jessi", "/images/chairs/jessi.png"],
 ]);
 
-function StationIllustration({ profile, occupied }: { profile: StationProfile; occupied: boolean }) {
+function StationIllustration({ profile, occupied, compact = false }: { profile: StationProfile; compact?: boolean; occupied: boolean }) {
   const [failed, setFailed] = useState(false);
   const image = chairImages.get(profile.slug ?? "");
   const spa = profile.area === "SPA";
@@ -37,15 +37,16 @@ function StationIllustration({ profile, occupied }: { profile: StationProfile; o
   const Icon = spa ? Sparkles : Armchair;
 
   return (
-    <div className={cn("relative mx-auto grid aspect-square w-full max-w-80 place-items-center rounded-2xl",
+    <div className={cn("relative grid place-items-center rounded-2xl",
+      compact ? "size-16 shrink-0 sm:size-20" : "mx-auto aspect-square w-full max-w-80",
       occupied ? "bg-gold/10" : "bg-dark-canvas/30")}>
       {image && !failed ? (
-        <Image src={image} alt={label} fill sizes="(max-width: 400px) 80vw, 320px"
+        <Image src={image} alt={label} fill sizes={compact ? "80px" : "(max-width: 400px) 80vw, 320px"}
           className={cn("object-contain transition-[opacity,filter] duration-300 motion-reduce:transition-none",
             occupied ? "opacity-100 drop-shadow-[0_0_16px_rgba(212,175,55,0.5)]" : "opacity-95")}
           onError={() => setFailed(true)} />
       ) : (
-        <Icon role="img" aria-label={label} className={cn("size-24", occupied ? "text-gold" : "text-dark-muted")} />
+        <Icon role="img" aria-label={label} className={cn(compact ? "size-9" : "size-24", occupied ? "text-gold" : "text-dark-muted")} />
       )}
     </div>
   );
@@ -133,13 +134,16 @@ export function StationCard({ day, asOf, staff, waiting = [], capacity, capacity
       staff ? "space-y-3 p-3 sm:p-4" : "space-y-4 p-4 sm:p-5",
       day.absenceId ? "opacity-70 border-dark-outline" : live ? "border-gold/55" : next ? "border-sky-400/45" : "border-emerald-400/45")}>
       <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className={staff ? "flex min-w-0 items-center gap-3" : undefined}>
+          {staff && <StationIllustration key={profile.slug ?? profile.staffId} profile={profile} occupied={Boolean(live)} compact />}
+          <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2">
           <h2 className="break-words font-headline text-lg">{staff ? "Estado de silla" : `${day.label} • ${profile.name}`}</h2>
           <span className={cn("inline-block rounded-full px-2 py-1 text-xs font-semibold",
             live ? "bg-gold/15 text-gold" : next ? "bg-sky-400/15 text-sky-200" : "bg-emerald-400/15 text-emerald-200")}>
             {day.absenceId ? "Ausente hoy" : live ? "En silla" : next ? "Próximo turno" : nextWaiting ? "Siguiente listo" : "Libre"}
           </span>
           {!staff && <AbsenceControls staffId={profile.staffId} name={profile.name} absenceId={day.absenceId} paused={capacityScheduled || (capacityStopped && capacityStaffId !== null)} />}
+          </div>
         </div>
         {capacityStopped && <p className="rounded-md bg-amber-400/15 px-2 py-1 text-sm font-semibold text-amber-200">Cupo lleno / Sin nuevos cortes</p>}
         {!staff && <StationIllustration key={profile.slug ?? profile.staffId} profile={profile} occupied={Boolean(live)} />}
