@@ -16,7 +16,7 @@ import { requireOwner, requirePanelSession } from "../session";
 
 export const metadata: Metadata = { title: "Caja" };
 
-type Props = { searchParams: Promise<{ periodo?: string | string[] }> };
+type Props = { searchParams: Promise<{ periodo?: string | string[]; pagina?: string }> };
 
 export default function CajaPage({ searchParams }: Props) {
   return <main className="mx-auto w-full min-w-0 max-w-[1600px] p-3 pb-24 sm:p-6">
@@ -29,11 +29,13 @@ export default function CajaPage({ searchParams }: Props) {
 async function Caja({ searchParams }: Props) {
   await requirePanelSession({ forbiddenForStaff: true });
   const owner = await requireOwner();
-  const period = parseCashPeriod((await searchParams).periodo);
-  const dashboard = await loadCashDashboard(getDb(), owner, period, new Date());
+  const { periodo, pagina } = await searchParams;
+  const period = parseCashPeriod(periodo);
+  const page = typeof pagina === "string" && /^[1-9]\d{0,6}$/.test(pagina) ? Number(pagina) : 1;
+  const dashboard = await loadCashDashboard(getDb(), owner, period, new Date(), page);
   return <div className="min-w-0 space-y-6 rounded-3xl bg-dark-canvas p-4 text-on-dark-canvas sm:p-6 lg:p-8">
     <CashHeader period={period} cash={dashboard.cash} />
-    {period === "history" ? <CashHistory sessions={dashboard.history} /> : <>
+    {period === "history" ? <CashHistory page={page} hasMore={dashboard.historyHasMore} sessions={dashboard.history} /> : <>
       <CashKpis analytics={dashboard.analytics} period={period} variation={dashboard.comparison.periodDelta?.deltaPercent ?? null} />
       {period === "session" ? <>
         <TodayPaymentMethods analytics={dashboard.analytics} />

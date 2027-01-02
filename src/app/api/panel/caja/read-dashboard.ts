@@ -29,18 +29,19 @@ function expenseRows(db: Db, where: ReturnType<typeof eq>) {
     .where(where).orderBy(desc(cashExpenses.createdAt));
 }
 
-async function readHistory(db: Db) {
+export function readClosedSessions(db: Db, filter?: ReturnType<typeof and>) {
   return db.select({
     id: cashSessions.id, status: cashSessions.status, openedAt: cashSessions.openedAt, closedAt: cashSessions.closedAt,
     expectedAmountCents: cashSessions.expectedAmountCents, countedAmountCents: cashSessions.countedAmountCents,
     differenceCents: cashSessions.differenceCents,
     totalValidatedCents: sql<number>`coalesce(sum(${servicePayments.amountCents}), 0)`.mapWith(Number),
   }).from(cashSessions).leftJoin(servicePayments, and(eq(servicePayments.cashSessionId, cashSessions.id), eq(servicePayments.validationStatus, "VERIFIED")))
-    .groupBy(cashSessions.id).orderBy(desc(cashSessions.openedAt));
+    .where(and(eq(cashSessions.status, "CLOSED"), filter))
+    .groupBy(cashSessions.id).orderBy(desc(cashSessions.closedAt), desc(cashSessions.id));
 }
 
 /** Lectura exclusiva de OWNER; la identidad se obtiene de la sesión del panel. */
-export async function loadCashDashboard(db: Db, actor: StaffSession, period: CashPeriod, now: Date) {
+export async function loadCashDashboard(db: Db, actor: StaffSession, period: CashPeriod, now: Date, page = 1) {
   if (actor.role !== "OWNER") throw new BillingError(403, "Solo OWNER puede consultar los indicadores de caja.");
   const today = shopDateOf(now);
   const days = cashPeriodDays(period, today);
@@ -49,7 +50,7 @@ export async function loadCashDashboard(db: Db, actor: StaffSession, period: Cas
     db.select().from(cashSessions).orderBy(desc(sql`${cashSessions.status} = 'OPEN'`), desc(cashSessions.openedAt)).limit(1),
     new DrizzleOwnerAlertRepository(db).list(actor),
     listUnpaidTurns(db, actor),
-    period === "history" ? readHistory(db) : [],
+    period === "history" ? readClosedSessions(db).limit(31).offset((page - 1) * 30) : [],
     db.select({ staffId: barbers.id, name: barbers.name, area: barbers.area }).from(barbers)
       .where(and(eq(barbers.active, true), eq(barbers.isDemo, false))),
     db.select({ total: count() }).from(appointments).where(and(eq(appointments.status, "COMPLETED"),
@@ -104,9 +105,9 @@ export async function loadCashDashboard(db: Db, actor: StaffSession, period: Cas
       disputed: currentPayments.filter(row => row.validationStatus === "DISPUTED").length,
       durationAlerts: reviews.length, withoutService: unassigned[0]?.total ?? 0,
     },
-    history: history.map(row => ({
+    historyHasMore: history.length > 30,
+    history: history.slice(0, 30).map(row => ({
       ...row, openedAt: row.openedAt.toISOString(), closedAt: row.closedAt?.toISOString() ?? null,
-      expectedAmountCents: row.status === "OPEN" && cash?.id === row.id ? cash.report.expectedCents : row.expectedAmountCents,
     })),
   };
 }
