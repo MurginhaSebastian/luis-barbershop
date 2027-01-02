@@ -16,7 +16,10 @@ const input = "min-h-11 min-w-0 w-full rounded-xl border border-dark-outline bg-
 const primary = "min-h-11 w-full rounded-xl bg-gold px-4 py-2 font-semibold text-on-gold disabled:opacity-50 sm:w-auto";
 const secondary = "min-h-11 rounded-xl border border-dark-outline px-4 text-sm font-semibold disabled:opacity-50 hover:border-gold/50";
 
-export function CashPanel({ cash, reviews, disputable, inconsistencies }: { cash: CashView | null; reviews: ShortReview[]; disputable: DisputablePayment[]; inconsistencies: CashInconsistencies }) {
+export function CashPanel({ cash, reviews, movements, dailyExpenses, children, inconsistencies }: { cash: CashView | null; reviews: ShortReview[]; movements: (DisputablePayment & { validationStatus: "VERIFIED" | "DISPUTED" | "PENDING_VALIDATION" })[];
+  dailyExpenses: CashView["expenses"]; children: React.ReactNode; inconsistencies: CashInconsistencies }) {
+  const entries = [...movements.filter(row => row.validationStatus !== "PENDING_VALIDATION"), ...dailyExpenses]
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const router = useRouter();
   const locked = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -102,7 +105,7 @@ export function CashPanel({ cash, reviews, disputable, inconsistencies }: { cash
               <span key={label} className="rounded-full border border-amber-500/30 bg-amber-400/5 px-3 py-1 text-xs tabular-nums text-amber-200">{label}: {total}</span>)}
             {Object.values(inconsistencies).every(total => total === 0) && <span className="rounded-full border border-emerald-400/25 px-3 py-1 text-xs text-emerald-200">Sin inconsistencias</span>}
           </div>
-<form className="space-y-4" onSubmit={event => {
+          <form className="space-y-4" onSubmit={event => {
               event.preventDefault();
               const data = new FormData(event.currentTarget);
               void execute(() => ({ type: "close", countedCents: moneyToCents(counted), ...(reasonRequired && { differenceReason: String(data.get("differenceReason") ?? "").trim() }) }), "Caja cerrada.");
@@ -128,12 +131,11 @@ export function CashPanel({ cash, reviews, disputable, inconsistencies }: { cash
         </>}
       </div>
     </FormDialog>}
-      <section aria-labelledby="pending-payments-title" id="pending-payments" className={bentoCard + " scroll-mt-24 space-y-4"}>
+    {!!cash?.pending.length && <section aria-labelledby="pending-payments-title" id="pending-payments" className={bentoCard + " scroll-mt-24 space-y-4"}>
         <header className="flex flex-wrap items-center justify-between gap-2">
           <h3 id="pending-payments-title" className="font-headline text-xl">Cobros pendientes</h3>
           <span className="rounded-full bg-amber-400/10 px-3 py-1 text-sm font-semibold tabular-nums text-amber-200">{cash?.pending.length ?? 0}</span>
         </header>
-        {!cash?.pending.length && <p className="rounded-2xl bg-dark-canvas p-4 text-sm text-dark-muted">Sin cobros pendientes de validación.</p>}
         {cash?.pending.map(payment => <article key={payment.id} className="min-w-0 space-y-3 rounded-2xl border border-dark-outline bg-dark-canvas p-4">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="min-w-0 flex-1"><p className="break-words font-semibold">{payment.serviceNameSnapshot}</p>
@@ -153,20 +155,35 @@ export function CashPanel({ cash, reviews, disputable, inconsistencies }: { cash
             </form>
           </details>
         </article>)}
+    </section>}
+    {reviews.length > 0 && <section aria-labelledby="short-reviews" className={bentoCard + " space-y-2"}>
+          <h3 id="short-reviews" className="font-headline text-lg">Alertas de duración <span className="tabular-nums text-amber-200">({reviews.length})</span></h3>
+          {reviews.map(review => <div key={review.appointmentId + review.eventAt} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/30 p-3">
+            <div className="min-w-0 flex-1"><p className="break-words font-semibold">{shortReviewTitle(review)}</p>
+              <p className="text-sm tabular-nums text-amber-200">Duración corta · {formatTime12(review.eventAt)}</p></div>
+            <button type="button" className={secondary} disabled={busy} onClick={() => void execute(() => ({ type: "reviewShortDuration", appointmentId: review.appointmentId, eventAt: review.eventAt }), "Alerta revisada.")}>Marcar revisada</button>
+          </div>)}
+        </section>}
+    {children}
         <details className="group rounded-xl border border-dark-outline bg-dark-canvas p-3">
           <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 rounded-lg font-semibold focus-visible:outline-2 focus-visible:outline-gold">
-            Cobros verificados ({disputable.length}) <span aria-hidden className="text-gold group-open:rotate-180">⌄</span>
+            Ver movimientos de hoy ({entries.length}) <span aria-hidden className="text-gold group-open:rotate-180">⌄</span>
           </summary>
-          {!disputable.length && <p className="text-sm text-dark-muted">No hay cobros verificados en este periodo.</p>}
+          {!entries.length && <p className="text-sm text-dark-muted">Aún no hay movimientos.</p>}
           <div className="max-h-[28rem] space-y-2 overflow-y-auto">
-            {disputable.map(payment => <article key={payment.id} className="space-y-2 rounded-lg border border-dark-outline p-3">
+            {entries.map(payment => "description" in payment ? <article key={payment.id} className="flex flex-wrap justify-between gap-2 rounded-lg border border-dark-outline p-3">
+              <div className="min-w-0 break-words">Egreso · {payment.description}
+                <p className="text-sm text-dark-muted">{payment.staffName} · {formatTime12(payment.createdAt)}</p>
+              </div>
+              <strong className="text-red-200">−{formatPrice(payment.amountCents)}</strong>
+            </article> : <article key={payment.id} className="space-y-2 rounded-lg border border-dark-outline p-3">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0 flex-1"><p className="break-words font-semibold">{payment.serviceNameSnapshot}</p>
                   <p className="text-sm text-dark-muted">{payment.staffName} · {STAFF_AREA_LABEL[payment.area]} · {methodLabels[payment.method]}</p>
                   <p className="text-sm text-dark-muted">{shopDateOf(new Date(payment.createdAt))} · {formatTime12(payment.createdAt)}</p></div>
                 <strong className="text-gold tabular-nums">{formatPrice(payment.amountCents)}</strong>
               </div>
-              <details>
+              {payment.validationStatus === "DISPUTED" ? <p className="text-red-200">Disputado · excluido del total</p> : <details>
                 <summary className="flex min-h-11 cursor-pointer items-center rounded-lg text-sm font-semibold text-red-200 focus-visible:outline-2 focus-visible:outline-gold">Disputar cobro</summary>
                 <form className="flex flex-wrap items-end gap-2" onSubmit={event => {
                   event.preventDefault();
@@ -176,19 +193,9 @@ export function CashPanel({ cash, reviews, disputable, inconsistencies }: { cash
                   <label className="min-w-0 flex-1 text-sm text-dark-muted">Motivo de disputa<input name="reason" required maxLength={500} className={input + " mt-1"} /></label>
                   <button className={secondary + " text-red-200"} disabled={busy}>Disputar</button>
                 </form>
-              </details>
+              </details>}
             </article>)}
           </div>
         </details>
-        <section aria-labelledby="short-reviews" className="space-y-2 border-t border-dark-outline pt-4">
-          <h3 id="short-reviews" className="font-headline text-lg">Alertas de duración <span className="tabular-nums text-amber-200">({reviews.length})</span></h3>
-          {!reviews.length && <p className="text-sm text-dark-muted">Sin alertas pendientes.</p>}
-          {reviews.map(review => <div key={review.appointmentId + review.eventAt} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/30 p-3">
-            <div className="min-w-0 flex-1"><p className="break-words font-semibold">{shortReviewTitle(review)}</p>
-              <p className="text-sm tabular-nums text-amber-200">Duración corta · {formatTime12(review.eventAt)}</p></div>
-            <button type="button" className={secondary} disabled={busy} onClick={() => void execute(() => ({ type: "reviewShortDuration", appointmentId: review.appointmentId, eventAt: review.eventAt }), "Alerta revisada.")}>Marcar revisada</button>
-          </div>)}
-        </section>
-      </section>
   </section>;
 }

@@ -37,8 +37,10 @@ async function Caja({ searchParams }: Props) {
       <CashKpis analytics={dashboard.analytics} period={period} variation={dashboard.comparison.periodDelta?.deltaPercent ?? null} />
       {period === "session" ? <>
         <TodayPaymentMethods analytics={dashboard.analytics} />
-        <CashPanel key={dashboard.cash?.id ?? "new"} cash={dashboard.cash} reviews={dashboard.reviews} disputable={dashboard.disputable} inconsistencies={dashboard.inconsistencies} />
-        {dashboard.unpaid.length > 0 && <UnpaidTurns turns={dashboard.unpaid} owner />}
+        <CashPanel key={dashboard.cash?.id ?? "new"} cash={dashboard.cash} reviews={dashboard.reviews} movements={dashboard.movements}
+          dailyExpenses={dashboard.dailyExpenses} inconsistencies={dashboard.inconsistencies}>
+          {dashboard.unpaid.length > 0 && <UnpaidTurns turns={dashboard.unpaid} owner />}
+        </CashPanel>
       </> : <>
         <CashDistribution analytics={dashboard.analytics} />
         <CashTrend analytics={dashboard.analytics} />
