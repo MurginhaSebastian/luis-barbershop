@@ -23,9 +23,10 @@ function RankingItem({ name, detail, amount, total }: { name: string; detail: st
         <p className="text-sm tabular-nums text-dark-muted">{percentLabel(amount, total)}</p>
       </div>
     </div>
-    <div className="h-1.5 overflow-hidden rounded-full bg-dark-canvas" aria-hidden="true">
-      <div className="h-full rounded-full bg-gold" style={{ width: percent(amount, total) + "%" }} />
-    </div>
+    <svg viewBox="0 0 100 3" preserveAspectRatio="none" className="h-2 w-full" aria-hidden="true">
+      <rect width="100" height="3" rx="1.5" className="fill-dark-canvas" />
+      <rect width={percent(amount, total)} height="3" rx="1.5" className="fill-gold" />
+    </svg>
   </li>;
 }
 
@@ -46,7 +47,7 @@ export function CashRankings({ analytics, staff }: { analytics: CashAnalytics; s
       {analytics.services.length ? <ul>{analytics.services.slice(0, 5).map(service => <RankingItem key={service.name}
         name={service.name} detail={service.servicesCount + " cobros validados"} amount={service.amountCents} total={analytics.totalCents} />)}</ul>
         : <p className="py-4 text-sm text-dark-muted">Aún no hay servicios con cobros verificados.</p>}
-      {analytics.services.length > 5 && <details className="border-t border-dark-outline pt-3"><summary className="cursor-pointer text-sm font-semibold text-gold">Ver otros {analytics.services.length - 5} servicios</summary>
+      {analytics.services.length > 5 && <details className="border-t border-dark-outline pt-3"><summary className="flex min-h-11 cursor-pointer items-center rounded-lg text-sm font-semibold text-gold focus-visible:outline-2 focus-visible:outline-gold">Ver otros {analytics.services.length - 5} servicios</summary>
         <ul>{analytics.services.slice(5).map(service => <RankingItem key={service.name} name={service.name}
           detail={service.servicesCount + " cobros validados"} amount={service.amountCents} total={analytics.totalCents} />)}</ul></details>}
     </section>

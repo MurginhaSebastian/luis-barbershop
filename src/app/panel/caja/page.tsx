@@ -41,7 +41,7 @@ async function Caja({ searchParams }: Props) {
         {dashboard.unpaid.length > 0 && <UnpaidTurns turns={dashboard.unpaid} owner />}
       </> : <>
         <CashDistribution analytics={dashboard.analytics} />
-        <CashTrend analytics={dashboard.analytics} period={period} />
+        <CashTrend analytics={dashboard.analytics} />
         <CashRankings analytics={dashboard.analytics} staff={dashboard.staff} />
       </>}
     </>}
