@@ -8,7 +8,7 @@ import { UnpaidTurns } from "@/presentation/components/panel/staff-payments";
 import { AutoRefresh } from "@/presentation/components/panel/auto-refresh";
 import { CashHeader } from "@/presentation/components/panel/cash-dashboard/header";
 import { CashKpis } from "@/presentation/components/panel/cash-dashboard/kpis";
-import { CashDistribution } from "@/presentation/components/panel/cash-dashboard/distribution";
+import { CashDistribution, TodayPaymentMethods } from "@/presentation/components/panel/cash-dashboard/distribution";
 import { CashTrend } from "@/presentation/components/panel/cash-dashboard/trend";
 import { CashRankings } from "@/presentation/components/panel/cash-dashboard/rankings";
 import { CashHistory } from "@/presentation/components/panel/cash-dashboard/history";
@@ -35,11 +35,12 @@ async function Caja({ searchParams }: Props) {
     <CashHeader period={period} cash={dashboard.cash} />
     {period === "history" ? <CashHistory sessions={dashboard.history} /> : <>
       <CashKpis analytics={dashboard.analytics} period={period} variation={dashboard.comparison.periodDelta?.deltaPercent ?? null} />
-      <CashDistribution analytics={dashboard.analytics} />
       {period === "session" ? <>
+        <TodayPaymentMethods analytics={dashboard.analytics} />
         <CashPanel key={dashboard.cash?.id ?? "new"} cash={dashboard.cash} reviews={dashboard.reviews} disputable={dashboard.disputable} inconsistencies={dashboard.inconsistencies} />
         {dashboard.unpaid.length > 0 && <UnpaidTurns turns={dashboard.unpaid} owner />}
       </> : <>
+        <CashDistribution analytics={dashboard.analytics} />
         <CashTrend analytics={dashboard.analytics} period={period} />
         <CashRankings analytics={dashboard.analytics} staff={dashboard.staff} />
       </>}
